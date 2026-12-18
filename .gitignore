@@ -1,0 +1,4 @@
+# written by Claude Code when it loads the mod (the API types for the editor)
+.claude-plugin/types/
+node_modules/
+.DS_Store

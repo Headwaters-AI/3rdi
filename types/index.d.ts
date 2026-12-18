@@ -1,0 +1,128 @@
+// a premise as the map draws it (hooks/blocks.ts BlockNode)
+export type BlockNode = { number: string; key: string; truth: 'proved' | 'working' | 'open' | 'predicted' | 'waits' | 'refuted'; fill: number
+  sprite?: { glyph: string; color: string }; op?: 'and' | 'or' | null; value?: string; color?: string; goal?: boolean }
+export type FeedRow = { feed: string; title: string; blurb: string; problem: string | null
+  status: 'new' | 'skipped' | 'connected' | 'running' | 'paused' | 'done' | 'disabled' | 'error'; phase: number; pct: number; note: string
+  /** findings the last sync wrote to the state, for the goal step's note */
+  found?: number }
+export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
+  realized: number; description: string; nodes: BlockNode[]
+  /** proposed by an agent from the feeds: nobody works on it until the person spawns it */
+  proposed: boolean; active: { who: string; on: string; color: string }[]; waits: { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string }[] }
+export type FaceInfo = { alias: string; name: string; specialty: string; stateId: string | null; shared: string[]; published?: boolean; goals: GoalInfo[] }
+export type Source = { id: string; type: 'document' | 'thread'; title: string; from: string; kind: string; tokens: number; status: string; pct: number
+  answered: 'compile' | 'delete' | null }
+export type App = {
+  page: 'about' | 'feeds' | 'goals' | 'face' | 'home' | 'account'
+  stage: number
+  about: { name: string; age: string; gender: string }
+  face: { specialty: string; description: string; attributes: Record<string, string> } | null
+  feeds: FeedRow[]
+  /** the feed list has been read at least once */
+  feedsLoaded?: boolean
+  stateId: string | null
+  goals: GoalInfo[]
+  open: { state: string; number: string } | null
+  selected: string | null
+  sources: Source[]
+  filter: 'all' | 'open' | 'achieved'
+  filterOpen?: boolean              // the goals tab's filter showing its three choices
+  faceFilter?: Record<string, 'all' | 'open' | 'achieved'>  // each face's own goals filter, on its GOALS tab
+  topFilterOpen?: boolean           // the top row's filter showing its three choices
+  addGoal?: boolean                 // the goals tab's ADD GOAL box is open
+  faces: FaceInfo[]
+  openFace: string | null
+  /** ADD FEED open: the feeds not yet connected, each with Connect */
+  addFeed?: boolean
+  /** the face item being edited in place (name, age, gender, speciality, description, attr-<key>) */
+  editing?: string | null
+  /** how tall the field being edited has grown, in rows */
+  editRows?: number | null
+  /** bumped to draw an edit field again after its text was cut to its line */
+  editGen?: number
+  /** the opened source text's text differs from what was loaded */
+  sourceDirty?: boolean
+  /** a source text opened from the face page: its text (null while it loads), and for a thread the face's speaker */
+  openSource?: { id: string; type: 'document' | 'thread'; title: string; text: string | null; speaker: string | null
+    /** a thread's messages as they stand (text holds them as loaded, to tell a change) */
+    msgs?: { name: string; me: boolean; text: string }[]
+    /** one being written in 3rdI, not yet uploaded; a document's kind (medium) */
+    new?: boolean; medium?: string | null } | null
+  /** closing the opened source text with changes not saved: asking to save or discard them */
+  confirmLeave?: boolean
+  /** + Add source was pressed: the file's path, the medium picked, and what it is doing */
+  addSource?: { step: 1 | 2 | 3 | 4 | 5 | 6; medium: string | null; type: 'document' | 'thread' | null
+    perspective: 'first-person' | 'third-person' | null; title: string; path: string; from: 'file' | 'editor' | null
+    content: string | null; msgs: { name: string; me: boolean; text: string }[]; compile: 'now' | 'later' | null; busy: string | null } | null
+  /** the tab shown on an opened face: its goals, source texts, details or feeds */
+  faceTab?: 'goals' | 'sources' | 'details' | 'feeds'
+  /** Delete all was pressed: asking to delete every source text not yet compiled, or cancel */
+  confirmDeleteAll?: boolean
+  confirmLogout?: boolean
+  newFace?: boolean                 // + NEW FACE: a face being made, at the top of home
+  /** the list of speakers under + MESSAGE is open */
+  addMsg?: boolean
+  /** the + DETAIL list is open */
+  addDetail?: boolean
+  /** the open SHARE box: for one face, the face and its state, each published or not and shared with whom */
+  share?: { alias: string; sid: string | null; open: boolean; adding: 'face' | 'state' | null; busy: string | null; confirm?: 'face' | 'state' | null
+    face: { published: boolean; with: string[] }; state: { published: boolean; with: string[] } | null } | null
+  /** the open goal's map view: zoom (1 fits) and the pan offset, in cells of the zoomed drawing */
+  zoom?: { z: number; x: number; y: number } | null
+  mapping: boolean
+  /** the subagent mapping goals now, by its id; cleared when it is no longer running */
+  mappingId?: string | null
+  /** goals and questions before the goal agent started, to say what it added */
+  mapBase?: { goals: number; asks: number } | null
+  /** the faces (by alias) whose proposals are shown on Home */
+  propsOpen?: string[]
+  error: string | null
+  account: Record<string, unknown> | null
+  busy: string | null
+  prev: 'about' | 'feeds' | 'goals' | 'face' | 'home' | 'account' | null
+}
+export type Screen = 'login' | 'signup' | 'plan'
+export type Field = 'username' | 'email' | 'password'
+export type SignupForm = { username: string; email: string; password: string }
+export type FeedInfo = { feed: string; title: string; from: string; problem: string | null }
+export type Stock = { feed: string; title: string; ok: boolean; error?: string; read: number; mine: number; conversations: number; first?: string; last?: string; top: { title: string; mine: number }[] }
+// onboarding after Start: what the CLI said at each step
+export type Onboard = {
+  phase: 'idle' | 'busy' | 'done' | 'error'
+  error: string | null
+  link: { url: string; code: string } | null
+  feeds: FeedInfo[] | null
+  coming: { feed: string; title: string; why: string }[]
+  picked: string[]
+  stateId: string | null
+  stock: Stock[] | null
+  lines: string[]
+  goals: string[]
+  waiting: string[]
+  premises: number
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    '3rdi': {
+      screen: Screen
+      checked: Partial<Record<Field, string>>
+      inField: Field | null
+      ringOn: string | null
+      learned: number
+      anim: number
+      chosen: 'connect' | 'pro' | 'direct' | null
+      gen: Partial<Record<Field, number>>
+      opened: boolean
+      paid: boolean
+      checkoutUrl: string | null
+      activationUrl: string | null
+      busy: string | null
+      serverError: string | null
+      ob: Onboard
+      me: string | null
+      acct: boolean
+      app: App
+    }
+  }
+}
