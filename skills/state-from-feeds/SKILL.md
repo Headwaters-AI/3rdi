@@ -29,7 +29,12 @@ dates, the source ids, and sometimes the person's exact words.
 
 ## 2. Group into candidate goals
 
-Group pieces that share a topic, people and time. Score each group on recency, the person's own effort
+**Goals are big outcomes with many parts, never a to-do list.** First read every goal and proposal
+already in the state (`hwai state:get --state-id <id> --json`: a proposal has status `proposed`, and
+its parts have it as `parent`). Then group pieces that share a topic, a place, people and time, and
+look for the larger outcome each group serves: "the 23 January rental goes ahead" and "a new Kbis
+extract is in hand" are parts of "Run the school venue rentals", not goals of their own. When a
+candidate would sit under a goal or proposal already there, it is a part of that one. Score each group on recency, the person's own effort
 (what they did and said counts above what was sent to them), commitments, future dates and explicit
 statements, and sort it:
 
@@ -50,14 +55,21 @@ clears the bar: a commitment or a written plan, plus recent effort of their own.
 activity but an unclear outcome, or conflicting evidence) is proposed with its doubt in `--description`.
 A weak one is not written.
 
-- **One goal, one proposal.** Before proposing, read the goals and proposals already in the state. A goal
-  that is already there gets the new evidence, never a second proposal: an accepted goal as premises
-  under it, a proposal as an edit (`--context` and `--description`; nothing goes under a proposal). Two candidates about the same outcome are one proposal.
+- **One goal, one proposal.** A goal or proposal already there gets the new evidence, never a second
+  proposal, however differently you would word it ("Maud starts at the Montessori school" and "Move
+  Maud to the Montessori school" are one): an accepted goal as premises under it, a proposal as new
+  parts under it or an edit (`--context`, `--description`, or `--key` to name it better). Two
+  candidates about the same outcome are one proposal.
+- **A proposal carries its parts.** Add each part under it with `--and <proposal>` (or `--or` for an
+  alternative): its sub-goals (`--role goal`), its commitments and open loops as conditions, the facts
+  it rests on, and its questions (`--await authority`). Leave out `--status`: a part is proposed with
+  its goal, spawned with it when the person accepts it, and dismissed with it. A proposal with no parts
+  is a small goal: fold it into a bigger one, or leave it out.
 - A dismissed proposal is deleted; do not propose it again unless new evidence changes it.
 
 - Cite every proposal's evidence: the log ids in `--context`, a paraphrase in
   `--note`. Use `--said` only for the person's exact words.
-- Under an accepted goal: its sub-goals; its commitments as conditions; its open loops; the facts it rests on.
+- Under an accepted goal or a proposal: its sub-goals; its commitments as conditions; its open loops; the facts it rests on.
   A date goes in the value ("by 17 December"). An open loop on the person is a condition with
   `--await authority`; one on someone else is a condition whose value names them ("Greg sends the lease
   draft"), with no `--await` (it takes only `authority`, `environment` or a test's key).
@@ -71,7 +83,8 @@ A weak one is not written.
 
 ## 4. Ask only what the evidence could not settle
 
-Questions are conditions with `--await authority`, under the accepted goal each bears on. Proposals need
+Questions are conditions with `--await authority`, under the goal or proposal each bears on, never
+loose in the state. Before asking, read the questions already there: one already asked is not asked again. Proposals need
 no confirmation question: accepting or dismissing them is the confirmation. Rank open questions by
 value: how much the goal matters (deadlines, own effort, recency) times how unsure you are times how much
 of the state hangs on the answer. Ask the most valuable, update, rerank, and stop when the next would
