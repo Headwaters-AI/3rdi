@@ -6,7 +6,7 @@ import type { Hook } from 'claude-code'
 import type { Alerts, App, Thing, FeedRow, GoalInfo, FaceInfo, Hit, Source } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwPath } from './cli'
-import { behind, checkVersions, runUpdate } from './update'
+import { behind, checkVersions, runUpdate, short, NEEDS_HWAI } from './update'
 import type { BlockNode } from './blocks'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
@@ -1118,13 +1118,16 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const out: Row[] = [top]
   // a newer CLI or 3rdI: a banner at the top of Home with UPDATE; Later puts it away until a newer one comes
   const u = a.upd
-  if (setupDone && a.page === 'home' && u && ((pending(u) && u.later !== pendingKey(u)) || u.busy === 'Updating…' || u.restart || u.error)) {
+  // a CLI older than 3rdI needs shows on every page, with no Later: parts of 3rdI fail until it is updated
+  const tooOld = !!u && short(u.cli)
+  if (u && (tooOld || (setupDone && a.page === 'home' && ((pending(u) && u.later !== pendingKey(u)) || u.busy === 'Updating…' || u.restart || u.error)))) {
     const inner = panelW(C, 'content') - 2
     const one = (name: string, p: { have: string; latest: string } | null) => behind(p) ? `A new version of ${name} is ready. You are running ${p!.have}, and ${p!.latest} is ready.` : ''
     const what = [one('the hwai CLI that 3rdI uses', u.cli), one('3rdI', u.mod)].filter(Boolean).join(' ')
-    const say = u.busy ? u.busy : u.error ? u.error : pending(u) ? what
+    const need = tooOld ? `3rdI needs the hwai CLI ${NEEDS_HWAI} or newer, and you have ${u.cli!.have}: some of it will not work until you update.` : ''
+    const say = u.busy ? u.busy : u.error ? u.error : tooOld ? need : pending(u) ? what
       : 'Updated. Restart Claude Code to finish: 3rdI\'s new version loads when it starts.'
-    const btns: Row = u.busy ? [] : pending(u)
+    const btns: Row = u.busy ? [] : tooOld ? [...btn('upd-go', 'Update', true, () => doUpdate($))] : pending(u)
       ? [...muted('upd-later', 'Later', async () => { await set($, { upd: { ...u, later: pendingKey(u), error: null } }) }), ...sp(2), ...btn('upd-go', 'Update', true, () => doUpdate($))]
       : []
     // what is new: each release missed, newest first; a line per change, or every change in full with NOTES
@@ -1450,8 +1453,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const ls = wrap(`${n.number} ${n.key}`, VW - 10).slice(0, H)
         return ls.map((l, i) => [...sp(3), ...(i ? sp(2) : mark), ...g(l, K.bright, true)])
       }
-      // last in its row: a placed Box paints over what comes before it, never after
-      lines[0] = [...lines[0]!, { t: '', reveals: x.nodes.filter(n => n.number !== x.number).map(n => ({ scope: groupOf(n.number), w: VW - 2, rows: nameRows(n) })) }]
+      // at the start of the legend's own line (inside any border drawn around it later), as wide as that line
+      lines[0] = [{ t: '', reveals: x.nodes.filter(n => n.number !== x.number).map(n => ({ scope: groupOf(n.number), w: VW - 1, rows: nameRows(n) })) }, ...lines[0]!]
       out.push(...lines)
     }
     // what this goal's premises name: its #things, each opening where it lives, and its @faces
@@ -2469,6 +2472,10 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
   const { Box, Text, Button, Input } = ui as Record<string, any>
   return rows.map((r, i) => {
     const kids: unknown[] = []
+    // reveals are placed where their marker sits (after a border, say) and painted last: a placed Box paints
+    // over what comes before it, never after
+    const late: unknown[] = []
+    let x = 0
     let run: Sg[] = []
     const flush = () => {
       if (!run.length) return
@@ -2507,11 +2514,13 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
         kids.push(<Box key={`b${kids.length}`} flexDirection="column" width={bl.w} height={bl.rows.reduce((n, x) => n + rowH(x), 0)}>{paint(ui, bl.rows, bl.w, ring, paneFocused)}</Box>)
       } else if (s.reveals) {
         flush()
-        for (const [j, rv] of s.reveals.entries()) kids.push(<Box key={`rv${j}`} position="absolute" left={0} top={0} width={rv.w} height={rv.rows.length}
+        for (const [j, rv] of s.reveals.entries()) late.push(<Box key={`rv${j}`} position="absolute" left={x} top={0} width={rv.w} height={rv.rows.length}
           display="none" flexDirection="column" backgroundColor={K.bg} hover={{ scope: sid(rv.scope), display: 'flex' }}>{paint(ui, rv.rows, rv.w, ring, paneFocused)}</Box>)
       } else if (s.t) run.push(s)
+      x += s.input ? s.input.w : s.block ? s.block.w : len(s.t)
     }
     flush()
+    kids.push(...late)
     if (!kids.length) kids.push(<Text key="e"> </Text>)
     // a row holding a field is keyed by the field, not by its place: a line added or dropped above it (a title
     // wrapping again as Discuss turns into Save) would otherwise draw it anew, and the typing would lose it

@@ -18,6 +18,12 @@ export function later(a: string, b: string): boolean {
   return false
 }
 export const behind = (p: Pair | null | undefined) => !!p && later(p.latest, p.have)
+/** The oldest hwai CLI this 3rdI works with: raise it in the release that first uses a newer CLI's feature
+ * (and say so in the changelog). Each keeps its own version; this is the one link between them, as npm's
+ * `engines` */
+export const NEEDS_HWAI = '0.3.11'
+/** the installed CLI is older than 3rdI needs */
+export const short = (p: Pair | null | undefined) => !!p && later(NEEDS_HWAI, p.have)
 
 /** markdown to plain words: no bold, code ticks or link targets */
 const plain = (t: string) => t.replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim()
