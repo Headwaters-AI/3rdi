@@ -3,7 +3,7 @@
 // reads or writes goes through the hwai CLI, so any agent harness can do the same with hwai alone.
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
-import type { App, FeedRow, GoalInfo, FaceInfo, Source } from '../types'
+import type { App, FeedRow, GoalInfo, FaceInfo, Hit, Source } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwPath } from './cli'
 import type { BlockNode } from './blocks'
@@ -913,7 +913,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           ...link(`f-${f}`, f === 'goals' ? 'GOALS ' : ' FACES ', K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
             .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
         : link('top-filter', ` ⌂ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
-      [...(a.page === 'account' ? [] : [...btn('new-face', 'New face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) DRAFT.delete(k); await set($, { newFace: true, page: 'home', open: null, openFace: null, error: null }) }, undefined, false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
+      [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...btn('new-face', 'New face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) DRAFT.delete(k); await set($, { newFace: true, page: 'home', open: null, openFace: null, error: null }) }, undefined, false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
     : right([], [...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
   // the brown note: SET UP, a square per stage, the words, and an optional button
@@ -1254,6 +1254,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         return
       }
       DRAFT.set(k, v)
+      if (k === 'search-q') void searchTyped($, c, v)
       // an opened source text swaps Discuss for Save once its text differs, so the page redraws when that flips
       const o = a.openSource
       // (a state write while the first letter is still being handled took the keyboard to the chat, so it waits
@@ -1779,6 +1780,65 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   if (!a.faces.length) out.push([], [...sp(3), ...g('Loading your faces…', K.dark)])
   // NEW FACE: a face being made opens as a face without a state does. Everything is asked: its speciality and
   // alias in place on its card, its name, age and gender beside it; Create at the bottom right
+  // SEARCH: one field; your goals and faces that match every word, found here as you type (goal, its
+  // description and premises; face alias, name and speciality), with the server's match on your faces'
+  // descriptions, and a line that ranks every face you can use by how well it fits the words
+  if (a.search && a.page === 'home') {
+    const S = a.search, inner = panelW(C, 'screen') - 2
+    const words = S.q.toLowerCase().split(/\s+/).filter(Boolean)
+    const hit = (...xs: (string | undefined)[]) => words.length > 0 && words.every(w => xs.join(' ').toLowerCase().includes(w))
+    const submit = async (v: string) => { DRAFT.set('search-q', v); EDGEN.set('search-q', (EDGEN.get('search-q') ?? 0) + 1); await runSearch($, c, v); await c.focus(fkey('search-q')).catch(() => undefined); return false }
+    const close = async () => { DRAFT.delete('search-q'); await set($, { search: null }) }
+    const rows: Row[] = [[], [...sp(1), ...g('⌕ ', K.dim), ...field('search-q', S.q, inner - 6, submit, 'goals and faces')], []]
+    // a result is one button the width of the line: the face's chip in its card's colours (published: blue
+    // card; shared: blue letters on brown), the text, and its status at the right (blocked in neon yellow)
+    const line = (k: string, f: FaceInfo, text: string, tail: string, on: () => unknown): Row => {
+      const lead = `~${f.alias}`, W = inner - 3
+      const chip = f.published ? { fg: K.faceText, bg: K.share } : f.shared.length ? { fg: K.share, bg: K.face } : { fg: K.faceText, bg: K.face }
+      const tw = Math.max(4, W - len(lead) - 3 - len(tail) - 2)
+      const t = len(text) > tw ? [...text].slice(0, tw - 1).join('') + '…' : text
+      const gap = Math.max(2, W - len(lead) - 2 - 1 - len(t) - len(tail))
+      const name = `Open ${lead}: ${text}`, sc = `sr-${k}`
+      const part = (i: number, x: Sg): Sg => ({ ...x, k: `${k}-${i}`, on, name, scope: sc })
+      return [...sp(1), part(0, { t: ` ${lead} `, ...chip, b: true }), part(1, { t: ` ${t}`, fg: K.text }), part(2, { t: rp(' ', gap) }),
+        part(3, { t: tail || ' ', fg: tail === 'blocked' ? K.wait : K.dim })]
+    }
+    if (words.length) {
+      // goals: every one of yours, open, blocked, done or proposed
+      const gh = a.faces.flatMap(f => f.goals.filter(y => hit(y.key, y.description, ...y.nodes.map(n => n.key))).map(y => ({ f, y }))).slice(0, 8)
+      rows.push([...sp(1), ...g('GOALS', K.bright, true)])
+      if (!gh.length) rows.push([...sp(1), ...g('No goal matches.', K.dark)])
+      for (const { f, y } of gh) rows.push(line(`sg-${y.state}-${y.number}`, f, y.key,
+        y.proposed ? 'proposed' : y.achieved ? 'done' : y.waits.length ? 'blocked' : 'open',
+        async () => { DRAFT.delete('search-q'); if (y.proposed) { await set($, { search: null }); await openFaceAt($, c, f.alias) } else await set($, { search: null, open: { state: y.state, number: y.number }, selected: null, zoom: null }) }))
+      // faces: yours matched here, then the server's matches on the rest (it reads descriptions too)
+      const mine = new Set(a.faces.map(f => f.alias))
+      const fh = [...a.faces.filter(f => hit(f.alias, f.name, f.specialty)).map(f => f.alias),
+        ...(S.faces ?? []).filter(h => mine.has(h.alias)).map(h => h.alias)].filter((x, i, l) => l.indexOf(x) === i).slice(0, 8)
+      rows.push([], [...sp(1), ...g('FACES', K.bright, true), ...(S.busy ? g('  searching…', K.dark) : [])])
+      if (!fh.length && !S.busy) rows.push([...sp(1), ...g('No face matches.', K.dark)])
+      for (const al of fh) {
+        const f = a.faces.find(x => x.alias === al)!
+        rows.push(line(`sf-${al}`, f, f.specialty || f.name, f.stateId ? `${f.goals.filter(y => !y.proposed).length} goals` : '',
+          async () => { DRAFT.delete('search-q'); await set($, { search: null }); await openFaceAt($, c, al) }))
+      }
+      // every face you can use, ranked by how well its speciality fits the words (yours, shared and published)
+      rows.push([], [])
+      if (!S.fit) rows.push([...sp(1), ...(S.fitBusy ? g('Ranking faces…', K.dark) : link('search-fit', `⇅ Rank faces used for "${[...S.q].slice(0, Math.max(4, inner - 30)).join('')}" `, K.dim, () => fitSearch($, c, S.q)))])
+      else {
+        rows.push([...sp(1), ...g('FACES USED FOR THIS', K.bright, true)])
+        if (!S.fit.length) rows.push([...sp(2), ...g('None found.', K.dark)])
+        for (const h of S.fit) {
+          const own = h.owner === who && mine.has(h.alias)
+          const tail = `${Math.round((h.fit ?? 0) * 100)}%`
+          if (own) rows.push(line(`sx-${h.alias}`, a.faces.find(x => x.alias === h.alias)!, h.specialty || h.name, tail, async () => { DRAFT.delete('search-q'); await set($, { search: null }); await openFaceAt($, c, h.alias) }))
+          else rows.push([...sp(1), ...right([...g(` @${h.owner}~${h.alias} `, K.text), ...g(` ${[...(h.specialty || h.name)].slice(0, Math.max(4, inner - 20 - len(h.owner) - len(h.alias))).join('')}`, K.dim)], g(tail, K.dim), inner - 3)])
+        }
+      }
+      rows.push([])
+    } else rows.push([...sp(2), ...g('Type words to find your goals and faces.', K.dark)], [])
+    out.push([], ...panel(C, 'screen', rows, K.line, g(' SEARCH ', K.bright, true), xBtn('close-search', close)))
+  }
   if (a.newFace) {
     const K5 = ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc'] as const
     const val = (k: string) => (DRAFT.get(k) ?? '').trim()
@@ -1945,6 +2005,46 @@ const FNAME = { all: 'all', blocked: 'blocked', open: 'open', achieved: 'done' }
 // home's view; an older saved filter (all, open, done) reads as goals
 const homeView = (a: App) => a.filter === 'faces' ? 'faces' : 'goals'
 const DRAFT = new Map<string, string>()
+
+// ---- search
+let SEARCH_GEN = 0
+const toHit = (x: Record<string, unknown>): Hit => ({ alias: String(x.alias ?? ''), owner: String(x.owned_by ?? ''), name: String(x.name ?? ''),
+  specialty: String(x.specialty ?? ''), description: String(x.description ?? ''), ...(typeof x.fit === 'number' ? { fit: x.fit } : {}) })
+export async function openSearch($: Api, c: Ctx) {
+  DRAFT.delete('search-q')
+  await set($, { search: { q: '', busy: false, faces: null, fit: null }, page: 'home', open: null, openFace: null, newFace: false, topFilterOpen: false, error: null })
+  await $.clock.sleep(30)
+  await c.focus(`ed-in-search-q.${RUN}.${EDGEN.get('search-q') ?? 0}`).catch(() => undefined)
+}
+// typed: wait for a pause, then search (a later keystroke cancels this one)
+async function searchTyped($: Api, c: Ctx, v: string) {
+  const n = ++SEARCH_GEN
+  await $.clock.sleep(350)
+  if (n === SEARCH_GEN) await runSearch($, c, v, n)
+}
+async function runSearch($: Api, c: Ctx, v: string, n = ++SEARCH_GEN) {
+  const q = v.trim()
+  const cur = (await read($, app)).search
+  if (!cur) return
+  await set($, { search: { ...cur, q, busy: !!q, faces: null, fit: null, fitBusy: false } })
+  if (!q) return
+  // the server matches your faces' alias, name and description, best first
+  const r = await hwai($, ['face:list', '--search', q, '--sort', 'relevance', '--limit', '20'])
+  const now = (await read($, app)).search
+  if (n !== SEARCH_GEN || !now || now.q !== q) return
+  const data = r.ok ? ((r.data as { data?: Record<string, unknown>[] })?.data ?? []) : []
+  await set($, { search: { ...now, busy: false, faces: data.map(toHit) } })
+}
+async function fitSearch($: Api, c: Ctx, q: string) {
+  const cur = (await read($, app)).search
+  if (!cur || !q.trim()) return
+  await set($, { search: { ...cur, fitBusy: true } })
+  const r = await hwai($, ['face:list', '--for', q.trim(), '--public', '--shared', '--limit', '6'])
+  const now = (await read($, app)).search
+  if (!now || now.q !== cur.q) return
+  const data = r.ok ? ((r.data as { data?: Record<string, unknown>[] })?.data ?? []) : []
+  await set($, { search: { ...now, fitBusy: false, fit: data.map(toHit) }, error: r.ok ? null : r.error })
+}
 // the document editor's height as last drawn, or null when it is not on the page
 let EDITOR_ROWS: number | null = null
 // after a draw: the editor takes every row the pane has left, less two for room below it
