@@ -887,12 +887,10 @@ async function readHome($: Api, c: Ctx) {
   const l = await hwai($, ['face:list'])
   if (!l.ok) { await set($, { error: `Could not load your faces: ${l.error}` }); return }
   const list = (Array.isArray(l.data) ? l.data : (l.data?.data as Record<string, unknown>[] | undefined) ?? []) as Record<string, unknown>[]
-  // the list carries each face's shares and publishing, so the faces show at once. Its state comes only
-  // with the face itself (the list leaves it out, faces-backend-shared#2559), so each face is read after, with its goals, a few
-  // at a time (one call per face, in a row, took minutes on 60+ faces)
+  // the list carries each face's shares, publishing and state, so only faces with a state are read again, for their goals
   const faces: FaceInfo[] = list.map(f => {
     return { alias: String(f.alias), name: String(f.name ?? f.alias), specialty: String(f.specialty ?? ''),
-      stateId: null,
+      stateId: ((f.state as { id?: string } | null | undefined)?.id) ?? null,
       shared: ((f.shared_with as { username?: string }[] | undefined) ?? []).map(x => `@${x.username ?? x}`),
       published: !!f.published, goals: [] }
   })
@@ -900,15 +898,11 @@ async function readHome($: Api, c: Ctx) {
   faces.sort((a, b) => (a.alias === 'me' ? -1 : b.alias === 'me' ? 1 : a.alias.localeCompare(b.alias)))
   // until each face is read again it keeps its state and goals from the last read, so nothing on screen flickers
   const prev = new Map((await read($, app)).faces.map(f => [f.alias, f]))
-  await set($, { faces: faces.map(f => ({ ...f, stateId: prev.get(f.alias)?.stateId ?? null, goals: prev.get(f.alias)?.goals ?? [] })) })
-  const todo = [...faces]
+  await set($, { faces: faces.map(f => ({ ...f, goals: prev.get(f.alias)?.stateId === f.stateId ? prev.get(f.alias)?.goals ?? [] : [] })) })
+  const todo = faces.filter(f => f.stateId)
   await Promise.all(Array.from({ length: Math.min(8, todo.length) }, async () => {
     for (let f = todo.shift(); f; f = todo.shift()) {
-      const r = await hwai($, ['face:get', f.alias])
-      const st = (r.ok ? (r.data?.state ?? (r.data?.data as Record<string, unknown> | undefined)?.state) : null) as { id?: string } | null | undefined
-      f.stateId = st?.id ?? null
-      if (f.stateId) { const g2 = await loadGoals($, c, f.stateId); if (!g2) whole = false; f.goals = g2?.goals ?? [] }
-      else if (!r.ok) whole = false
+      const g2 = await loadGoals($, c, f.stateId!); if (!g2) whole = false; f.goals = g2?.goals ?? []
     }
   }))
   await set($, { faces })

@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.4.5
+
+- Home reads every face's state in one call, and then only the goals of faces that have a state. It used to read each face one at a time.
+
 ## 0.4.4
 - **No more twin goals:** only one run writes a state's goals at a time, across every tab and session, and it reads the goals again before proposing each new one.
 - **Updates reach set-up:** a newer 3rdI or CLI is offered during set-up too, with Update in the top corner before the app and the banner in its set-up stages.
