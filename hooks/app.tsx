@@ -80,6 +80,15 @@ async function setupStage($: Api, c: Ctx): Promise<number | null> {
 function setFeed($: Api, feed: string, f: Partial<FeedRow>) {
   return update($, app, a => ({ ...a, feeds: a.feeds.map(x => (x.feed === feed ? { ...x, ...f } : x)) }))
 }
+// a feed finished reading. If it was the last one reading, goal-writing is marked in the same write: marked
+// after it, the bar showed full for a moment and then fell back to the start of goal-writing
+function feedDone($: Api, feed: string) {
+  return update($, app, a => {
+    const last = !!a.stateId && !mapping && !a.mapping && !a.feeds.some(x => x.feed !== feed && x.status === 'running')
+    if (last) PREMAPPED = true
+    return { ...a, mapping: last ? true : a.mapping, feeds: a.feeds.map(x => (x.feed === feed ? { ...x, status: 'done' as const, phase: 3, pct: 1 } : x)) }
+  })
+}
 
 // what 3rdI puts in the chat box opens with [3rdI], so the agent knows where it came from
 function fillChat($: Api, o: { text: string }) { return $.prompt.fill({ text: `[3rdI] ${o.text}` }) }
@@ -533,14 +542,14 @@ async function pull($: Api, c: Ctx, feed: string) {
     if (here !== 'unsupported') {
       if (flag.stop) { await setFeed($, feed, { status: 'paused' }); return }
       // a sorted feed goes on to the goal mapper below, as the CLI's own pull does
-      if (here === 'ok') { await setFeed($, feed, { status: 'done', phase: 3, pct: 1 }); running.delete(feed); void afterPulls($, c) }
+      if (here === 'ok') { await feedDone($, feed); running.delete(feed); void afterPulls($, c) }
       return
     }
     // --stage keeps what is worth compiling for the person to answer; a CLI without it reports instead
     let code = await stream($, c, ['feed:pull', feed, '--face', await who($), '--stage'], onLine, flag)
     if (code !== 0 && !flag.stop) code = await stream($, c, ['feed:pull', feed, '--face', await who($)], onLine, flag)
     if (flag.stop) { await setFeed($, feed, { status: 'paused' }); return }
-    if (code === 0) await setFeed($, feed, { status: 'done', phase: 3, pct: 1 })
+    if (code === 0) await feedDone($, feed)
     else await setFeed($, feed, { status: 'error', note: 'The pull stopped. Sync to try again.' })
   } finally { running.delete(feed) }
   void afterPulls($, c)
@@ -568,14 +577,20 @@ async function disconnect($: Api, c: Ctx, feed: string) {
 // once no feed is still being read, an agent maps the evidence into goals
 let mapping = false
 let mapAgain = false
+// goal-writing was marked as the last feed finished, for afterPulls to start
+let PREMAPPED = false
 async function afterPulls($: Api, c: Ctx) {
   const a = await read($, app)
   // a feed that finishes while the goal agent works gets its own run once that one ends
-  if (mapping || a.mapping) { mapAgain = true; return }
-  if (!a.stateId) return
+  const pre = PREMAPPED
+  PREMAPPED = false
+  if (mapping || (a.mapping && !pre)) { mapAgain = true; return }
+  // marked by feedDone and then nothing to write: unmark it
+  const unmark = async () => { if (pre) await set($, { mapping: false }) }
+  if (!a.stateId) { await unmark(); return }
   // wait only for feeds still reading; a feed never connected (Notes left alone) must not hold the goals back
-  if (a.feeds.some(f => f.status === 'running')) return
-  if (!a.feeds.some(f => f.status === 'done')) return
+  if (a.feeds.some(f => f.status === 'running')) { await unmark(); return }
+  if (!a.feeds.some(f => f.status === 'done')) { await unmark(); return }
   mapping = true
   const before = await loadGoals($, c, a.stateId)
   await set($, { mapping: true, mapBase: { goals: before?.goals.length ?? 0, asks: before?.asks ?? 0 } })
@@ -913,7 +928,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           ...link(`f-${f}`, f === 'goals' ? 'GOALS ' : ' FACES ', K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
             .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
         : link('top-filter', ` ⌂ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
-      [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...btn('new-face', 'New face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) DRAFT.delete(k); await set($, { newFace: true, page: 'home', open: null, openFace: null, error: null }) }, undefined, false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
+      [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...btn('new-face', 'New face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) { DRAFT.delete(k); GROWN.delete(k); EDGEN.set(k, (EDGEN.get(k) ?? 0) + 1) }; await set($, { newFace: true, page: 'home', open: null, openFace: null, error: null }) }, undefined, false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
     : right([], [...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
   // the brown note: SET UP, a square per stage, the words, and an optional button
@@ -1045,8 +1060,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or DISMISS (it is deleted)
   const proposalBox = (y: GoalInfo, w: number): Row[] => {
     const inner = w - 2
-    const rows: Row[] = [pbtns(g(` ${y.key}`, K.bright, true), [...muted(`dismiss-${y.state}-${y.number}`, 'Dismiss', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
-      ...btn(`spawn-${y.state}-${y.number}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)], inner)]
+    const bs = [...muted(`dismiss-${y.state}-${y.number}`, 'Dismiss', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
+      ...btn(`spawn-${y.state}-${y.number}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)]
+    // the goal wraps beside the buttons, its later lines under its first, so the buttons stay in view
+    const tl = wrap(y.key, Math.max(10, inner - width(bs) - 5))
+    const rows: Row[] = [pbtns(g(` ${tl[0] ?? ''}`, K.bright, true), bs, inner), ...tl.slice(1).map(l => g(` ${l}`, K.bright, true))]
     if (y.description) rows.push(...ptext(y.description, inner, K.dim))
     return box(rows, w, K.wait)
   }
@@ -1223,7 +1241,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // detail found, key beside value. Each editable item has a faint ✎ by its key: pressed, its value becomes
   // a field and the pen a ↵ that saves it, as Return does; Escape, or pressing anything else, drops it
   const pen = (k: string, save: (v: string) => Promise<boolean>): Row => a.editing === k
-    ? link(`ed-ok-${k}`, ' ↵', K.dim, async () => { const v = DRAFT.get(k); if (v === undefined || await save(v)) await set($, { editing: null, editRows: null }) }).map(x => ({ ...x, name: 'Save' }))
+    ? link(`ed-ok-${k}`, ' ↵', K.dim, async () => { const v = DRAFT.get(k); if (v === undefined || await save(v)) { GROWN.clear(); await set($, { editing: null, editRows: null }) } }).map(x => ({ ...x, name: 'Save' }))
     : link(`ed-pen-${k}`, ' ✎', K.dark, async () => { await openEdit(k) }).map(x => ({ ...x, name: `Edit ${k}` }))
   // a field holds the value where it was drawn, at the same width; a multi-line one is as tall as its text
   // plus a row to type into, and grows a row whenever the text needs one more
@@ -1235,6 +1253,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // a click only where its text is, so an empty one is hard to click back into after leaving the pane)
   const openEdit = async (k: string, extra: Partial<App> = {}) => {
     DRAFT.delete(k); EDGEN.set(k, (EDGEN.get(k) ?? 0) + 1); PRIMING.add(k)
+    GROWN.clear()
     await set($, { editing: k, editRows: null, ...extra })
     await $.clock.sleep(30)
     PRIMING.delete(k); await set($, { editGen: (a.editGen ?? 0) + 1 })
@@ -1242,7 +1261,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   }
   const label = (k: string, t: string): Row => a.editing === k ? link(`ed-focus-${k}`, t, K.dim, async () => { await c.focus(fkey(k)) }).map(x => ({ ...x, name: `Type in ${t}` })) : g(t, K.dim)
   const field = (k: string, value: string, w: number, save: (v: string) => Promise<boolean>, hint = '', multi = false, fixed?: number, max = Infinity): Row => [{ t: '', input: { key: fkey(k), value: PRIMING.has(k) ? '' : shownFor(fkey(k), DRAFT.get(k) ?? [...value].slice(0, max).join('')), hint, w,
-    rows: fixed ?? (multi ? Math.max(Math.min(a.editRows ?? 0, 80), linesOf(DRAFT.get(k) ?? value, w) + 1) : 1),
+    // each growing field keeps its own height: one grown by a new line does not grow the others
+    rows: fixed ?? (multi ? Math.max(Math.min(GROWN.get(k) ?? 0, 80), linesOf(DRAFT.get(k) ?? value, w) + 1) : 1),
     change: (v: string) => {
       // an empty change is kept only after typing down to one character: a field also sends one as it is
       // drawn or left, and keeping that would wipe the value the next time the page is drawn
@@ -1260,9 +1280,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       // (a state write while the first letter is still being handled took the keyboard to the chat, so it waits
       // a moment; a new one is always Save and needs none)
       if (o && !o.new && k === `source-${o.id}` && (v !== o.text) !== !!a.sourceDirty) void $.clock.sleep(250).then(() => set($, { sourceDirty: v !== o.text }))
-      if (multi && !fixed && linesOf(v, w) + 1 > Math.max(a.editRows ?? 0, linesOf(value, w) + 1)) void set($, { editRows: linesOf(v, w) + 1 })
+      if (multi && !fixed && linesOf(v, w) + 1 > Math.max(GROWN.get(k) ?? 0, linesOf(value, w) + 1)) { GROWN.set(k, linesOf(v, w) + 1); void set($, { editGen: Date.now() }) }
     },
-    submit: async (v: string) => { if (await save(v)) await set($, { editing: null, editRows: null }) } } }]
+    submit: async (v: string) => { if (await save(v)) { GROWN.clear(); await set($, { editing: null, editRows: null }) } } } }]
   const saveFace = async (args: string[]) => {
     await set($, { busy: 'Saving…', error: null })
     const r = await hwai($, ['face:edit', a.openFace ?? 'me', ...args])
@@ -1628,9 +1648,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           void keep(v).then(async () => c.focus(await nextKey())).catch(() => undefined)
         } } }], [])
     }
-    field('Your name', 'name', 50, 'Ada Ruiz')
-    field('Age', 'age', 25, '34')
-    field('Gender', 'gender', 25, 'woman')
+    // the fields fit the pane, all starting in one column: a field wider than the room left pushed its row out
+    // (the terminal then showed it scrolled, with … before it) and the rows below it shifted right
+    const FWm = Math.max(8, C - 3 - 21 - 6)
+    field('Your name', 'name', Math.min(50, FWm), 'Ada Ruiz')
+    field('Age', 'age', Math.min(25, FWm), '34')
+    field('Gender', 'gender', Math.min(25, FWm), 'woman')
     err()
     // every answer is required: until all three are in, Continue is dim text the cursor cannot reach
     out.push([], [...sp(6), ...(order.every(k => a.about[k].trim())
@@ -1842,7 +1865,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   if (a.newFace) {
     const K5 = ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc'] as const
     const val = (k: string) => (DRAFT.get(k) ?? '').trim()
-    const clear = () => { for (const k of K5) DRAFT.delete(k) }
+    // ✕ and Create empty every field: drafts, heights, and a new key each (a field keeps its text by key)
+    const clear = () => { for (const k of K5) { DRAFT.delete(k); GROWN.delete(k); EDGEN.set(k, (EDGEN.get(k) ?? 0) + 1) } }
     // Enter keeps the text and moves on to the next field, the last one to Create
     const on = (k: string, to: string) => async (v: string) => { DRAFT.set(k, v); EDGEN.set(k, (EDGEN.get(k) ?? 0) + 1); await set($, { editGen: Date.now() }); await c.focus(to); return false }
     const nextOf = (k: string) => { const n = K5.indexOf(k as typeof K5[number]); return n + 1 < K5.length ? fkey(K5[n + 1]!) : 'nf-create' }
@@ -2055,6 +2079,8 @@ export async function fitEditor($: Api, drawn: number, paneRows: number) {
   if (want !== EDITOR_ROWS && want !== (await read($, app)).editRows) await set($, { editRows: want })
 }
 const EDGEN = new Map<string, number>()
+// how many lines each growing field has grown to, by its key
+const GROWN = new Map<string, number>()
 // a field just opened is drawn empty first, then with its text: the field takes a text that changes between
 // draws, while the text it is first drawn with did not always show (seen: about half the time)
 const PRIMING = new Set<string>()
