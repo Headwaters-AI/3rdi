@@ -6,6 +6,7 @@ import type { Hook } from 'claude-code'
 import type { App, FeedRow, GoalInfo, FaceInfo, Hit, Source } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwPath } from './cli'
+import { behind, checkVersions, runUpdate } from './update'
 import type { BlockNode } from './blocks'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
@@ -795,7 +796,31 @@ async function shareAct($: Api, c: Ctx, args: string[], busy: string) {
   await loadShare($, c, sh.alias, sh.sid)
   void loadHome($, c)
 }
+// whether the CLI or 3rdI has a newer version: looked up when Home loads, at most once an hour
+const HOUR = 3_600_000
+async function checkUpdates($: Api, force = false) {
+  const u = (await read($, app)).upd
+  if (!force && u && Date.now() - u.checked < HOUR) return
+  if (u?.busy) return
+  await set($, { upd: { cli: u?.cli ?? null, mod: u?.mod ?? null, later: u?.later ?? null, restart: u?.restart ?? false, error: null, busy: force ? 'Checking…' : null, checked: Date.now() } })
+  const v = await checkVersions($)
+  const now = (await read($, app)).upd!
+  await set($, { upd: { ...now, ...v, busy: null } })
+}
+const pending = (u: App['upd']) => !!u && (behind(u.cli) || behind(u.mod))
+const pendingKey = (u: App['upd']) => `${u?.cli?.latest ?? ''}|${u?.mod?.latest ?? ''}`
+async function doUpdate($: Api) {
+  const u = (await read($, app)).upd
+  if (!u || u.busy) return
+  await set($, { upd: { ...u, busy: 'Updating…', error: null } })
+  const r = await runUpdate($, u)
+  const was = (await read($, app)).upd!
+  // the CLI is new at once; 3rdI's new version loads when Claude Code restarts
+  await set($, { upd: { ...was, busy: null, error: r.ok ? null : r.error, restart: r.ok && behind(u.mod) ? true : was.restart,
+    cli: r.ok && u.cli ? { ...u.cli, have: u.cli.latest } : u.cli, mod: r.ok && u.mod ? { ...u.mod, have: u.mod.latest } : u.mod } })
+}
 export async function loadHome($: Api, c: Ctx) {
+  void checkUpdates($)
   const l = await hwai($, ['face:list'])
   if (!l.ok) { await set($, { error: `Could not load your faces: ${l.error}` }); return }
   const list = (Array.isArray(l.data) ? l.data : (l.data?.data as Record<string, unknown>[] | undefined) ?? []) as Record<string, unknown>[]
@@ -825,6 +850,7 @@ export async function loadHome($: Api, c: Ctx) {
 }
 // the account page: plan and allowances, credits and cards, connections, this month's usage
 export async function loadAccount($: Api, c: Ctx) {
+  void checkUpdates($)
   const from = new Date(); from.setUTCDate(1)
   const [sub, bal, conn, cards, usage] = await Promise.all([
     hwai($, ['account:subscription']), hwai($, ['account:balance']), hwai($, ['account:connections']),
@@ -957,6 +983,20 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...btn('new-face', 'New face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) { DRAFT.delete(k); GROWN.delete(k); EDGEN.set(k, (EDGEN.get(k) ?? 0) + 1) }; await set($, { newFace: true, page: 'home', open: null, openFace: null, error: null }) }, undefined, false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
     : right([], [...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
+  // a newer CLI or 3rdI: a banner at the top of Home with UPDATE; Later puts it away until a newer one comes
+  const u = a.upd
+  if (setupDone && a.page === 'home' && u && ((pending(u) && u.later !== pendingKey(u)) || u.busy === 'Updating…' || u.restart || u.error)) {
+    const inner = panelW(C, 'content') - 2
+    const what = [behind(u.cli) ? `the hwai CLI ${u.cli!.latest}` : '', behind(u.mod) ? `3rdI ${u.mod!.latest}` : ''].filter(Boolean).join(' and ')
+    const say = u.busy ? u.busy : u.error ? u.error : pending(u) ? `A new version is ready: ${what}.`
+      : 'Updated. Restart Claude Code to finish: 3rdI\'s new version loads when it starts.'
+    const btns: Row = u.busy ? [] : pending(u)
+      ? [...muted('upd-later', 'Later', async () => { await set($, { upd: { ...u, later: pendingKey(u), error: null } }) }), ...sp(2), ...btn('upd-go', 'Update', true, () => doUpdate($))]
+      : []
+    const close = !u.busy && !pending(u) ? xBtn('upd-close', async () => { await set($, { upd: { ...u, restart: false, error: null } }) }) : undefined
+    out.push([], ...panel(C, 'content', [[], ...ptext(say, inner - 2, u.error ? K.alert : K.text).map(r => [...sp(1), ...r]), ...(btns.length ? [[], pbtns([], btns, inner)] : [])],
+      K.line, g(' UPDATE ', K.bright, true), close))
+  }
   // the brown note: SET UP, a square per stage, the words, and an optional button
   const note = (words: string, button?: Row) => {
     const bg = K.btn, fg = K.accent  // the set-up note: SECONDARY (the docs' dark, a secondary button's fill), its text the docs' light
@@ -1854,6 +1894,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     sect('USAGE', g(`since ${day(d.from)}`, K.dim))
     out.push([...sp(3), ...g(`$${Number(t.total_cost_usd ?? 0).toFixed(2)} spent · ${Number(t.request_count ?? 0).toLocaleString('en-US')} requests · ${tok(Number(t.input_tokens ?? 0))} in / ${tok(Number(t.output_tokens ?? 0))} out`, K.text)])
     out.push([], [...sp(3), ...g(`${a.faces.length} face${a.faces.length === 1 ? '' : 's'} · ${a.faces.filter(f => f.stateId).length} state${a.faces.filter(f => f.stateId).length === 1 ? '' : 's'}`, K.dim)])
+    // the versions installed here, and one press to update when either is behind
+    sect('VERSIONS', u?.busy ? g(u.busy, K.dim) : pending(u) ? btn('acct-upd', 'Update', true, () => doUpdate($)) : btn('acct-check', 'Check', false, () => checkUpdates($, true)))
+    const ver = (name: string, p: { have: string; latest: string } | null | undefined) => p
+      ? `${name} ${p.have}${behind(p) ? ` (${p.latest} is out)` : ''}` : `${name}: not checked`
+    out.push([...sp(3), ...g(`${ver('hwai CLI', u?.cli)} · ${u?.mod ? ver('3rdI', u.mod) : '3rdI: a working copy, updated by hand'}`, K.text)])
+    if (u?.restart) out.push([...sp(3), ...g('Restart Claude Code to load the new 3rdI.', K.wait)])
+    if (u?.error) out.push([...sp(3), ...g(u.error, K.alert)])
     if (a.busy) out.push([], [...sp(3), ...g(a.busy, K.dim)])
     err()
     return out
