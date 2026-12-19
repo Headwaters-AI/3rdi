@@ -2,6 +2,16 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.3.0
+3rdI keeps working with its pane closed, and can tell you when something needs you.
+
+- **Background sync:** every few minutes 3rdI pulls the feeds whose sync is due, and keeps the line above the chat current.
+- **Alerts:** a notification and a chime when something becomes blocked on you or a goal is proposed. Both are off until you turn them on in 3RDI SETTINGS on the account page, or on the last set-up step. TRY IT shows both.
+- **Focus:** `/3rdI focus`, or Focus in 3RDI SETTINGS, makes a session a 3rdI session: your goals go into what your agent knows, with 3rdI's welcome and look.
+- **Completion:** in the chat box, `@` completes a face and `#` a premise of your goals.
+- **The 3rdi skill:** your agent knows what each [3rdI] message asks and how to answer it.
+- **Fixed:** opening a goal could open a different one after goals were renumbered.
+
 ## 0.2.2
 3rdI's mark, and a line above the chat that says what is blocked.
 
