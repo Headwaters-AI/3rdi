@@ -25,10 +25,10 @@ export type App = {
   open: { state: string; number: string } | null
   selected: string | null
   sources: Source[]
-  filter: 'all' | 'open' | 'achieved'
+  filter: 'goals' | 'faces'           // home: the faces with goals as boards, or every face as a card
   filterOpen?: boolean              // the goals tab's filter showing its three choices
   faceFilter?: Record<string, 'all' | 'open' | 'achieved'>  // each face's own goals filter, on its GOALS tab
-  topFilterOpen?: boolean           // the top row's filter showing its three choices
+  topFilterOpen?: boolean           // the top row's filter showing its two choices
   addGoal?: boolean                 // the goals tab's ADD GOAL box is open
   faces: FaceInfo[]
   openFace: string | null

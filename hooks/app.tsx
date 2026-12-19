@@ -32,7 +32,7 @@ const REFLECTS = 'the state reflects the feeds'
 // ---- what the pane shows after checkout
 export const APP0: App = {
   page: 'about', stage: 0, about: { name: '', age: '', gender: '' }, feeds: [], stateId: null, goals: [], open: null,
-  selected: null, face: null, sources: [], filter: 'all', faces: [], openFace: null, mapping: false, error: null, account: null,
+  selected: null, face: null, sources: [], filter: 'goals', faces: [], openFace: null, mapping: false, error: null, account: null,
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
@@ -899,13 +899,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const setupDone = a.stage >= STAGES
   // the top row: in set-up only the account; after it, the filter at the left, then home and the account
   const top: Row = setupDone
-    // home at the far left, then the filter (the one shown and ▽, opening to all, open, done); the account at the right
+    // home at the far left, then the view (the one shown and ▽, opening to goals and faces); the account at the right
     ? right([...sp(1), ...link('home', ' ⌂ ', K.bright, go('home', { open: null, openFace: null }), true),
       ...(a.page === 'account' ? [] : a.topFilterOpen
-        ? (['all', 'open', 'achieved'] as const).flatMap((f, i) => [...(i ? sp(1) : []), ...(a.filter === f
-          ? btn(`f-${f}`, FNAME[f], true, async () => { await set($, { topFilterOpen: false }) })
-          : link(`f-${f}`, ` ${FNAME[f].toUpperCase()} `, K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null }) }))])
-        : link('top-filter', ` ${FNAME[a.filter].toUpperCase()} GOALS ▽ `, K.dim, async () => { await set($, { topFilterOpen: true }) }))],
+        ? (['goals', 'faces'] as const).flatMap((f, i) => [...(i ? sp(1) : []), ...(homeView(a) === f
+          ? btn(`f-${f}`, f, true, async () => { await set($, { topFilterOpen: false }) })
+          : link(`f-${f}`, ` ${f.toUpperCase()} `, K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null }) }))])
+        : link('top-filter', ` ${homeView(a).toUpperCase()} ▽ `, K.dim, async () => { await set($, { topFilterOpen: true }) }))],
       [...(a.page === 'account' ? [] : [...btn('new-face', 'New face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) DRAFT.delete(k); await set($, { newFace: true, page: 'home', open: null, openFace: null, error: null }) }, undefined, false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
     : right([], [...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
@@ -1755,8 +1755,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const toggle = () => openFaceAt($, c, a.openFace === f.alias ? null : f.alias)
     // a + near the top left opens it, as on a goal card. To let it straddle the top edge, the edge
     // drops to the middle of the first row (lower half blocks) and the chamfer steps down over two rows
+    // a face with blocked goals shows how many in neon yellow in place of the +; it opens the face just the same
+    const nb = f.goals.filter(y => !y.proposed && !y.achieved && y.waits.length).length
+    const badge = nb ? { t: ` ${nb} BLOCKED `, fg: K.ink, bg: K.wait, b: true } : { t: ' + ', fg: K.bright, bg: K.btn, b: true }
     const rows: Row[] = plus
-      ? [[...g('▄▄', K.face), { t: ' + ', fg: K.bright, bg: K.btn, b: true, k: `lone-plus-${f.alias}`, on: toggle, name: `Open ~${f.alias}` }, ...g(rp('▄', CW - 7), K.face), ...g('▖ ', K.face)]]
+      ? [[...g('▄▄', K.face), { ...badge, k: `lone-plus-${f.alias}`, on: toggle, name: `Open ~${f.alias}` }, ...g(rp('▄', Math.max(1, CW - 4 - badge.t.length)), K.face), ...g('▖ ', K.face)]]
       : [[...g(rp(' ', CW - 2), K.faceText, false, K.face), ...g('▙▖', K.face)]]
     const cut = (r: Row) => [...pad([...g('  ', K.faceText, false, K.face), ...r], CW - 1).map(x => ({ ...x, bg: K.face })), ...g('▙', K.face)]
     if (plus) rows.push(cut([]))
@@ -1764,7 +1767,6 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     rows.push(cr([]), cr(link(`lone-${f.alias}`, `~${f.alias}`, K.faceText, toggle, true)), cr([]))
     return rows
   }
-  const vis = (x: GoalInfo) => a.filter === 'all' || (a.filter === 'achieved' ? x.achieved : !x.achieved)
   if (!a.faces.length) out.push([], [...sp(3), ...g('Loading your faces…', K.dark)])
   // NEW FACE: a face being made opens as a face without a state does. Everything is asked: its speciality and
   // alias in place on its card, its name, age and gender beside it; Create at the bottom right
@@ -1811,8 +1813,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // once a face or one of its goals is open, home shows that face alone
   const og0 = openGoal()
   const focus = a.openFace ?? (og0 ? a.faces.find(f => f.stateId === og0.state)?.alias ?? null : null)
-  // a face without goals opens as a board too, its goals and feeds empty until it has a state
-  for (const f of a.faces.filter(f => (f.stateId && !focus) || f.alias === focus)) {
+  // GOALS: the faces with goals, each a board; FACES: every face as a card. An open face is a board either way
+  const view = homeView(a)
+  for (const f of a.faces.filter(f => focus ? f.alias === focus : view === 'goals' && f.goals.length > 0)) {
     const x = openGoal()
     const isOpen = x && x.state === f.stateId
     const faceOpen = a.openFace === f.alias
@@ -1910,20 +1913,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const o = new Set((await read($, app)).propsOpen ?? []); if (shown) o.delete(f.alias); else o.add(f.alias); await set($, { propsOpen: [...o] })
       }, undefined, false, K.ink, K.wait)], C - 4) : [])
       if (shown) for (const y of props) inner.push(...proposalBox(y, C - 6).map(r => [...sp(1), ...r]), [])
-      const gs = f.goals.filter(y => !y.proposed).filter(vis)
-      if (!gs.length) inner.push([...sp(2), ...g(a.filter === 'all' ? 'No goals yet.' : `No ${FNAME[a.filter]} goals.`, K.dark)])
+      const gs = f.goals.filter(y => !y.proposed)
+      if (!gs.length) inner.push([...sp(2), ...g('No goals yet.', K.dark)])
       inner.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C - 4, 1))  // one cell in from the line, one cell clear of the right line
       inner.push([])
     }
     out.push([], ...panel(C, 'screen', inner, K.face, title, faceOpen && !isOpen && !a.openSource ? xBtn(`close-face-${f.alias}`, openFace, K.faceText, K.face)
       : !faceOpen && !isOpen ? [{ t: ' + ', fg: K.faceText, bg: K.face, b: true, k: `face-${f.alias}`, name: `Open ~${f.alias}`, on: openFace }] : undefined))
   }
-  const lone = a.faces.filter(f => !f.stateId)
-  if (lone.length && a.filter === 'all' && !focus) {
-    sect('FACES WITHOUT GOALS', g(`${lone.length} face${lone.length === 1 ? '' : 's'}`, K.dim))
-    out.push(...grid(lone.map(f => card(f, 25, true)), C, 3))
-    out.push([], [...sp(3), ...g('Open a face to give it goals; feeds can then keep it current.', K.dark)])
-  }
+  if (view === 'faces' && !focus && a.faces.length) out.push([], ...grid(a.faces.map(f => card(f, 25, true)), C, 3))
   err()
   return asking ? lockBut(out, 'leave-') : out
 }
@@ -1934,6 +1932,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
 let LEAVE: (() => Promise<void>) | null = null
 // what each goals filter is called on screen: a goal that is true is done
 const FNAME = { all: 'all', open: 'open', achieved: 'done' } as const
+// home's view; an older saved filter (all, open, done) reads as goals
+const homeView = (a: App) => a.filter === 'faces' ? 'faces' : 'goals'
 const DRAFT = new Map<string, string>()
 // the document editor's height as last drawn, or null when it is not on the page
 let EDITOR_ROWS: number | null = null
