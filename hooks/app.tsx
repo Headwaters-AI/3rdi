@@ -105,8 +105,9 @@ const sid = (sc: string) => {
   let h = 5381; for (let i = 0; i < sc.length; i++) h = ((h * 33) ^ sc.charCodeAt(i)) >>> 0
   return `${sc.slice(0, 54)}~${h.toString(36)}`
 }
-// what 3rdI puts in the chat box opens with [3rdI], so the agent knows where it came from
-function fillChat($: Api, o: { text: string }) { return $.prompt.fill({ text: `[3rdI] ${o.text}` }) }
+// what 3rdI puts in the chat box opens with [3rdI], so the agent knows where it came from, and ends with a
+// line of ===, under which the person writes their own words (an answer, more to go on)
+function fillChat($: Api, o: { text: string }) { return $.prompt.fill({ text: `[3rdI] ${o.text}\n===\n` }) }
 // ---- rows of segments
 const HOVER_LIT = '#d8dee4'  // the light grey a hovered premise's branch is lit in (a blocked or tasked branch: its own colour)
 export type Sg = {
@@ -829,7 +830,17 @@ async function doUpdate($: Api) {
   await set($, { upd: { ...was, busy: null, error: r.ok ? null : r.error, restart: r.ok && behind(u.mod) ? true : was.restart,
     cli: r.ok && u.cli ? { ...u.cli, have: u.cli.latest } : u.cli, mod: r.ok && u.mod ? { ...u.mod, have: u.mod.latest } : u.mod } })
 }
+// Home's full read (a call per face) runs one at a time, and at most every 30 seconds from the 5-second check:
+// started again before the last one ended, each restart showed every face without its state for a moment,
+// which bounced an opened face back to Home
+let HOME_BUSY = false
+let HOME_AT = 0
 export async function loadHome($: Api, c: Ctx) {
+  if (HOME_BUSY) return
+  HOME_BUSY = true
+  try { await readHome($, c) } finally { HOME_BUSY = false; HOME_AT = Date.now() }
+}
+async function readHome($: Api, c: Ctx) {
   void checkUpdates($)
   let whole = true
   const l = await hwai($, ['face:list'])
@@ -846,8 +857,9 @@ export async function loadHome($: Api, c: Ctx) {
   })
   // ~me first
   faces.sort((a, b) => (a.alias === 'me' ? -1 : b.alias === 'me' ? 1 : a.alias.localeCompare(b.alias)))
-  const prev = new Map((await read($, app)).faces.map(f => [f.alias, f.goals]))
-  await set($, { faces: faces.map(f => ({ ...f, goals: prev.get(f.alias) ?? [] })) })
+  // until each face is read again it keeps its state and goals from the last read, so nothing on screen flickers
+  const prev = new Map((await read($, app)).faces.map(f => [f.alias, f]))
+  await set($, { faces: faces.map(f => ({ ...f, stateId: prev.get(f.alias)?.stateId ?? null, goals: prev.get(f.alias)?.goals ?? [] })) })
   const todo = [...faces]
   await Promise.all(Array.from({ length: Math.min(8, todo.length) }, async () => {
     for (let f = todo.shift(); f; f = todo.shift()) {
@@ -896,6 +908,14 @@ export async function background($: Api, c: Ctx, paneShown: boolean) {
   }
   if (!paneShown) await loadHome($, c)
 }
+// when the person last typed in a field: the 5-second check waits while they type (its update, landing
+// mid-word, sent keys to the chat), not merely while a field holds the focus, which it keeps after they stop
+let TYPED_AT = 0
+// when this session was last in use: the person sent a message, used the pane, or the agent ran a tool.
+// Alerts stay quiet for 5 minutes after: what appears while someone is here, they are already looking at
+let ACTIVE_AT = 0
+export const noteActive = () => { ACTIVE_AT = Date.now() }
+export const typingNow = () => Date.now() - TYPED_AT < 4000
 const ALERTED = 'alerted'
 const ALERTS = 'alerts'
 // the alert settings, kept across sessions
@@ -915,6 +935,8 @@ async function alertNew($: Api) {
   await $.store.set(ALERTED, now.map(x => x.k))
   if (!held) return
   const fresh = now.filter(x => !held.includes(x.k))
+  // what turns up while the session is in use is seen there, and stays seen: it does not ring later
+  if (Date.now() - ACTIVE_AT < 5 * 60_000) return
   if (fresh.length) await ring($, fresh.length === 1 ? fresh[0]!.t : `${fresh[0]!.t} (and ${fresh.length - 1} more)`, a.alerts)
 }
 // a notification and the chime, each only where the person turned it on
@@ -994,10 +1016,19 @@ export async function poll($: Api, c: Ctx) {
     await setFeed($, f.feed, { note: 'The last read was cut off. Starting again.' })
     void pull($, c, f.feed)
   }
+  // an opened goal is read again on every check, wherever it was opened from: its premises' names and how
+  // they stand change under it (an answer, a rename), and Home's full read is too slow to carry that
+  if (a.open) {
+    const st = a.open.state
+    const r = await loadGoals($, c, st)
+    if (r) await update($, app, x => ({ ...x,
+      faces: x.faces.map(f => (f.stateId === st ? { ...f, goals: r.goals } : f)),
+      goals: x.stateId === st ? r.goals : x.goals }))
+  }
   if (a.page === 'goals' || a.page === 'face') {
     if (a.stateId) { const r = await loadGoals($, c, a.stateId); if (r) await set($, { goals: r.goals }) }
     if (a.page === 'face') await loadSources($, c)
-  } else if (a.page === 'home') await loadHome($, c)
+  } else if (a.page === 'home' && Date.now() - HOME_AT > 30_000) await loadHome($, c)
 }
 
 // ---- the pages
@@ -2341,7 +2372,6 @@ const RUN = Date.now().toString(36)
 // between draws, so drawing it with what has been typed so far would drop what was typed since (keys typed
 // fast went missing). A field is handed new text only under a new key
 const SHOWN = new Map<string, string>()
-// TEMP trace for the editor losing focus (remove after)
 export const shownFor = (key: string, v: string) => { if (!SHOWN.has(key)) SHOWN.set(key, v); return SHOWN.get(key)! }
 // the details a face may hold beyond age and gender (the server refuses any other key)
 const DETAIL_KEYS = ['location', 'identity', 'education', 'occupation', 'religion', 'family', 'relationships', 'health', 'languages', 'background']
@@ -2386,7 +2416,7 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
         flush()
         const f = s.input
         kids.push(<Box key={f.key} width={f.w} height={f.rows ?? 1} backgroundColor={K.field}><Input key={f.key} placeholder={f.hint} value={f.value} submitLabel="" rows={f.rows ?? 1} {...(f.auto ? { autoFocus: true as const } : {})}
-          onInput={(v: string) => f.change?.(v)} onSubmit={(v: string) => f.submit(v)} /></Box>)
+          onInput={(v: string) => { TYPED_AT = ACTIVE_AT = Date.now(); f.change?.(v) }} onSubmit={(v: string) => f.submit(v)} /></Box>)
       } else if (s.block) {
         flush()
         const bl = s.block

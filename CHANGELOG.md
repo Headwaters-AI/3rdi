@@ -2,6 +2,16 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.3.2
+Steadier, and quieter while you work.
+
+- **An open goal stays current:** it is read again every few seconds, so an answer or a rename shows at once.
+- **No more jumping back to Home** while a goal or face is open.
+- **The pane keeps refreshing** after you type in a field; before, it could stop until you reopened it.
+- **Room for your own words:** what 3rdI puts in the chat box ends with a line of `===`; write under it.
+- **Answering unblocks:** when your agent records your answer, the premise stops waiting on you, and any next steps you mention go under the same goal.
+- **Alerts wait while you are here:** no notification or chime for what appears while you are using this session.
+
 ## 0.3.1
 Questions for you are written as statements.
 
