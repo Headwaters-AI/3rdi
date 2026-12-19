@@ -807,6 +807,8 @@ async function checkUpdates($: Api, force = false) {
   const now = (await read($, app)).upd!
   await set($, { upd: { ...now, ...v, busy: null } })
 }
+/** a line cut to `w` characters, with … where it was cut */
+const clip = (t: string, w: number) => [...t].length > w ? [...t].slice(0, Math.max(1, w - 1)).join('') + '…' : t
 const pending = (u: App['upd']) => !!u && (behind(u.cli) || behind(u.mod))
 const pendingKey = (u: App['upd']) => `${u?.cli?.latest ?? ''}|${u?.mod?.latest ?? ''}`
 async function doUpdate($: Api) {
@@ -987,14 +989,28 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const u = a.upd
   if (setupDone && a.page === 'home' && u && ((pending(u) && u.later !== pendingKey(u)) || u.busy === 'Updating…' || u.restart || u.error)) {
     const inner = panelW(C, 'content') - 2
-    const what = [behind(u.cli) ? `the hwai CLI ${u.cli!.latest}` : '', behind(u.mod) ? `3rdI ${u.mod!.latest}` : ''].filter(Boolean).join(' and ')
-    const say = u.busy ? u.busy : u.error ? u.error : pending(u) ? `A new version is ready: ${what}.`
+    const one = (name: string, p: { have: string; latest: string } | null) => behind(p) ? `A new version of ${name} is ready. You are running ${p!.have}, and ${p!.latest} is ready.` : ''
+    const what = [one('the hwai CLI that 3rdI uses', u.cli), one('3rdI', u.mod)].filter(Boolean).join(' ')
+    const say = u.busy ? u.busy : u.error ? u.error : pending(u) ? what
       : 'Updated. Restart Claude Code to finish: 3rdI\'s new version loads when it starts.'
     const btns: Row = u.busy ? [] : pending(u)
       ? [...muted('upd-later', 'Later', async () => { await set($, { upd: { ...u, later: pendingKey(u), error: null } }) }), ...sp(2), ...btn('upd-go', 'Update', true, () => doUpdate($))]
       : []
+    // what is new: each release missed, newest first; a line per change, or every change in full with NOTES
+    const notes: Row[] = []
+    if (pending(u) && !u.busy && !u.error) for (const p of [u.cli, u.mod]) {
+      if (!behind(p)) continue
+      for (const n of p!.notes ?? []) {
+        notes.push([], [...sp(1), ...g(` WHAT'S NEW IN ${p === u.mod ? '3RDI' : 'THE CLI'} ${n.version} `, K.bright, true)])
+        if (n.headline) notes.push(...ptext(n.headline, inner - 2, K.text).map(r => [...sp(1), ...r]))
+        if (u.notesOpen) for (const it of n.full) wrap(it, inner - 8).forEach((l, k) => notes.push([...sp(2), ...g(k ? `   ${l}` : ` · ${l}`, K.dim)]))
+        else for (const it of n.items) notes.push([...sp(2), ...g(` · ${clip(it, inner - 8)}`, K.dim)])
+      }
+    }
+    const more = notes.length > 0
+    if (more) btns.unshift(...muted('upd-notes', u.notesOpen ? 'Less' : 'Notes', async () => { await set($, { upd: { ...u, notesOpen: !u.notesOpen } }) }), ...sp(2))
     const close = !u.busy && !pending(u) ? xBtn('upd-close', async () => { await set($, { upd: { ...u, restart: false, error: null } }) }) : undefined
-    out.push([], ...panel(C, 'content', [[], ...ptext(say, inner - 2, u.error ? K.alert : K.text).map(r => [...sp(1), ...r]), ...(btns.length ? [[], pbtns([], btns, inner)] : [])],
+    out.push([], ...panel(C, 'content', [[], ...ptext(say, inner - 2, u.error ? K.alert : K.text).map(r => [...sp(1), ...r]), ...notes, ...(btns.length ? [[], pbtns([], btns, inner)] : [])],
       K.line, g(' UPDATE ', K.bright, true), close))
   }
   // the brown note: SET UP, a square per stage, the words, and an optional button

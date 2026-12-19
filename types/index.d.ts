@@ -15,6 +15,8 @@ export type Hit = { alias: string; owner: string; name: string; specialty: strin
 export type FaceInfo = { alias: string; name: string; specialty: string; stateId: string | null; shared: string[]; published?: boolean; goals: GoalInfo[] }
 export type Source = { id: string; type: 'document' | 'thread'; title: string; from: string; kind: string; tokens: number; status: string; pct: number
   answered: 'compile' | 'delete' | null }
+// a part's installed and newest versions, with the notes of each release between them, newest first
+export type UpdPair = { have: string; latest: string; notes?: { version: string; headline: string; items: string[]; full: string[] }[] }
 export type App = {
   page: 'about' | 'feeds' | 'goals' | 'face' | 'home' | 'account'
   stage: number
@@ -39,8 +41,8 @@ export type App = {
   addFeed?: boolean
   // updates (hooks/update.ts): the installed and newest CLI and 3rdI, when they were last checked, the update
   // running, and the versions whose banner was put away with Later
-  upd?: { cli: { have: string; latest: string } | null; mod: { have: string; latest: string } | null; checked: number
-    busy: string | null; error: string | null; restart: boolean; later: string | null }
+  upd?: { cli: UpdPair | null; mod: UpdPair | null; checked: number
+    busy: string | null; error: string | null; restart: boolean; later: string | null; notesOpen?: boolean }
   goalTyped?: boolean                  // ADD GOAL's field holds something, so Add is live
   addPick?: string | null              // the feed picked from + ADD FEED, shown first with Connect
   /** the face item being edited in place (name, age, gender, speciality, description, attr-<key>) */
