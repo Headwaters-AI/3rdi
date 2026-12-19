@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.4.6
+
+- The line above the chat and the alerts read what waits on you in one call across every face (`hwai state:inbox`). With the pane closed, that one call is all 3rdI reads.
+- Needs the hwai CLI 0.3.12: the update banner offers it.
+
 ## 0.4.5
 
 - Home reads every face's state in one call, and then only the goals of faces that have a state. It used to read each face one at a time.

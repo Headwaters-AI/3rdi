@@ -433,16 +433,15 @@ export const register: Register = on => {
     const a = await read($, appAtom)
     const { Box, Text, Button } = $.ui.resolve(e)
     const show = () => $.ui.open({ id: PANE, title: '3rdI', focus: true, backgroundColor: PAL.ground })
-    const mine = a.faces.flatMap(f => f.goals.map(y => ({ f, y })))
-    const blocked = mine.filter(({ y }) => !y.proposed && !y.achieved && y.waits.length > 0)
-    const proposals = mine.filter(({ y }) => y.proposed).length
+    // what waits on the person: the inbox, one read across every face
+    const blocked = a.inbox?.blocked ?? []
+    const proposals = a.inbox?.proposed.length ?? 0
     const first = blocked[0]
-    const wait = first ? (first.y.waits.find(w => w.kind === 'you') ?? first.y.waits[0])! : null
-    const ask = wait?.what ?? ''
+    const ask = first?.key ?? ''
     const clip = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n - 1).join('') + '…' : t)
     const goTo = async () => {
       if (!first) return
-      await update($, appAtom, (x: App): App => ({ ...x, page: 'home', openFace: first.f.alias, faceTab: 'goals', open: { state: first.y.state, number: first.y.number, key: first.y.key }, selected: wait?.on ?? null, zoom: null }))
+      await update($, appAtom, (x: App): App => ({ ...x, page: 'home', openFace: first.face, faceTab: 'goals', open: { state: first.state, number: first.goal.number ?? '', key: first.goal.key }, selected: first.number, zoom: null }))
       await show()
     }
     const what = first
