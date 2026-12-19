@@ -35,8 +35,11 @@ hwai <command> --help                                          # how any command
   `hwai state:edit "<key>" --state-id <fs_...> --value "<the answer>" --status verified --await none --said "<their words>"`.
   `--await none` matters: a premise still marked as waiting on the person stays blocked even when verified.
   When the answer brings next steps, add each under the same goal: what is done as verified (with
-  `--said`), what is still the person's to do with `--await authority`, what someone else must do as a
-  condition whose value names them.
+  `--said`), and each step still to do marked by what waits on it: only the person can make it true (a decision, a payment, a message they send) →
+  `--await authority`; only someone else or the world can (a school's answer, a delivery, a date
+  passing) → `--await environment`, with the value naming who ("not yet: the school's answer"); an agent
+  could do it → no `--await`, so it can be tasked. A wait on someone else usually hides a step that is
+  the person's (follow up with them): add that step as its own part, `--await authority`.
   If the answer shows the premise is false, use `--status refuted --await none`. If it needs something only the world
   can give, say what and leave it open.
 - **"blocked on something in the world" or "a test"**: say what would settle it; for a test, offer to

@@ -71,9 +71,11 @@ A weak one is not written.
 - Cite every proposal's evidence: the log ids in `--context`, a paraphrase in
   `--note`. Use `--said` only for the person's exact words.
 - Under an accepted goal or a proposal: its sub-goals; its commitments as conditions; its open loops; the facts it rests on.
-  A date goes in the value ("by 17 December"). An open loop on the person is a condition with
-  `--await authority`; one on someone else is a condition whose value names them ("Greg sends the lease
-  draft"), with no `--await` (it takes only `authority`, `environment` or a test's key).
+  A date goes in the value ("by 17 December"). Mark each open loop by what waits on it: only the person can make it true (a decision, a payment, a message they send) →
+  `--await authority`; only someone else or the world can (a school's answer, a delivery, a date
+  passing) → `--await environment`, with the value naming who ("not yet: the school's answer"); an agent
+  could do it → no `--await`, so it can be tasked. A wait on someone else usually hides a step that is
+  the person's (follow up with them): add that step as its own part, `--await authority`.
 - Present-moment facts: the person's current role and base (the latest evidence wins over old
   signatures and addresses; when unclear, challenge rather than guess).
 - Write in bulk: `hwai state:add --jsonl <file> --state-id <id>`.
