@@ -252,16 +252,9 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
       overlay.set(`${best!.r}:${x}`, { text: glyph, color: n.sprite!.color, bold: true, node: n.number, sprite: true })
       overlay.set(`${best!.r}:${x + 1}`, { text: ' ', node: n.number, sprite: true })
     }
-    // a premise at work: with a tick, the pac-man runs back and forth along its block's widest row, a ghost
-    // behind it, and chomps as it goes; a row too short for both, it chomps where it stands
+    // a premise at work: with a tick, its figure turns from ghost to pac-man and back, in place
     const t = opts.tick
-    if (t === undefined) { put(best.x - 1, n.sprite.glyph); continue }
-    const left = best.x - Math.floor(best.len / 2), span = best.len - 4
-    const mouth = t % 2 ? '●' : null
-    if (span < 1) { put(best.x - 1, mouth ?? n.sprite.glyph); continue }
-    const k = t % (2 * span), right = k < span, at = right ? k : 2 * span - k
-    if (right) { put(left + at, 'ᗣ'); put(left + at + 2, mouth ?? 'ᗧ') }
-    else { put(left + at, mouth ?? 'ᗤ'); put(left + at + 2, 'ᗣ') }
+    put(best.x - 1, t === undefined ? n.sprite.glyph : Math.floor(t / 2) % 2 ? 'ᗣ' : 'ᗧ')
   }
 
   // ----- where each block sits, in cells -----
