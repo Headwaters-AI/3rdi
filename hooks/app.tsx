@@ -10,7 +10,8 @@ import { behind, checkVersions, runUpdate, short, NEEDS_HWAI } from './update'
 import type { BlockNode } from './blocks'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
-export type Ctx = { logout: () => Promise<void>; focus: (key: string) => Promise<void> }
+// unring: no button looks focused (after a box that held the focus closes, the ring lands on whatever is near)
+export type Ctx = { logout: () => Promise<void>; focus: (key: string) => Promise<void>; unring?: () => Promise<void> }
 
 // ---- the palette (dark), the design's tokens
 export const K = {
@@ -689,6 +690,39 @@ async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss'
   await set($, { busy: null, error: r.ok ? null : r.error })
   await reloadGoals($, c, y.state)
 }
+// MERGE: a proposal joins a goal already there, with its parts, at one of its premises: as a part of it
+// (AND) or as another way to it (OR), whichever that premise already is. A proposal cannot move, so it is
+// accepted first and then moved; if the move is refused it stays a goal of its own
+async function mergeInto($: Api, c: Ctx, y: GoalInfo, into: { key: string; op?: 'and' | 'or' | null }) {
+  await set($, { busy: 'Placing…', error: null })
+  const ok = await hwai($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])
+  const r = ok.ok ? await hwai($, ['state:edit', y.key, '--state-id', y.state, into.op === 'or' ? '--or' : '--and', into.key]) : ok
+  DRAFT.delete('merge-q')
+  await set($, { busy: null, merge: null, mergeQ: '', error: r.ok ? null : ok.ok ? `It was accepted, but could not join "${into.key}": ${r.error}` : r.error })
+  await reloadGoals($, c, y.state)
+  // the box that held the focus is gone: nothing looks focused after a placement
+  await $.clock.sleep(150)
+  await c.unring?.()
+}
+// the agent's suggestion: where in the goal the proposal fits best, and why, from the goal's tree and the
+// proposal with its parts. One model call; the person agrees, discusses it, or places it themselves
+async function suggestPlace($: Api, y: GoalInfo, goal: GoalInfo) {
+  const tree = goal.nodes.map(n => `${'  '.repeat(n.number.split('.').length - 1)}${n.number} ${n.op ? `[${n.op.toUpperCase()}] ` : ''}${n.key}`).join('\n')
+  const prompt = [
+    'A goal tree: each line is a premise, its number, then how its parts combine ([AND]: all are needed, [OR]: any one is enough), then what it says.',
+    tree, '',
+    `A proposed goal is joining this goal: "${y.key}".`, y.description ? `Why it was proposed: ${y.description}` : '',
+    (y.parts ?? []).length ? `Its parts:\n${(y.parts ?? []).map(p => `${'  '.repeat(p.depth)}- ${p.key}`).join('\n')}` : '',
+    '', 'Which premise should it go under? Pick the most specific premise whose meaning it serves; the goal itself if none fits better.',
+    'Answer with that premise\'s number, and why in at most 20 plain words.'].filter(x => x !== '').join('\n')
+  const r = await $.model.complete({ model: 'sonnet', prompt, maxTokens: 300,
+    schema: { type: 'object', additionalProperties: false, required: ['number', 'why'], properties: { number: { type: 'string' }, why: { type: 'string' } } } }).catch(() => null)
+  let pick: { number: string; why: string } | null = null
+  try { pick = r && r.isAnswered ? JSON.parse(r.text) as { number: string; why: string } : null } catch { pick = null }
+  if (pick && !goal.nodes.some(n => n.number === pick!.number)) pick = { number: goal.number, why: pick.why }
+  const m = (await read($, app)).merge
+  if (m?.step === 'suggest' && m.goal === goal.key) await set($, { merge: { ...m, thinking: false, suggestion: pick } })
+}
 async function reloadGoals($: Api, c: Ctx, sid: string) {
   const g2 = await loadGoals($, c, sid)
   if (g2) {
@@ -1364,7 +1398,75 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       return box(rows, w, K.wait)
     }
     const edit = link(`pen-${ek}`, ' ✎ ', K.dim, async () => { DRAFT.delete(dk); EDGEN.set(dk, (EDGEN.get(dk) ?? 0) + 1); await openEdit(ek) }).map(x => ({ ...x, name: `Edit ${y.key}` }))
+    // MERGE, in three steps. FIND: "Merge into goal:" and a search; goals only, without numbers, each found by
+    // its own words or any of its parts'. SUGGEST: where the agent would place it in that goal, and why:
+    // Place it there, Discuss, or Choose myself. PICK: browse the goal from the top, one level at a time, and
+    // Place it here. It goes as a part (AND) or another way (OR), as the premise it joins already combines
+    const m = a.merge?.ek === ek ? a.merge : null
+    if (m) {
+      const seen = new Set<string>()
+      const goals = [...a.faces.flatMap(f => f.goals), ...a.goals].filter(x => x.state === y.state && !x.proposed && !seen.has(x.key) && (seen.add(x.key), true))
+      const close = async () => { DRAFT.delete('merge-q'); await set($, { merge: null, mergeQ: '' }) }
+      const tl = wrap(y.key, Math.max(10, inner - 12))
+      const rows: Row[] = [pbtns(g(` ${tl[0] ?? ''}`, K.bright, true), muted(`merge-cancel-${ek}`, 'Cancel', close), inner), ...tl.slice(1).map(l => g(` ${l}`, K.bright, true))]
+      const goal = goals.find(x => x.key === m.goal)
+      const nodeOf = (n: string) => goal?.nodes.find(x => x.number === n)
+      const kids = (n: string) => (goal?.nodes ?? []).filter(x => x.number.startsWith(`${n}.`) && x.number.split('.').length === n.split('.').length + 1)
+      const how = (n: string) => (nodeOf(n)?.op === 'or' ? 'as another way to it (OR)' : 'as a part of it (AND)')
+      const place = (n: string) => { const x = nodeOf(n); return x ? mergeInto($, c, y, { key: x.key, op: kids(n).length ? x.op : 'and' }) : Promise.resolve() }
+      if (m.step === 'find' || !goal) {
+        const q = (a.mergeQ ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+        const found = q.length ? goals.filter(x => x.nodes.some(n => q.every(w => n.key.toLowerCase().includes(w)))).slice(0, 12) : []
+        rows.push(g(' Merge into goal:', K.dim), [...sp(1), ...field('merge-q', a.mergeQ ?? '', inner - 2, async () => false, 'search your goals')])
+        if (q.length) rows.push([])
+        if (q.length && !found.length) rows.push(g(' Nothing matches.', K.dim))
+        for (const x of found) {
+          const label = wrap(x.key, Math.max(10, inner - 4))
+          rows.push([...sp(1), ...link(`merge-${ek}-${x.number}`, ` ${label[0] ?? ''} `, K.bright, async () => {
+            await set($, { merge: { ek, step: 'suggest', goal: x.key, at: x.number, suggestion: null, thinking: true } })
+            void suggestPlace($, y, x)
+          })])
+          for (const l of label.slice(1)) rows.push(g(`  ${l}`, K.bright))
+        }
+        return box(rows, w, K.wait)
+      }
+      rows.push(g(` Merge into: ${goal.key}`, K.dim), [])
+      if (m.step === 'suggest') {
+        const sg = m.suggestion ? nodeOf(m.suggestion.number) : null
+        if (m.thinking) rows.push(g(' Finding where it fits…', K.dark))
+        else if (!sg) rows.push(...ptext('No suggestion came back. Choose where it goes yourself.', inner, K.dim))
+        else {
+          rows.push(...ptext(`Place it under "${sg.key}", ${how(sg.number)}.`, inner, K.text))
+          if (m.suggestion!.why) rows.push(...ptext(m.suggestion!.why, inner, K.dim))
+        }
+        const discuss = async () => {
+          const r = await fillChat($, { act: 'discuss', text: `I want to merge the proposed goal "${y.key}" into the goal "${goal.key}" (state ${y.state}), with its parts.${sg ? ` 3rdI suggests placing it under "${sg.key}" (${sg.number}).` : ''} Help me decide where it goes, then accept it (state:edit --status stated) and move it there (state:edit --and or --or).` })
+          if (!r.isFilled) $.ui.toast('Could not fill the chat box.')
+          else await close()
+        }
+        rows.push([], pbtns([], [...muted(`merge-pick-${ek}`, 'Choose myself', async () => { await set($, { merge: { ...m, step: 'pick', at: goal.number } }) }), ...sp(2),
+          ...muted(`merge-talk-${ek}`, 'Discuss', discuss), ...sp(2),
+          ...(sg ? btn(`merge-ok-${ek}`, a.busy ?? 'Place it there', false, () => place(sg.number), undefined, false, K.ink, K.wait) : [])], inner))
+        return box(rows, w, K.wait)
+      }
+      // PICK: where it is now, the way up, and each premise one level down
+      const at = nodeOf(m.at ?? goal.number) ?? nodeOf(goal.number)!
+      const up = at.number.includes('.') ? at.number.split('.').slice(0, -1).join('.') : null
+      rows.push([...sp(1), ...(up ? link(`merge-up-${ek}`, ' ↑ ', K.dim, async () => { await set($, { merge: { ...m, at: up } }) }) : sp(3)), ...g(` ${at.key}`, K.bright, true)])
+      for (const k of kids(at.number)) {
+        const label = wrap(k.key, Math.max(10, inner - 8))
+        const more = kids(k.number).length > 0
+        rows.push([...sp(4), ...link(`merge-in-${ek}-${k.number}`, ` ${label[0] ?? ''}${more ? ' ›' : ''} `, K.text, async () => { await set($, { merge: { ...m, at: k.number } }) })])
+        for (const l of label.slice(1)) rows.push(g(`      ${l}`, K.text))
+      }
+      if (!kids(at.number).length) rows.push(g('    Nothing under it yet.', K.dark))
+      rows.push([], ...ptext(`It goes under "${at.key}", ${kids(at.number).length ? how(at.number) : 'as a part of it (AND)'}.`, inner, K.dim),
+        pbtns([], [...muted(`merge-back-${ek}`, 'Back', async () => { await set($, { merge: { ...m, step: 'suggest' } }) }), ...sp(2),
+          ...btn(`merge-here-${ek}`, a.busy ?? 'Place it here', false, () => place(at.number), undefined, false, K.ink, K.wait)], inner))
+      return box(rows, w, K.wait)
+    }
     const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Dismiss', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
+      ...muted(`merge-${y.state}-${y.key}`, 'Merge', async () => { DRAFT.delete('merge-q'); await set($, { merge: { ek, step: 'find' }, mergeQ: '' }); await c.focus(fkey('merge-q')).catch(() => undefined) }), ...sp(2),
       ...btn(`spawn-${y.state}-${y.key}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)]
     // the goal wraps beside the buttons, its later lines under its first, so the buttons stay in view
     const tl = wrap(y.key, Math.max(10, inner - width(bs) - 5))
@@ -1652,6 +1754,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       }
       DRAFT.set(k, v)
       if (k === 'search-q') void searchTyped($, c, v)
+      if (k === 'merge-q') void mergeTyped($, v)
       // an opened source text swaps Discuss for Save once its text differs, so the page redraws when that flips
       const o = a.openSource
       // (a state write while the first letter is still being handled took the keyboard to the chat, so it waits
@@ -2443,6 +2546,13 @@ export async function openSearch($: Api, c: Ctx) {
   await set($, { search: { q: '', busy: false, faces: null, fit: null }, page: 'home', open: null, openFace: null, newFace: false, topFilterOpen: false, error: null })
   await $.clock.sleep(30)
   await c.focus(`ed-in-search-q.${RUN}.${EDGEN.get('search-q') ?? 0}`).catch(() => undefined)
+}
+// MERGE's search, typed: after a pause the list follows it (a later keystroke cancels this one)
+let MERGE_GEN = 0
+async function mergeTyped($: Api, v: string) {
+  const n = ++MERGE_GEN
+  await $.clock.sleep(250)
+  if (n === MERGE_GEN) await set($, { mergeQ: v })
 }
 // typed: wait for a pause, then search (a later keystroke cancels this one)
 async function searchTyped($: Api, c: Ctx, v: string) {

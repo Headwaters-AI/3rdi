@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.4.7
+
+- MERGE on a proposed goal: find the goal it belongs to (the search reads every goal and its parts), see where the agent would place it and why, then place it there, discuss it in the chat, or browse the goal yourself and place it. It joins as a part, or as another way, the way the premise it joins already combines.
+
 ## 0.4.6
 
 - The line above the chat and the alerts read what waits on you in one call across every face (`hwai state:inbox`). With the pane closed, that one call is all 3rdI reads.
