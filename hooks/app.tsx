@@ -791,18 +791,23 @@ export async function loadHome($: Api, c: Ctx) {
   const l = await hwai($, ['face:list'])
   if (!l.ok) { await set($, { error: `Could not load your faces: ${l.error}` }); return }
   const list = (Array.isArray(l.data) ? l.data : (l.data?.data as Record<string, unknown>[] | undefined) ?? []) as Record<string, unknown>[]
-  const faces: FaceInfo[] = []
-  for (const f of list) {
-    const d = await hwai($, ['face:get', String(f.alias)])
-    const st = d.data?.state as { id?: string; name?: string } | string | null | undefined
-    const sid = (typeof st === 'string' ? st : st?.id) ?? null
-    const shared = ((d.data?.shared_with as { username?: string }[] | undefined) ?? []).map(x => `@${x.username ?? x}`)
-    const loaded = sid ? await loadGoals($, c, sid) : null
-    faces.push({ alias: String(f.alias), name: String(f.name ?? f.alias), specialty: String(f.specialty ?? ''), stateId: sid,
-      shared, published: !!d.data?.published, goals: loaded?.goals ?? [] })
-  }
+  // the list carries each face's state, shares and publishing: the faces show at once, and only the
+  // states' goals are read after, a few at a time (one call per face, in a row, took minutes on 60+ faces)
+  const faces: FaceInfo[] = list.map(f => {
+    const st = f.state as { id?: string } | string | null | undefined
+    return { alias: String(f.alias), name: String(f.name ?? f.alias), specialty: String(f.specialty ?? ''),
+      stateId: (typeof st === 'string' ? st : st?.id) ?? null,
+      shared: ((f.shared_with as { username?: string }[] | undefined) ?? []).map(x => `@${x.username ?? x}`),
+      published: !!f.published, goals: [] }
+  })
   // ~me first
   faces.sort((a, b) => (a.alias === 'me' ? -1 : b.alias === 'me' ? 1 : a.alias.localeCompare(b.alias)))
+  const prev = new Map((await read($, app)).faces.map(f => [f.alias, f.goals]))
+  await set($, { faces: faces.map(f => ({ ...f, goals: prev.get(f.alias) ?? [] })) })
+  const todo = faces.filter(f => f.stateId)
+  await Promise.all(Array.from({ length: Math.min(6, todo.length) }, async () => {
+    for (let f = todo.shift(); f; f = todo.shift()) { const g2 = await loadGoals($, c, f.stateId!); f.goals = g2?.goals ?? [] }
+  }))
   await set($, { faces })
 }
 // the account page: plan and allowances, credits and cards, connections, this month's usage
@@ -2046,9 +2051,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     } else {
       const props = f.goals.filter(y => y.proposed)
       const shown = (a.propsOpen ?? []).includes(f.alias)
-      inner.push(props.length ? right([], [...btn(`props-${f.alias}`, `${props.length} proposal${props.length === 1 ? '' : 's'} ${shown ? '−' : '+'}`, false, async () => {
+      // on the cards' left edge, a blank row under it
+      if (props.length) inner.push([], [...sp(2), ...btn(`props-${f.alias}`, `${props.length} proposal${props.length === 1 ? '' : 's'} ${shown ? '−' : '+'}`, false, async () => {
         const o = new Set((await read($, app)).propsOpen ?? []); if (shown) o.delete(f.alias); else o.add(f.alias); await set($, { propsOpen: [...o] })
-      }, undefined, false, K.ink, K.wait)], C - 4) : [])
+      }, undefined, false, K.ink, K.wait)], [])
       if (shown) for (const y of props) inner.push(...proposalBox(y, C - 6).map(r => [...sp(1), ...r]), [])
       const gs = f.goals.filter(y => !y.proposed)
       if (!gs.length) inner.push([...sp(2), ...g('No goals yet.', K.dark)])
