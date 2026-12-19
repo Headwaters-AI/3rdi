@@ -47,7 +47,7 @@ export type App = {
   /** MERGE on a proposal: find the goal, then where in it the proposal goes (the agent's suggestion, or
    *  browsed by hand from the goal down), then it is placed there */
   merge?: { ek: string; step: 'find' | 'suggest' | 'pick'; goal?: string; at?: string;
-    suggestion?: { number: string; why: string } | null; thinking?: boolean } | null
+    suggestion?: { number: string; why: string; same?: boolean } | null; thinking?: boolean } | null
   mergeQ?: string                   // what is typed in MERGE's search: the goals and their parts that match every word
   faces: FaceInfo[]
   /** what waits on the person across every face, from one `state:inbox` read: the band and the alerts read it */

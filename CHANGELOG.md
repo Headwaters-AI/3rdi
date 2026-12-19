@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.4.8
+
+- MERGE notices when the proposal is already there: it says which premise already says it, and offers to dismiss the proposal. You can still place it yourself.
+
 ## 0.4.7
 
 - MERGE on a proposed goal: find the goal it belongs to (the search reads every goal and its parts), see where the agent would place it and why, then place it there, discuss it in the chat, or browse the goal yourself and place it. It joins as a part, or as another way, the way the premise it joins already combines.

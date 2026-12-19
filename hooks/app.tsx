@@ -714,12 +714,13 @@ async function suggestPlace($: Api, y: GoalInfo, goal: GoalInfo) {
     `A proposed goal is joining this goal: "${y.key}".`, y.description ? `Why it was proposed: ${y.description}` : '',
     (y.parts ?? []).length ? `Its parts:\n${(y.parts ?? []).map(p => `${'  '.repeat(p.depth)}- ${p.key}`).join('\n')}` : '',
     '', 'Which premise should it go under? Pick the most specific premise whose meaning it serves; the goal itself if none fits better.',
-    'Answer with that premise\'s number, and why in at most 20 plain words.'].filter(x => x !== '').join('\n')
+    'Answer with that premise\'s number, and why in at most 20 plain words.',
+    'Set same to true only if that premise already says what the proposed goal says (the same outcome in other words), so the proposal adds nothing.'].filter(x => x !== '').join('\n')
   const r = await $.model.complete({ model: 'sonnet', prompt, maxTokens: 300,
-    schema: { type: 'object', additionalProperties: false, required: ['number', 'why'], properties: { number: { type: 'string' }, why: { type: 'string' } } } }).catch(() => null)
-  let pick: { number: string; why: string } | null = null
-  try { pick = r && r.isAnswered ? JSON.parse(r.text) as { number: string; why: string } : null } catch { pick = null }
-  if (pick && !goal.nodes.some(n => n.number === pick!.number)) pick = { number: goal.number, why: pick.why }
+    schema: { type: 'object', additionalProperties: false, required: ['number', 'why', 'same'], properties: { number: { type: 'string' }, why: { type: 'string' }, same: { type: 'boolean' } } } }).catch(() => null)
+  let pick: { number: string; why: string; same?: boolean } | null = null
+  try { pick = r && r.isAnswered ? JSON.parse(r.text) as { number: string; why: string; same?: boolean } : null } catch { pick = null }
+  if (pick && !goal.nodes.some(n => n.number === pick!.number)) pick = { number: goal.number, why: pick.why, same: false }
   const m = (await read($, app)).merge
   if (m?.step === 'suggest' && m.goal === goal.key) await set($, { merge: { ...m, thinking: false, suggestion: pick } })
 }
@@ -1435,7 +1436,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const sg = m.suggestion ? nodeOf(m.suggestion.number) : null
         if (m.thinking) rows.push(g(' Finding where it fits…', K.dark))
         else if (!sg) rows.push(...ptext('No suggestion came back. Choose where it goes yourself.', inner, K.dim))
-        else {
+        else if (m.suggestion!.same) {
+          // it is already there: dismissing the proposal is the first offer, placing it stays possible by hand
+          rows.push(...ptext(`It already exists as "${sg.key}".`, inner, K.text))
+          if (m.suggestion!.why) rows.push(...ptext(m.suggestion!.why, inner, K.dim))
+        } else {
           rows.push(...ptext(`Place it under "${sg.key}", ${how(sg.number)}.`, inner, K.text))
           if (m.suggestion!.why) rows.push(...ptext(m.suggestion!.why, inner, K.dim))
         }
@@ -1446,7 +1451,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         }
         rows.push([], pbtns([], [...muted(`merge-pick-${ek}`, 'Choose myself', async () => { await set($, { merge: { ...m, step: 'pick', at: goal.number } }) }), ...sp(2),
           ...muted(`merge-talk-${ek}`, 'Discuss', discuss), ...sp(2),
-          ...(sg ? btn(`merge-ok-${ek}`, a.busy ?? 'Place it there', false, () => place(sg.number), undefined, false, K.ink, K.wait) : [])], inner))
+          ...(sg && m.suggestion!.same ? btn(`merge-drop-${ek}`, a.busy ?? 'Dismiss it', false, async () => { await set($, { merge: null, mergeQ: '' }); await proposalAct($, c, y, 'dismiss') }, undefined, false, K.ink, K.wait)
+            : sg ? btn(`merge-ok-${ek}`, a.busy ?? 'Place it there', false, () => place(sg.number), undefined, false, K.ink, K.wait) : [])], inner))
         return box(rows, w, K.wait)
       }
       // PICK: where it is now, the way up, and each premise one level down
