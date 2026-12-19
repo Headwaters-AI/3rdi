@@ -303,6 +303,9 @@ const grid = (cards: Row[][], C: number, lead = 1): Row[] => {
 // ---- reading a state: its goals, each with the tree under it
 type Item = { type: string; key: string; number: string; parent: string | null; role: string | null; truth: string; status: string;
   op: string | null; await: unknown; tasked_to: unknown; children: string[]; value?: unknown; description?: string | null; refs?: unknown }
+// a proposed goal's parts, by their parent links, each under what holds it
+const partsOf = (ps: Item[], root: string, depth = 0): { key: string; ask: boolean; depth: number }[] =>
+  ps.filter(x => x.parent === root && x.status === 'proposed').flatMap(x => [{ key: x.key, ask: !!x.await, depth }, ...partsOf(ps, x.key, depth + 1)])
 export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
   const ps = items.filter(x => x.type === 'premise')
   const tops = ps.filter(x => x.role === 'goal' && !x.parent && x.key !== FEEDS_GOAL && x.key !== SETUP_GOAL)
@@ -325,10 +328,11 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
       waiting: under.filter(x => x.await && x.truth !== 'proved').length, achieved: top.truth === 'proved',
       realized: leaves.length ? leaves.filter(x => x.truth === 'proved').length / leaves.length : 0,
       description: typeof top.description === 'string' ? top.description : '', nodes, proposed: top.status === 'proposed',
+      ...(top.status === 'proposed' ? { parts: partsOf(ps, top.key) } : {}),
       active: tasked.map(t => ({ who: String((t.tasked_to as { author?: string } | string | null) && typeof t.tasked_to === 'object' ? (t.tasked_to as { author?: string }).author ?? 'an agent' : t.tasked_to), on: t.number, color: colorOf.get(t.number)! })),
       // what it waits on, in a word: a person who decides (you), the world outside, or a test
-      waits: under.filter(x => x.await && x.truth !== 'proved').map(x => ({ what: x.key, on: x.number, kind: x.await === 'authority' ? 'you' : x.await === 'environment' ? 'env' : 'test',
-        ...(x.await !== 'authority' && x.await !== 'environment' && x.await !== 'test' ? { test: String(x.await) } : {}) })),
+      waits: under.filter(x => x.await && x.truth !== 'proved').map(x => ({ what: x.key, on: x.number, kind: x.await === 'authority' || x.await === 'human' ? 'you' : x.await === 'environment' ? 'env' : 'test',
+        ...(x.await !== 'authority' && x.await !== 'human' && x.await !== 'environment' && x.await !== 'test' ? { test: String(x.await) } : {}) })),
     }
   })
 }
@@ -624,10 +628,13 @@ async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss'
     ? await hwai($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])  // spawning takes no --said (the server refuses one on a proposal)
     : await hwai($, ['state:delete', y.key, '--state-id', y.state])
   await set($, { busy: null, error: r.ok ? null : r.error })
-  const g2 = await loadGoals($, c, y.state)
+  await reloadGoals($, c, y.state)
+}
+async function reloadGoals($: Api, c: Ctx, sid: string) {
+  const g2 = await loadGoals($, c, sid)
   if (g2) {
     const a = await read($, app)
-    await set($, { goals: a.stateId === y.state ? g2.goals : a.goals, faces: a.faces.map(f => f.stateId === y.state ? { ...f, goals: g2.goals } : f) })
+    await set($, { goals: a.stateId === sid ? g2.goals : a.goals, faces: a.faces.map(f => f.stateId === sid ? { ...f, goals: g2.goals } : f) })
   }
 }
 export async function loadGoals($: Api, c: Ctx, stateId: string) {
@@ -1061,12 +1068,42 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or DISMISS (it is deleted)
   const proposalBox = (y: GoalInfo, w: number): Row[] => {
     const inner = w - 2
-    const bs = [...muted(`dismiss-${y.state}-${y.key}`, 'Dismiss', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
+    // ✎ opens its name and description to edit, in place; SAVE writes them, CANCEL leaves them
+    const ek = `prop-${y.state}-${y.key}`, dk = `${ek}-d`
+    if (a.editing === ek) {
+      const cancel = async () => { DRAFT.delete(ek); DRAFT.delete(dk); await set($, { editing: null }) }
+      const save = async () => {
+        const nk = (DRAFT.get(ek) ?? y.key).replace(/\s+/g, ' ').trim(), nd = (DRAFT.get(dk) ?? y.description).trim()
+        if (!nk) { await set($, { error: 'A goal needs a name.' }); return }
+        const args = ['state:edit', y.key, '--state-id', y.state, ...(nk !== y.key ? ['--key', nk] : []), ...(nd !== y.description ? ['--description', nd] : [])]
+        if (args.length > 4) {
+          await set($, { busy: 'Saving…', error: null })
+          const r = await hwai($, args)
+          await set($, { busy: null, error: r.ok ? null : r.error })
+          if (!r.ok) return
+          await reloadGoals($, c, y.state)
+        }
+        await cancel()
+      }
+      const W = inner - 2
+      const rows: Row[] = [[...sp(1), ...g('Goal', K.dim)], [...sp(1), ...field(ek, y.key, W, async v => { DRAFT.set(ek, v); await c.focus(fkey(dk)).catch(() => undefined); return false }, 'the goal', true, undefined, 200)], [],
+        [...sp(1), ...g('Description', K.dim)], [...sp(1), ...field(dk, y.description, W, async v => { DRAFT.set(dk, v); return false }, 'why, from what was found', true, undefined, 2000)], [],
+        pbtns([], [...muted(`cancel-${ek}`, 'Cancel', cancel), ...sp(2), ...btn(`save-${ek}`, a.busy ?? 'Save', false, save, undefined, false, K.ink, K.wait)], inner)]
+      return box(rows, w, K.wait)
+    }
+    const edit = link(`pen-${ek}`, ' ✎ ', K.dim, async () => { DRAFT.delete(dk); EDGEN.set(dk, (EDGEN.get(dk) ?? 0) + 1); await openEdit(ek) }).map(x => ({ ...x, name: `Edit ${y.key}` }))
+    const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Dismiss', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
       ...btn(`spawn-${y.state}-${y.key}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)]
     // the goal wraps beside the buttons, its later lines under its first, so the buttons stay in view
     const tl = wrap(y.key, Math.max(10, inner - width(bs) - 5))
     const rows: Row[] = [pbtns(g(` ${tl[0] ?? ''}`, K.bright, true), bs, inner), ...tl.slice(1).map(l => g(` ${l}`, K.bright, true))]
     if (y.description) rows.push(...ptext(y.description, inner, K.dim))
+    // its parts, waiting with it: each under what holds it; a question is marked ?
+    if (y.parts?.length) {
+      rows.push([])
+      for (const pt of y.parts) wrap(pt.key, Math.max(8, inner - 5 - 2 * pt.depth)).forEach((l, i) =>
+        rows.push([...sp(1 + 2 * pt.depth), ...g(i ? '  ' : pt.ask ? '? ' : '· ', pt.ask ? K.wait : K.dark), ...g(l, K.text)]))
+    }
     return box(rows, w, K.wait)
   }
   const proposalsSect = (gs: GoalInfo[]) => {

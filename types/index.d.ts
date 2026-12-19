@@ -8,7 +8,9 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
   realized: number; description: string; nodes: BlockNode[]
   /** proposed by an agent from the feeds: nobody works on it until the person spawns it */
-  proposed: boolean; active: { who: string; on: string; color: string }[]; waits: { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string }[] }
+  proposed: boolean
+  /** a proposed goal's parts, waiting with it: sub-goals, conditions and questions (ask), by depth */
+  parts?: { key: string; ask: boolean; depth: number }[]; active: { who: string; on: string; color: string }[]; waits: { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string }[] }
 export type Hit = { alias: string; owner: string; name: string; specialty: string; description: string; fit?: number }
 export type FaceInfo = { alias: string; name: string; specialty: string; stateId: string | null; shared: string[]; published?: boolean; goals: GoalInfo[] }
 export type Source = { id: string; type: 'document' | 'thread'; title: string; from: string; kind: string; tokens: number; status: string; pct: number
