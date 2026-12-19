@@ -2,6 +2,13 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.2.2
+3rdI's mark, and a line above the chat that says what is blocked.
+
+- **∴ 3rdI:** the line above the chat names the first goal blocked on you, or the proposals to review. The mark lights up when either needs you; click it to open 3rdI, or click the blocked question to open that premise.
+- **Syncing:** while a feed is reading, the status line under the chat says so, and clears when it is done.
+- **Home:** ∴ takes the place of the house in the top row.
+
 ## 0.2.1
 The update banner says what is new.
 

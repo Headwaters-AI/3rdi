@@ -78,17 +78,24 @@ async function setupStage($: Api, c: Ctx): Promise<number | null> {
   SETUP_MARKED = n
   return n
 }
-function setFeed($: Api, feed: string, f: Partial<FeedRow>) {
-  return update($, app, a => ({ ...a, feeds: a.feeds.map(x => (x.feed === feed ? { ...x, ...f } : x)) }))
+async function setFeed($: Api, feed: string, f: Partial<FeedRow>) {
+  await update($, app, a => ({ ...a, feeds: a.feeds.map(x => (x.feed === feed ? { ...x, ...f } : x)) }))
+  await syncLine($)
+}
+// the status line under the chat: the feeds reading now, and nothing once none is
+async function syncLine($: Api) {
+  const on = (await read($, app)).feeds.filter(x => x.status === 'running')
+  $.ui.status(on.length ? `∴ syncing ${on.map(x => `${x.title}${x.pct > 0 && x.pct < 1 ? ` ${Math.round(x.pct * 100)}%` : ''}`).join(', ')}` : undefined)
 }
 // a feed finished reading. If it was the last one reading, goal-writing is marked in the same write: marked
 // after it, the bar showed full for a moment and then fell back to the start of goal-writing
-function feedDone($: Api, feed: string) {
-  return update($, app, a => {
+async function feedDone($: Api, feed: string) {
+  await update($, app, a => {
     const last = !!a.stateId && !mapping && !a.mapping && !a.feeds.some(x => x.feed !== feed && x.status === 'running')
     if (last) PREMAPPED = true
     return { ...a, mapping: last ? true : a.mapping, feeds: a.feeds.map(x => (x.feed === feed ? { ...x, status: 'done' as const, phase: 3, pct: 1 } : x)) }
   })
+  await syncLine($)
 }
 
 // a hover group's name, at most 64 characters as the terminal takes it: a long one (a goal's name in it)
@@ -971,17 +978,17 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const atHome = a.page === 'home' && !a.open && !a.openFace && !a.newFace
   // the top row: in set-up only the account; after it, the filter at the left, then home and the account
   const top: Row = setupDone
-    // home and its view are one button at the far left (⌂, the view, ▽): bright on home itself, dim once a face,
-    // a goal or the account is open. It opens to ⌂ GOALS FACES; picking one goes to that home
+    // home and its view are one button at the far left (∴, 3rdI's mark, the view, ▽): bright on home itself, dim once a face,
+    // a goal or the account is open. It opens to ∴ GOALS FACES; picking one goes to that home
     ? right([...sp(1), ...(a.topFilterOpen
-        // ' ⌂ ' lights with whichever of GOALS and FACES is under the pointer (GOALS takes no space of its own before it)
-        // both drawn dim; the one under the pointer and the ⌂ light dark on bright. The terminal inverts the button
+        // ' ∴ ' lights with whichever of GOALS and FACES is under the pointer (GOALS takes no space of its own before it)
+        // both drawn dim; the one under the pointer and the ∴ light dark on bright. The terminal inverts the button
         // under the pointer, so its lit colours are given inverted (bright on dark) to show as dark on bright
-        ? [{ t: ' ⌂ ', fg: K.dim, follow: ['hv-goals', 'hv-faces'], litBy: { 'hv-goals': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright } } },
+        ? [{ t: ' ∴ ', fg: K.dim, follow: ['hv-goals', 'hv-faces'], litBy: { 'hv-goals': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright } } },
           ...(['goals', 'faces'] as const).flatMap(f => [
           ...link(`f-${f}`, f === 'goals' ? 'GOALS ' : ' FACES ', K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
             .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
-        : link('top-filter', ` ⌂ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
+        : link('top-filter', ` ∴ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
       [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...btn('new-face', 'New face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) { DRAFT.delete(k); GROWN.delete(k); EDGEN.set(k, (EDGEN.get(k) ?? 0) + 1) }; await set($, { newFace: true, page: 'home', open: null, openFace: null, error: null }) }, undefined, false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
     : right([], [...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
