@@ -45,6 +45,8 @@ export type App = {
   topFilterOpen?: boolean           // the top row's filter showing its two choices
   addGoal?: boolean                 // the goals tab's ADD GOAL box is open
   faces: FaceInfo[]
+  /** what waits on the person across every face, from one `state:inbox` read: the band and the alerts read it */
+  inbox?: { blocked: InboxItem[]; proposed: InboxItem[] } | null
   openFace: string | null
   /** ADD FEED open: the feeds not yet connected, each with Connect */
   addFeed?: boolean
@@ -150,3 +152,6 @@ declare module 'claude-code' {
     }
   }
 }
+
+/** one line of the inbox: a premise blocked on the person, or a proposed goal (number null) */
+export interface InboxItem { face: string; state: string; number: string | null; key: string; goal: { number: string | null; key: string } }

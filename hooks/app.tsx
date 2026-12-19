@@ -3,7 +3,7 @@
 // reads or writes goes through the hwai CLI, so any agent harness can do the same with hwai alone.
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
-import type { Alerts, App, Thing, FeedRow, GoalInfo, FaceInfo, Hit, Source } from '../types'
+import type { Alerts, App, Thing, FeedRow, GoalInfo, FaceInfo, Hit, InboxItem, Source } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwPath } from './cli'
 import { behind, checkVersions, runUpdate, short, NEEDS_HWAI } from './update'
@@ -907,7 +907,9 @@ async function readHome($: Api, c: Ctx) {
   }))
   await set($, { faces })
   // only a whole read says what is new: a face that failed to load would come back as news
-  if (whole) await alertNew($)
+  // what waits on the person comes from the inbox, one call; it says on its own what is new
+  void whole
+  await loadInbox($)
 }
 
 // a session started as 3rdI's own (HWAI_3RDI=1, /3rdI focus, or Focus on the account page): it takes 3rdI's look
@@ -941,7 +943,8 @@ export async function background($: Api, c: Ctx, paneShown: boolean) {
     await loadFeeds($, c)
     for (const f of (await read($, app)).feeds) if (f.due && f.status === 'done' && !running.has(f.feed)) void pull($, c, f.feed)
   }
-  if (!paneShown) await loadHome($, c)
+  // with the pane closed only what waits on the person is read: the inbox, in one call
+  if (!paneShown) await loadInbox($)
 }
 // when the person last typed in a field: the 5-second check waits while they type (its update, landing
 // mid-word, sent keys to the chat), not merely while a field holds the focus, which it keeps after they stop
@@ -951,7 +954,8 @@ let TYPED_AT = 0
 let ACTIVE_AT = 0
 export const noteActive = () => { ACTIVE_AT = Date.now() }
 export const typingNow = () => Date.now() - TYPED_AT < 4000
-const ALERTED = 'alerted'
+// what was already announced (from 0.4.6 the inbox's keys: a new name, so the change itself is not news)
+const ALERTED = 'alerted-inbox'
 const ALERTS = 'alerts'
 // the alert settings, kept across sessions
 export async function loadAlerts($: Api) {
@@ -961,18 +965,33 @@ export async function loadAlerts($: Api) {
 async function setAlerts($: Api, v: Alerts) { await $.store.set(ALERTS, v); await set($, { alerts: v }) }
 // what is blocked on the person, and the proposals, as keys: one that was not there at the last look is news.
 // The very first look only takes note, so what already waited is not announced
+// the inbox: every premise blocked on the person and every proposed goal, across all faces, in one call.
+// 3rdI's own goals (set-up, feeds) are left out. A failed read keeps the last one
+export async function loadInbox($: Api) {
+  const r = await hwai($, ['state:inbox'])
+  if (!r.ok || !r.data) return
+  const mine = (x: Record<string, unknown>): InboxItem => {
+    const g = (x.goal ?? {}) as { number?: string | null; key?: string }
+    return { face: String(x.face ?? 'me'), state: String(x.state_id ?? ''), number: (x.number as string | null) ?? null,
+      key: String(x.key ?? ''), goal: { number: g.number ?? null, key: String(g.key ?? x.key ?? '') } }
+  }
+  const ours = (x: InboxItem) => x.goal.key !== SETUP_GOAL && x.goal.key !== FEEDS_GOAL
+  const list = (k: string) => ((r.data![k] as Record<string, unknown>[] | undefined) ?? []).map(mine).filter(ours)
+  await set($, { inbox: { blocked: list('blocked'), proposed: list('proposed') } })
+  await alertNew($)
+}
 async function alertNew($: Api) {
-  const a = await read($, app)
-  const now = a.faces.flatMap(f => f.goals.flatMap(y => y.proposed
-    ? [{ k: `p:${y.state}:${y.number}`, t: `New goal proposed: ${y.key}` }]
-    : y.achieved ? [] : y.waits.filter(w => w.kind === 'you').map(w => ({ k: `b:${y.state}:${w.on}`, t: `Blocked on you: ${w.what}` }))))
+  const box = (await read($, app)).inbox
+  if (!box) return
+  const now = [...box.proposed.map(x => ({ k: `p:${x.state}:${x.key}`, t: `New goal proposed: ${x.key}` })),
+    ...box.blocked.map(x => ({ k: `b:${x.state}:${x.number}`, t: `Blocked on you: ${x.key}` }))]
   const held = (await $.store.get(ALERTED)) as string[] | undefined
   await $.store.set(ALERTED, now.map(x => x.k))
   if (!held) return
   const fresh = now.filter(x => !held.includes(x.k))
   // what turns up while the session is in use is seen there, and stays seen: it does not ring later
   if (Date.now() - ACTIVE_AT < 5 * 60_000) return
-  if (fresh.length) await ring($, fresh.length === 1 ? fresh[0]!.t : `${fresh[0]!.t} (and ${fresh.length - 1} more)`, a.alerts)
+  if (fresh.length) await ring($, fresh.length === 1 ? fresh[0]!.t : `${fresh[0]!.t} (and ${fresh.length - 1} more)`, (await read($, app)).alerts)
 }
 // a notification and the chime, each only where the person turned it on
 // On a Mac the notification goes through macOS itself: a terminal's own notification sequence is dropped by
