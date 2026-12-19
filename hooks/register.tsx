@@ -8,7 +8,7 @@ import { draw as drawBlocks, GOAL_OPEN, TRUTH_COLOR } from './blocks'
 import type { Seg } from './blocks'
 import { stateAt, WAIT } from './sim'
 import { APP0 } from './app'
-import { background, loadAlerts, setDedicated, isDedicated } from './app'
+import { background, loadAlerts, setDedicated, isDedicated, typingNow, noteActive } from './app'
 import { resetApp, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import type { Ctx } from './app'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -407,12 +407,14 @@ export const register: Register = on => {
     // while checkout shows and is unpaid, ask the account every few seconds whether it went through
     $.clock.every(4000, () => { if (pollOn) void checkPaid($) })
     // while the person types in a text box the check waits: its updates, landing mid-typing, sent the keys to the chat
-    $.clock.every(5000, () => { if (appOn) void read($, ringOn).then(r => { if (r?.startsWith('ed-in-') || r?.startsWith('src-')) return; return pollApp($, ctxOf()) }).catch(() => undefined) })
+    $.clock.every(5000, () => { if (appOn && !typingNow()) void pollApp($, ctxOf()).catch(() => undefined) })
     return next(e)
   })
 
   // /3rdi, typed in lower case, runs /3rdI: a command holds one spelling, matched by its exact case
-  on('prompt.submit', async ($, e, next) => (/^\/3rdi(\s|$)/.test(e.text) ? next({ ...e, text: e.text.replace(/^\/3rdi/, '/3rdI') }) : next(e)))
+  // the session in use: alerts stay quiet (noteActive)
+  on('tool.call', async ($, e, next) => { noteActive(); return next(e) })
+  on('prompt.submit', async ($, e, next) => { noteActive(); return (/^\/3rdi(\s|$)/.test(e.text) ? next({ ...e, text: e.text.replace(/^\/3rdi/, '/3rdI') }) : next(e)) })
 
   // the band above the chat: what to do next. The first goal blocked on you (its question),
   // else proposals to review, else that nothing is blocked (a sync running shows in the status line). ∴ 3rdI opens the pane; the blocked question opens its goal there, with that premise's box open
@@ -521,6 +523,7 @@ export const register: Register = on => {
   // Escape drops a face item being edited, and goes on as usual otherwise
   on('ui.key', { requestId: PANE, key: 'escape' }, async ($, e, next) => (await cancelEdit($)) ? {} : next(e))
   on('ui.focus', { requestId: PANE }, async ($, e, next) => {
+    noteActive()
     // the ring moves first, untouched by anything below; then leaving a field checks it
     const moved = await next(e)
     try {
