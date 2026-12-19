@@ -91,6 +91,7 @@ export type Sg = {
   scope?: string                                   // a hover group: every segment in it lights while any is under the pointer
   follow?: string[]                                // other hover groups it lights with, without heating them (a premise's ancestors)
   lit?: { fg: string; bg?: string }                // lit by recolouring it, never inverting it (a map cell keeps its shape)
+  litBy?: Record<string, { fg: string; bg?: string }>  // as lit, for one group it follows (the colour that group's own button lights in)
   lightBg?: string                                 // its colour lit: the group's own (lime for waiting, a task's colour)
   input?: { key: string; value: string; hint?: string; w: number; rows?: number; auto?: true; submit: (v: string) => unknown; change?: (v: string) => unknown }
   block?: { w: number; rows: Row[] }               // a column of rows side by side with the rest: see columns()
@@ -897,15 +898,19 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     ? xBtn('close-account', async () => { await go(a.prev ?? (a.stage >= STAGES ? 'home' : SETUP_PAGES[a.stage]!))() })
     : btn('account', `@${who ?? '…'}`, false, async () => { await set($, { prev: a.page }); await go('account')() }, `Account @${who ?? ''}`, true)
   const setupDone = a.stage >= STAGES
+  const atHome = a.page === 'home' && !a.open && !a.openFace && !a.newFace
+  const viewFg = (f: 'goals' | 'faces') => atHome && homeView(a) === f ? K.bright : K.dim
   // the top row: in set-up only the account; after it, the filter at the left, then home and the account
   const top: Row = setupDone
-    // home at the far left, then the view (the one shown and ▽, opening to goals and faces); the account at the right
-    ? right([...sp(1), ...link('home', ' ⌂ ', K.bright, go('home', { open: null, openFace: null }), true),
-      ...(a.page === 'account' ? [] : a.topFilterOpen
-        ? (['goals', 'faces'] as const).flatMap((f, i) => [...(i ? sp(1) : []), ...(homeView(a) === f
-          ? btn(`f-${f}`, f, true, async () => { await set($, { topFilterOpen: false }) })
-          : link(`f-${f}`, ` ${f.toUpperCase()} `, K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null }) }))])
-        : link('top-filter', ` ${homeView(a).toUpperCase()} ▽ `, K.dim, async () => { await set($, { topFilterOpen: true }) }))],
+    // home and its view are one button at the far left (⌂, the view, ▽): bright on home itself, dim once a face,
+    // a goal or the account is open. It opens to ⌂ GOALS FACES; picking one goes to that home
+    ? right([...sp(1), ...(a.topFilterOpen
+        // ' ⌂ ' lights with whichever of GOALS and FACES is under the pointer (GOALS takes no space of its own before it)
+        ? [{ t: ' ⌂ ', fg: K.dim, follow: ['hv-goals', 'hv-faces'], litBy: { 'hv-goals': { fg: K.bg, bg: viewFg('goals') }, 'hv-faces': { fg: K.bg, bg: viewFg('faces') } } },
+          ...(['goals', 'faces'] as const).flatMap(f => [
+          ...link(`f-${f}`, f === 'goals' ? 'GOALS ' : ' FACES ', viewFg(f), async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) }, atHome && homeView(a) === f)
+            .map(x => ({ ...x, scope: `hv-${f}` }))])]
+        : link('top-filter', ` ⌂ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
       [...(a.page === 'account' ? [] : [...btn('new-face', 'New face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) DRAFT.delete(k); await set($, { newFace: true, page: 'home', open: null, openFace: null, error: null }) }, undefined, false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
     : right([], [...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
@@ -1974,7 +1979,7 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
     const flush = () => {
       if (!run.length) return
       // a plain segment may follow hover groups too (a half cell of the map): it lights with them, recoloured
-      const follows = (s: Sg) => (s.follow ?? []).reduce<unknown>((x, sc) => <Text hover={s.lit ? { scope: sc, color: s.lit.fg, ...(s.lit.bg ? { backgroundColor: s.lit.bg } : {}) } : { scope: sc, inverse: true }}>{x}</Text>, s.t)
+      const follows = (s: Sg) => (s.follow ?? []).reduce<unknown>((x, sc) => { const L = s.litBy?.[sc] ?? s.lit; return <Text hover={L ? { scope: sc, color: L.fg, ...(L.bg ? { backgroundColor: L.bg } : {}) } : { scope: sc, inverse: true }}>{x}</Text> }, s.t)
       kids.push(<Text key={`t${kids.length}`} wrap="truncate">{run.map((s, j) => <Text key={`s${j}`} color={s.fg} backgroundColor={s.bg} bold={s.b}>{s.follow ? follows(s) : s.t}</Text>)}</Text>)
       run = []
     }
