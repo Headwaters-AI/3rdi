@@ -799,12 +799,12 @@ export async function loadHome($: Api, c: Ctx) {
   const l = await hwai($, ['face:list'])
   if (!l.ok) { await set($, { error: `Could not load your faces: ${l.error}` }); return }
   const list = (Array.isArray(l.data) ? l.data : (l.data?.data as Record<string, unknown>[] | undefined) ?? []) as Record<string, unknown>[]
-  // the list carries each face's state, shares and publishing: the faces show at once, and only the
-  // states' goals are read after, a few at a time (one call per face, in a row, took minutes on 60+ faces)
+  // the list carries each face's shares and publishing, so the faces show at once. Its state comes only
+  // with the face itself (the list leaves it out, faces-backend-shared#2559), so each face is read after, with its goals, a few
+  // at a time (one call per face, in a row, took minutes on 60+ faces)
   const faces: FaceInfo[] = list.map(f => {
-    const st = f.state as { id?: string } | string | null | undefined
     return { alias: String(f.alias), name: String(f.name ?? f.alias), specialty: String(f.specialty ?? ''),
-      stateId: (typeof st === 'string' ? st : st?.id) ?? null,
+      stateId: null,
       shared: ((f.shared_with as { username?: string }[] | undefined) ?? []).map(x => `@${x.username ?? x}`),
       published: !!f.published, goals: [] }
   })
@@ -812,9 +812,14 @@ export async function loadHome($: Api, c: Ctx) {
   faces.sort((a, b) => (a.alias === 'me' ? -1 : b.alias === 'me' ? 1 : a.alias.localeCompare(b.alias)))
   const prev = new Map((await read($, app)).faces.map(f => [f.alias, f.goals]))
   await set($, { faces: faces.map(f => ({ ...f, goals: prev.get(f.alias) ?? [] })) })
-  const todo = faces.filter(f => f.stateId)
-  await Promise.all(Array.from({ length: Math.min(6, todo.length) }, async () => {
-    for (let f = todo.shift(); f; f = todo.shift()) { const g2 = await loadGoals($, c, f.stateId!); f.goals = g2?.goals ?? [] }
+  const todo = [...faces]
+  await Promise.all(Array.from({ length: Math.min(8, todo.length) }, async () => {
+    for (let f = todo.shift(); f; f = todo.shift()) {
+      const r = await hwai($, ['face:get', f.alias])
+      const st = (r.ok ? (r.data?.state ?? (r.data?.data as Record<string, unknown> | undefined)?.state) : null) as { id?: string } | null | undefined
+      f.stateId = st?.id ?? null
+      if (f.stateId) { const g2 = await loadGoals($, c, f.stateId); f.goals = g2?.goals ?? [] }
+    }
   }))
   await set($, { faces })
 }
@@ -2050,7 +2055,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             await set($, { busy: 'Adding the goal…', error: null })
             const sid = f.stateId ?? await ensureState($, c)
             if (!sid) { await set($, { busy: null }); return false }
-            const r = await hwai($, ['state:add', '--state-id', sid, '--key', v, '--kind', 'goal'])
+            const r = await hwai($, ['state:add', v, 'not yet', '--kind', 'goal', '--state-id', sid])
             await set($, { busy: null, error: r.ok ? null : r.error })
             if (!r.ok) return false
             DRAFT.delete(gk); EDGEN.set(gk, (EDGEN.get(gk) ?? 0) + 1)
