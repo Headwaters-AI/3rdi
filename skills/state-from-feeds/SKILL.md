@@ -60,6 +60,11 @@ A weak one is not written.
   Maud to the Montessori school" are one): an accepted goal as premises under it, a proposal as new
   parts under it or an edit (`--context`, `--description`, or `--key` to name it better). Two
   candidates about the same outcome are one proposal.
+- **Read again right before each new goal or proposal.** Another run may have added one since you
+  first read the state: `hwai state:get --state-id <id> --json` and compare your candidate with
+  every goal and proposal by what it means, not its words or its case ("the Blue Morpho transition
+  is set up" and "The Blue Morpho transition is set up" are one). If one matches, add to it. If the
+  server answers that a premise with this key already exists, add to the one it names.
 - **A proposal carries its parts.** Add each part under it with `--and <proposal>` (or `--or` for an
   alternative): its sub-goals (`--role goal`), its commitments and open loops as conditions, the facts
   it rests on, and its questions (`--await authority`). Leave out `--status`: a part is proposed with

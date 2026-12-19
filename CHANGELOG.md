@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.4.4
+- **No more twin goals:** only one run writes a state's goals at a time, across every tab and session, and it reads the goals again before proposing each new one.
+- **Updates reach set-up:** a newer 3rdI or CLI is offered during set-up too, with Update in the top corner before the app and the banner in its set-up stages.
+
 ## 0.4.3
 - **Linking ChatGPT says why it failed,** with the CLI's own reason instead of a general line.
 - **A sign-in that cannot manage linked accounts (an API key) no longer stops set-up** at LINK CHATGPT: it goes on to feeds.
