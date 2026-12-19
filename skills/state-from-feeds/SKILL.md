@@ -67,6 +67,7 @@ A weak one is not written.
   is a small goal: fold it into a bigger one, or leave it out.
 - A dismissed proposal is deleted; do not propose it again unless new evidence changes it.
 
+- Every key is a statement that can be true or false, a question included (see 4). Never a question or a command.
 - Cite every proposal's evidence: the log ids in `--context`, a paraphrase in
   `--note`. Use `--said` only for the person's exact words.
 - Under an accepted goal or a proposal: its sub-goals; its commitments as conditions; its open loops; the facts it rests on.
@@ -84,7 +85,10 @@ A weak one is not written.
 ## 4. Ask only what the evidence could not settle
 
 Questions are conditions with `--await authority`, under the goal or proposal each bears on, never
-loose in the state. Before asking, read the questions already there: one already asked is not asked again. Proposals need
+loose in the state. **Write each one as a statement, never a question:** the key is what would be true,
+and the person's answer verifies or refutes it. Key "the signed lease is back", not "Has the signed
+lease come back?". Its value is the plain answer still missing ("not yet"); why it
+matters goes in `--note` or `--description`, not the value. Before asking, read the questions already there: one already asked is not asked again. Proposals need
 no confirmation question: accepting or dismissing them is the confirmation. Rank open questions by
 value: how much the goal matters (deadlines, own effort, recency) times how unsure you are times how much
 of the state hangs on the answer. Ask the most valuable, update, rerank, and stop when the next would

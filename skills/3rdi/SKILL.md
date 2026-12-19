@@ -48,11 +48,13 @@ hwai <command> --help                                          # how any command
 hwai state:add "<goal>" "not yet" --kind goal --state-id <fs_...>        # a new goal
 hwai state:add "<part>" "not yet" --and "<goal key>" --state-id <fs_...>  # a part every way needs (AND)
 hwai state:add "<option>" "not yet" --or "<goal key>" --state-id <fs_...> # one way to get it (OR)
-hwai state:add "<question>" "unknown" --await authority --and "<key>" --state-id <fs_...>  # ask the person
+hwai state:add "<what would be true>" "not yet" --await authority --and "<key>" --state-id <fs_...>  # ask the person
 hwai state:task "<key>" <agent name> --state-id <fs_...> --prompt "<what to do>"  # hand a branch to an agent
 ```
 
-Keep keys short statements of what holds ("the lease is signed"), never commands.
+Keep keys short statements of what holds ("the lease is signed"), never commands or questions. A
+premise that waits on the person is a statement too: their answer verifies it (yes) or refutes it (no).
+If you meet one written as a question, rename it to the statement as you record the answer (`--key`).
 
 ## Mentions
 
