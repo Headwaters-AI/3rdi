@@ -83,7 +83,7 @@ function descend(byNum: Map<string, Laid>, from: Laid, q: number, levels: number
 export type Drawn = { lines: Seg[][]; arms: number; centers: Record<string, { x: number; y: number }> }
 export type Window = { x0: number; y0: number; w: number; h: number }
 
-export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { selected?: string | null; window?: Window } = {}): Drawn {
+export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { selected?: string | null; window?: Window; tick?: number } = {}): Drawn {
   const { root, byNum, depth } = tree(nodes)
   const W = cols, H = rows * 2
   const cx = (W - 1) / 2, cy = (H - 1) / 2
@@ -247,9 +247,21 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
     if (!best) continue
     // Ghost, pac-man and hourglass draw wider than one cell in most fonts: leave the cell to their right
     // empty (no colour, no background) so the glyph has room to spill instead of being cut off.
-    const x = Math.max(0, Math.min(W - 2, best.x - 1))
-    overlay.set(`${best.r}:${x}`, { text: n.sprite.glyph, color: n.sprite.color, bold: true, node: n.number, sprite: true })
-    overlay.set(`${best.r}:${x + 1}`, { text: ' ', node: n.number, sprite: true })
+    const put = (x: number, glyph: string) => {
+      x = Math.max(0, Math.min(W - 2, x))
+      overlay.set(`${best!.r}:${x}`, { text: glyph, color: n.sprite!.color, bold: true, node: n.number, sprite: true })
+      overlay.set(`${best!.r}:${x + 1}`, { text: ' ', node: n.number, sprite: true })
+    }
+    // a premise at work: with a tick, the pac-man runs back and forth along its block's widest row, a ghost
+    // behind it, and chomps as it goes; a row too short for both, it chomps where it stands
+    const t = opts.tick
+    if (t === undefined) { put(best.x - 1, n.sprite.glyph); continue }
+    const left = best.x - Math.floor(best.len / 2), span = best.len - 4
+    const mouth = t % 2 ? '●' : null
+    if (span < 1) { put(best.x - 1, mouth ?? n.sprite.glyph); continue }
+    const k = t % (2 * span), right = k < span, at = right ? k : 2 * span - k
+    if (right) { put(left + at, 'ᗣ'); put(left + at + 2, mouth ?? 'ᗧ') }
+    else { put(left + at, mouth ?? 'ᗤ'); put(left + at + 2, 'ᗣ') }
   }
 
   // ----- where each block sits, in cells -----

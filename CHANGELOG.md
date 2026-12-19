@@ -2,6 +2,16 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.4.0
+Hand a premise to your agent, and see what your goals name.
+
+- **TASK:** an open premise that waits on nobody has a TASK button beside DISCUSS. It puts a message in the chat box for your agent, which takes the premise, does the work, and gives it back for you to check (it then shows as blocked on you). A premise an agent holds shows who has it, with RELEASE.
+- **THINGS and FACES:** a goal's page lists the #things and faces its premises name, under ACTIVE TASKS. A #thing opens where it lives (a web address, or a file in the Finder), and in the premise box too.
+- **BLOCKED** is the heading for what waits on you, in lime.
+- **An agent at work shows it:** on a goal's map, a tasked premise's pac-man runs back and forth along its block, a ghost behind it.
+- **Smaller skills:** each kind of 3rdI message (unblock, discuss, task) loads only its own skill, with one shared set of rules.
+- **Searching your feeds:** your agent looks through your messages and mail when it needs something you said or were sent (needs hwai 0.3.11).
+
 ## 0.3.3
 Each step waiting on something says who it waits on.
 

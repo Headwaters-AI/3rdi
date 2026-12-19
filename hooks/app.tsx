@@ -3,7 +3,7 @@
 // reads or writes goes through the hwai CLI, so any agent harness can do the same with hwai alone.
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
-import type { Alerts, App, FeedRow, GoalInfo, FaceInfo, Hit, Source } from '../types'
+import type { Alerts, App, Thing, FeedRow, GoalInfo, FaceInfo, Hit, Source } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwPath } from './cli'
 import { behind, checkVersions, runUpdate } from './update'
@@ -107,7 +107,8 @@ const sid = (sc: string) => {
 }
 // what 3rdI puts in the chat box opens with [3rdI], so the agent knows where it came from, and ends with a
 // line of ===, under which the person writes their own words (an answer, more to go on)
-function fillChat($: Api, o: { text: string }) { return $.prompt.fill({ text: `[3rdI] ${o.text}\n===\n` }) }
+// [3rdI unblock], [3rdI discuss] and [3rdI task] each load their own skill; feeds and sources are plain [3rdI]
+function fillChat($: Api, o: { text: string; act?: 'unblock' | 'discuss' | 'task' }) { return $.prompt.fill({ text: `[3rdI${o.act ? ` ${o.act}` : ''}] ${o.text}\n===\n` }) }
 // ---- rows of segments
 const HOVER_LIT = '#d8dee4'  // the light grey a hovered premise's branch is lit in (a blocked or tasked branch: its own colour)
 export type Sg = {
@@ -120,6 +121,9 @@ export type Sg = {
   lightBg?: string                                 // its colour lit: the group's own (lime for waiting, a task's colour)
   input?: { key: string; value: string; hint?: string; w: number; rows?: number; auto?: true; submit: (v: string) => unknown; change?: (v: string) => unknown }
   block?: { w: number; rows: Row[] }               // a column of rows side by side with the rest: see columns()
+  // drawn over the row's start, hidden until its hover group lights: the surface shows it, no hook runs
+  // (the legend under a goal's map gives way to the name of the premise under the pointer)
+  reveals?: { scope: string; w: number; rows: Row[] }[]
 }
 export type Row = Sg[]
 const len = (s: string) => [...s].length
@@ -157,6 +161,23 @@ export const btn = (key: string, label: string, primary: boolean, on: () => unkn
   [{ t: ` ${keepCase ? label : label.toUpperCase()} `, fg: fg ?? (primary ? K.ink : K.bright), bg: bg ?? (primary ? K.accent : K.btn), b: true, k: key, on, name: name ?? label }]
 const muted = (key: string, label: string, on: () => unknown): Row => [{ t: ` ${label.toUpperCase()} `, fg: K.dim, bg: K.field, b: true, k: key, on, name: label }]
 const link = (key: string, t: string, fg: string, on: () => unknown, b = false): Row => [{ t, fg, b, k: key, on, name: t.trim() }]
+// what a premise names: #things and @owner~faces, as the server reads them (utils/mentions.py)
+const NAMED_RE = /(?<![\w#&/@~])(#[A-Za-z][A-Za-z0-9._-]*|@[A-Za-z0-9._-]+~[A-Za-z0-9._-]+)/g
+const trimEnd = (h: string) => h.replace(/[._-]+$/, '')
+// a state's #things, with where each lives
+async function loadThings($: Api, st: string): Promise<Thing[] | null> {
+  const r = await hwai($, ['state:thing:list', '--state-id', st], 20_000)
+  if (!r.ok || !r.data) return null
+  try {
+    const d = r.data as { data?: { thing: string; keys?: string[]; locations?: { uri: string; label: string | null }[] }[] }
+    return (d.data ?? []).map(t => ({ handle: t.thing.replace(/^#/, '').toLowerCase(), uri: t.locations?.[0]?.uri ?? null, label: t.locations?.[0]?.label ?? null, keys: t.keys ?? [] }))
+  } catch { return null }
+}
+// open where a thing lives: a web address in the browser, a path shown in the Finder
+async function openThing($: Api, uri: string) {
+  const web = /^[a-z]+:\/\//i.test(uri)
+  await $.process.run(web ? ['open', uri] : ['open', '-R', uri.replace(/^~(?=\/)/, '')]).catch(() => null)
+}
 export const wrap = (text: string, n: number) => {
   const out: string[] = []
   let line = ''
@@ -276,7 +297,7 @@ export async function unblockDraft($: any, x: GoalInfo, ws = x.waits) {
   const text = ws.length === 1
     ? `I want to discuss "${ws[0]!.what}" (premise ${ws[0]!.on} of the goal "${x.key}", state ${x.state}). It is blocked on ${on[ws[0]!.kind]}: help me unblock it.`
     : `I want to unblock the goal "${x.key}" (state ${x.state}). These premises are blocked:\n${lines.join('\n')}\nHelp me unblock them.`
-  const f = await fillChat($, { text })
+  const f = await fillChat($, { text, act: 'unblock' })
   if (!f.isFilled) $.ui.toast('Could not reach the chat box')
 }
 // a close: a ✕ on grey, as the + that opens a goal
@@ -1020,7 +1041,8 @@ export async function poll($: Api, c: Ctx) {
   // they stand change under it (an answer, a rename), and Home's full read is too slow to carry that
   if (a.open) {
     const st = a.open.state
-    const r = await loadGoals($, c, st)
+    const [r, th] = await Promise.all([loadGoals($, c, st), loadThings($, st)])
+    if (th) await update($, app, x => ({ ...x, things: { ...(x.things ?? {}), [st]: th } }))
     if (r) await update($, app, x => ({ ...x,
       faces: x.faces.map(f => (f.stateId === st ? { ...f, goals: r.goals } : f)),
       goals: x.stateId === st ? r.goals : x.goals }))
@@ -1357,7 +1379,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const zb = (k: string, t: string, on: boolean, f: () => unknown): Row => on ? btn(k, t, false, f) : g(` ${t} `, K.dark, true, K.track)
     const panning = zm.z > 1
     const discuss = async () => {
-      const f = await fillChat($, { text: `I want to discuss the goal "${x.key}" (state ${x.state}).` })
+      const f = await fillChat($, { text: `I want to discuss the goal "${x.key}" (state ${x.state}).`, act: 'discuss' })
       if (!f.isFilled) $.ui.toast('Could not reach the chat box')
     }
     out.push([], right([...sp(3), ...zb('zoom-out', '−', panning, () => zoomTo(zm.z / 1.5)), ...sp(1), ...zb('zoom-in', '+', zm.z < 4, () => zoomTo(zm.z * 1.5)), ...sp(1), ...zb('zoom-fit', 'Fit', panning, () => view(() => ({ z: 1, x: 0, y: 0 }))), ...sp(3),
@@ -1367,7 +1389,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...zb('pan-r', '→', panning && zm.x < ZW - mw, () => view(v => ({ ...v, x: v.x + Math.ceil(mw / 4) })))],
       [...btn('discuss-goal', 'Discuss', false, discuss), ...sp(2)], VW))
     out.push([])
-    const drawn = drawBlocks(x.nodes, ZW, ZH, { selected: a.selected, window: { x0: zm.x, y0: zm.y, w: mw, h: mh } }).lines
+    const drawn = drawBlocks(x.nodes, ZW, ZH, { selected: a.selected, window: { x0: zm.x, y0: zm.y, w: mw, h: mh }, tick }).lines
     const used = (q: number) => drawn[q]!.some(s => s.text.trim() !== '')
     let first = 0, last = drawn.length - 1
     // zoomed in, the view is the window as it stands; at fit, empty rows above and below are trimmed
@@ -1413,12 +1435,51 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const KEYS: [string, string[], string][] = [['⢕⡪', [K.dark], 'goal'], ['■', [K.white], 'done'], ['■', [K.dark], 'open'], ['◆', [K.wait], 'blocked'], ['■■■', TASKS.slice(0, 3), 'tasked']]
     {
       const items = KEYS.map(([glyph, cs, t]) => [...[...glyph].flatMap((ch, j) => g(ch, cs[j % cs.length]!)), ...g(` ${t}`, K.dim)])
+      const lines: Row[] = []
       let line: Row = []
       for (const it of items) {
-        if (line.length && width(line) + 3 + width(it) > VW - 6) { out.push([...sp(3), ...line]); line = [] }
+        if (line.length && width(line) + 3 + width(it) > VW - 6) { lines.push([...sp(3), ...line]); line = [] }
         line = line.length ? [...line, ...sp(3), ...it] : it
       }
-      if (line.length) out.push([...sp(3), ...line])
+      if (line.length) lines.push([...sp(3), ...line])
+      // under the pointer, a premise's number and name take the legend's place, on as many lines as it has
+      // (a name may run onto the line below the legend, over the blank line that follows it)
+      const H = Math.max(2, lines.length)
+      const nameRows = (n: BlockNode): Row[] => {
+        const mark = g('■ ', n.truth === 'proved' ? K.white : n.truth === 'waits' ? K.wait : n.color ?? K.dark)
+        const ls = wrap(`${n.number} ${n.key}`, VW - 10).slice(0, H)
+        return ls.map((l, i) => [...sp(3), ...(i ? sp(2) : mark), ...g(l, K.bright, true)])
+      }
+      // last in its row: a placed Box paints over what comes before it, never after
+      lines[0] = [...lines[0]!, { t: '', reveals: x.nodes.filter(n => n.number !== x.number).map(n => ({ scope: groupOf(n.number), w: VW - 2, rows: nameRows(n) })) }]
+      out.push(...lines)
+    }
+    // what this goal's premises name: its #things, each opening where it lives, and its @faces
+    const ths = (a.things?.[x.state] ?? []).filter(t => t.keys.some(k => x.nodes.some(n => n.key === k)))
+    const fcs = [...new Set(x.nodes.flatMap(n => [...n.key.matchAll(NAMED_RE)].map(m => trimEnd(m[1]!)).filter(h => h.startsWith('@'))))]
+    // a heading like ACTIVE TASKS, then one item a line
+    const strip = (title: string, items: Row[]) => {
+      if (!items.length) return
+      out.push([], [...sp(3), ...g(title, K.bright, true)])
+      for (const it of items) out.push([...sp(3), ...it])
+    }
+    // a line of a premise, its #things and @faces each a link of its own; the rest goes to on, if given
+    const named = (k: string, l: string, fg: string, b: boolean, on?: () => unknown): Row => {
+      const row: Row = []
+      let at = 0, i = 0
+      const plain = (t: string) => { if (t) row.push(...(on ? link(`${k}-p${i++}`, t, fg, on, b) : g(t, fg, b))) }
+      for (const m of l.matchAll(NAMED_RE)) {
+        const h = trimEnd(m[1]!), st = m.index!
+        plain(l.slice(at, st))
+        const t = h.startsWith('#') ? ths.find(y => y.handle === h.slice(1).toLowerCase()) : undefined
+        const f = h.startsWith('@') ? a.faces.find(y => y.alias === h.split('~')[1]) : undefined
+        if (t?.uri) row.push(...link(`${k}-n${i++}`, h, K.share, () => openThing($, t.uri!), b))
+        else if (f) row.push(...link(`${k}-n${i++}`, h, K.share, () => openFaceAt($, c, f.alias), b))
+        else plain(h)
+        at = st + h.length
+      }
+      plain(l.slice(at))
+      return row
     }
     // the selected premise and its parts
     if (sel) {
@@ -1432,12 +1493,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const kind = wt?.test ? `test: ${wt.test}` : wt?.kind ?? 'you'
         // every line wraps as far as it needs; a wrapped line lines up with its text, not its mark
         const IW = VW - 6
-        const rows: Row[] = wrap(`${p.number} ${p.key}`, IW - 4).map((l, i) => [...sp(1), ...(i ? sp(2) : sw(p)), ...g(l, K.bright, true)])
+        const rows: Row[] = wrap(`${p.number} ${p.key}`, IW - 4).map((l, i) => [...sp(1), ...(i ? sp(2) : sw(p)), ...named(`pk${i}`, l, K.bright, true)])
         const op = g(`${(p.op ?? 'and').toUpperCase()} `, K.dark)
         for (const k of kids) {
           const pick = async () => { await set($, { selected: k.number }) }
           wrap(`${k.number} ${k.key}`, IW - 10).forEach((l, i) =>
-            rows.push(right([...sp(3), ...(i ? sp(2) : sw(k)), ...link(`kid-${k.number}${i ? `.${i}` : ''}`, l, K.text, pick)], i ? [] : op, IW)))
+            rows.push(right([...sp(3), ...(i ? sp(2) : sw(k)), ...named(`kid-${k.number}${i ? `.${i}` : ''}`, l, K.text, false, pick)], i ? [] : op, IW)))
         }
         rows.push([])
         const discuss = () => unblockDraft($, x, x.waits.filter(w => w.on === p.number))
@@ -1452,17 +1513,34 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             const text = `I want to discuss premise ${p.number} "${p.key}" (${state(p)}) of the goal "${x.key}" (state ${x.state}).`
               + (parts.length ? ` It holds when ${(p.op ?? 'and').toUpperCase() === 'OR' ? 'any' : 'all'} of its parts hold:\n${parts.join('\n')}` : '')
               + `\nRead it with its parts (hwai state:get "${p.key}" --state-id ${x.state} --depth 2), then help me decide what to do next.`
-            const f = await fillChat($, { text })
+            const f = await fillChat($, { text, act: 'discuss' })
             if (!f.isFilled) $.ui.toast('Could not reach the chat box')
           }
-          rows.push(right([], [...btn('discuss-premise', 'Discuss', false, talk), ...sp(1)], VW - 4))
+          // Task hands an open premise that waits on nobody to the agent in this chat: the message names it,
+          // and the agent claims it, does it, and gives it back for review. A tasked one shows who has it
+          const held = x.active.find(t => t.on === p.number)
+          const task = async () => {
+            const text = `Take premise ${p.number} "${p.key}" of the goal "${x.key}" (state ${x.state}): make it true.`
+            const f = await fillChat($, { text, act: 'task' })
+            if (!f.isFilled) $.ui.toast('Could not reach the chat box')
+          }
+          const release = async () => {
+            await set($, { busy: 'Releasing…' })
+            const r = await hwai($, ['state:task', p.key, '--release', '--state-id', x.state])
+            await set($, { busy: null })
+            if (!r.ok) $.ui.toast(r.error)
+          }
+          const acts: Row = p.truth === 'proved' ? []
+            : held ? [...g(`Tasked to ${held.who}  `, held.color), ...btn('release-premise', 'Release', false, release), ...sp(2)]
+            : [...btn('task-premise', 'Task', false, task), ...sp(2)]
+          rows.push(right([], [...acts, ...btn('discuss-premise', 'Discuss', false, talk), ...sp(1)], VW - 4))
         }
         out.push([])
         out.push(...box(rows, VW - 2, waits ? K.wait : K.line, g(waits ? ' PREMISE BLOCKED ' : ' PREMISE ', waits ? K.wait : K.dim, true), xBtn('close-premise', async () => { await set($, { selected: null }) }, waits ? K.ink : undefined, waits ? K.wait : undefined)).map(r => [...sp(1), ...r]))
       }
     }
     err()
-    out.push([], [...sp(3), ...g('BLOCKED ON', K.bright, true)])
+    out.push([], [...sp(3), ...g('BLOCKED', K.wait, true)])
     // the premise open in the box above is left out of the lists below
     const waits = x.waits.filter(w => w.on !== sel), active = x.active.filter(t => t.on !== sel)
     if (!waits.length) out.push([...sp(3), ...g('nothing', K.dark)])
@@ -1481,6 +1559,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([], [...sp(3), ...g('ACTIVE TASKS', K.bright, true), ...g(`  ${x.realized ? Math.round(x.realized * 100) : 0}% done`, K.dim)])
     if (!active.length) out.push([...sp(3), ...g('none', K.dark)])
     for (const t of active) item(`t-${t.on}`, 'ᗣ', t.who, t.on, t.color)
+    // what the goal's premises name, last
+    strip('THINGS', ths.map(t => [...(t.uri ? link(`th-${t.handle}`, `#${t.handle} ↗`, K.share, () => openThing($, t.uri!)) : g(`#${t.handle}`, K.text)),
+      ...(t.label ? g(` ${t.label}`, K.dim) : [])]))
+    strip('FACES', fcs.map(h => { const f = a.faces.find(y => y.alias === h.split('~')[1]); return f ? link(`fc-${h}`, h, K.share, () => openFaceAt($, c, f.alias)) : g(h, K.text) }))
+    // a blank line closes the goal page, whatever its last section
+    out.push([])
   }
   const openGoal = () => {
     if (!a.open) return null
@@ -2421,6 +2505,10 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
         flush()
         const bl = s.block
         kids.push(<Box key={`b${kids.length}`} flexDirection="column" width={bl.w} height={bl.rows.reduce((n, x) => n + rowH(x), 0)}>{paint(ui, bl.rows, bl.w, ring, paneFocused)}</Box>)
+      } else if (s.reveals) {
+        flush()
+        for (const [j, rv] of s.reveals.entries()) kids.push(<Box key={`rv${j}`} position="absolute" left={0} top={0} width={rv.w} height={rv.rows.length}
+          display="none" flexDirection="column" backgroundColor={K.bg} hover={{ scope: sid(rv.scope), display: 'flex' }}>{paint(ui, rv.rows, rv.w, ring, paneFocused)}</Box>)
       } else if (s.t) run.push(s)
     }
     flush()
