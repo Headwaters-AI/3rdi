@@ -90,6 +90,13 @@ function feedDone($: Api, feed: string) {
   })
 }
 
+// a hover group's name, at most 64 characters as the terminal takes it: a long one (a goal's name in it)
+// keeps its start and ends in a hash of the whole, so two long names stay two groups
+const sid = (sc: string) => {
+  if (sc.length <= 64) return sc
+  let h = 5381; for (let i = 0; i < sc.length; i++) h = ((h * 33) ^ sc.charCodeAt(i)) >>> 0
+  return `${sc.slice(0, 54)}~${h.toString(36)}`
+}
 // what 3rdI puts in the chat box opens with [3rdI], so the agent knows where it came from
 function fillChat($: Api, o: { text: string }) { return $.prompt.fill({ text: `[3rdI] ${o.text}` }) }
 // ---- rows of segments
@@ -2159,7 +2166,7 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
     const flush = () => {
       if (!run.length) return
       // a plain segment may follow hover groups too (a half cell of the map): it lights with them, recoloured
-      const follows = (s: Sg) => (s.follow ?? []).reduce<unknown>((x, sc) => { const L = s.litBy?.[sc] ?? s.lit; return <Text hover={L ? { scope: sc, color: L.fg, ...(L.bg ? { backgroundColor: L.bg } : {}) } : { scope: sc, inverse: true }}>{x}</Text> }, s.t)
+      const follows = (s: Sg) => (s.follow ?? []).reduce<unknown>((x, sc) => { const L = s.litBy?.[sc] ?? s.lit; return <Text hover={L ? { scope: sid(sc), color: L.fg, ...(L.bg ? { backgroundColor: L.bg } : {}) } : { scope: sc, inverse: true }}>{x}</Text> }, s.t)
       kids.push(<Text key={`t${kids.length}`} wrap="truncate">{run.map((s, j) => <Text key={`s${j}`} color={s.fg} backgroundColor={s.bg} bold={s.b}>{s.follow ? follows(s) : s.t}</Text>)}</Text>)
       run = []
     }
@@ -2172,7 +2179,7 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
         // in a hover group the button sits in a Box that names it: the Box heats the group (a Text inside
         // a button cannot). Every member lights as the terminal lights the one under the pointer, by
         // inverting it, so all of them show alike (a colour of our own fought that inversion)
-        const hv = (sc: string) => { const L = s.litBy?.[sc] ?? s.lit; return L ? { scope: sc, color: L.fg, ...(L.bg ? { backgroundColor: L.bg } : {}) } : { scope: sc, inverse: true } }
+        const hv = (sc: string) => { const L = s.litBy?.[sc] ?? s.lit; return L ? { scope: sid(sc), color: L.fg, ...(L.bg ? { backgroundColor: L.bg } : {}) } : { scope: sid(sc), inverse: true } }
         const tx = s.scope ? hv(s.scope) : undefined
         // a press answers at once and its work runs on: Claude Code gives a press 10 seconds, and work such as
         // compiling every source text or connecting a feed can take longer
@@ -2181,7 +2188,7 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
         // the groups it follows wrap its letters, each lighting them the same way while that group is hot
         const inner = (s.follow ?? []).reduce<unknown>((x, sc) => <Text hover={hv(sc)}>{x}</Text>, s.t)
         const b = <Button key={s.k} label={s.name ?? s.t.trim()} plain onPress={press}><Text color={lit ? K.wait : s.fg} backgroundColor={lit ? K.ink : s.bg} bold={s.b} hover={tx}>{inner}</Text></Button>
-        kids.push(s.scope ? <Box key={`h${s.k}`} hover={{ scope: s.scope }}>{b}</Box> : b)
+        kids.push(s.scope ? <Box key={`h${s.k}`} hover={{ scope: sid(s.scope) }}>{b}</Box> : b)
       } else if (s.input) {
         flush()
         const f = s.input
