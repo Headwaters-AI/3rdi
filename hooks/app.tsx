@@ -1687,7 +1687,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const mine = a.goals.filter(y => !y.proposed)
     sect('MY GOALS', g(`${mine.length} goal${mine.length === 1 ? '' : 's'}${a.mapping ? ` · ${'◌◍●◍'[tick % 4]} growing` : ''}`, K.dim))
     out.push(...goalCards(mine, 'goals'))
-    out.push([...sp(3), ...g(`${'◌◍●◍'[tick % 4]} more goals appear as your feeds are read`, K.dark)])
+    // only while a sync is under way (a feed reading, or its goals being written), until its first goal shows
+    const syncing = a.feeds.some(f => f.status === 'running') || (!!a.mapping && a.goals.length <= (a.mapBase?.goals ?? a.goals.length))
+    if (syncing) out.push([...sp(3), ...g(`${'◌◍●◍'[tick % 4]} more goals appear as your feeds are read`, K.dark)])
     sect('MY FEEDS', g(`${a.feeds.filter(f => f.status === 'done' || f.status === 'running').length} connected`, K.dim))
     feedsList(a.feeds)  // a disconnected feed stays, with Connect, so it can be connected again
     err()
