@@ -2,6 +2,14 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.3.3
+Each step waiting on something says who it waits on.
+
+- **Only you can do it:** blocked on you.
+- **Only someone else or the world can** (a school's answer, a delivery): waiting on them, not on you, and no agent is given it.
+- **An agent can do it:** left free to be given to one.
+- A step waiting on someone else gets its own follow-up step for you when there is one.
+
 ## 0.3.2
 Steadier, and quieter while you work.
 
