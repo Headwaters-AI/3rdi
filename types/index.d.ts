@@ -9,6 +9,7 @@ export type GoalInfo = { state: string; key: string; number: string; premises: n
   realized: number; description: string; nodes: BlockNode[]
   /** proposed by an agent from the feeds: nobody works on it until the person spawns it */
   proposed: boolean; active: { who: string; on: string; color: string }[]; waits: { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string }[] }
+export type Hit = { alias: string; owner: string; name: string; specialty: string; description: string; fit?: number }
 export type FaceInfo = { alias: string; name: string; specialty: string; stateId: string | null; shared: string[]; published?: boolean; goals: GoalInfo[] }
 export type Source = { id: string; type: 'document' | 'thread'; title: string; from: string; kind: string; tokens: number; status: string; pct: number
   answered: 'compile' | 'delete' | null }
@@ -59,6 +60,8 @@ export type App = {
   /** Delete all was pressed: asking to delete every source text not yet compiled, or cancel */
   confirmDeleteAll?: boolean
   confirmLogout?: boolean
+  /** SEARCH at the top of home: what was searched, your faces the server matched, and faces that fit it */
+  search?: { q: string; busy: boolean; faces: Hit[] | null; fit: Hit[] | null; fitBusy?: boolean } | null
   newFace?: boolean                 // + NEW FACE: a face being made, at the top of home
   /** the list of speakers under + MESSAGE is open */
   addMsg?: boolean
