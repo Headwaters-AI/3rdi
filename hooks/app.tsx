@@ -328,7 +328,8 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
 // open a face on home (or close it, alias null): its card, details, sources and feeds are loaded for it.
 // Closing reloads ~me's, which set-up and the state id rely on
 export async function openFaceAt($: Api, c: Ctx, alias: string | null) {
-  await set($, { openFace: alias, open: null, selected: null, addFeed: false, addGoal: false,
+  // a face always opens on its GOALS tab
+  await set($, { openFace: alias, open: null, selected: null, addFeed: false, addGoal: false, ...(alias ? { faceTab: 'goals' } : {}),
     ...(alias ? { sources: [], feeds: [], feedsLoaded: false, face: null, stateId: null } : {}) })
   void loadAbout($, c)
   if (alias) { void loadSources($, c); void loadFeeds($, c) }
@@ -1427,7 +1428,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       for (const p of parts.slice(1)) card.push(cr(g(p, CS, true)))
       card.push(cr([]))
     }
-    const FW = Math.max(16, Math.min(40, C - 6 - CW - 4))
+    // name, age and gender beside the card when 9 columns fit there (down to a 51-column pane), else under it, as wide as the page allows
+    const beside = C - 6 - CW - 4 >= 9
+    const FW = beside ? Math.min(40, C - 6 - CW - 4) : Math.max(8, Math.min(40, C - 6))
     // the name wraps and grows as it is typed; age and gender stay one line, cut at the column's edge
     // name, age and gender wrap and grow as they are typed, up to their limit; shown whole, never past it
     const kv = (lbl: string, k: string, v0: string, save: (v: string) => Promise<boolean>, max: number): Row[] => {
@@ -1439,7 +1442,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...kv('Name', 'name', ab.name, v => v.trim() ? saveFace(['--name', v.trim()]) : set($, { error: 'Your name, please.' }).then(() => false), NAME_MAX), [],
       ...kv('Age', 'age', ab.age || at.age || '', v => saveFace(['--attr', `age=${v.trim()}`]), ATTR_MAX), [],
       ...kv('Gender', 'gender', ab.gender || at.gender || '', v => saveFace(['--attr', `gender=${v.trim()}`]), ATTR_MAX)]
-    if (only !== 'details') { out.push([...sp(3), ...columns([card, col])]); under?.() }
+    if (only !== 'details') { if (beside) out.push([...sp(3), ...columns([card, col])]); else out.push(...card.map(r => [...sp(3), ...r]), [], ...col.map(r => [...sp(3), ...r])); under?.() }
     if (only === 'card') return
     const W = C - 6
     const saveDesc = (v: string) => saveFace(['--description', v.trim()])
@@ -1862,11 +1865,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const tab = tabs.includes(a.faceTab ?? 'goals') ? a.faceTab ?? 'goals' : 'goals'
       // the GOALS tab filters by the face's own filter, apart from the one in the top row
       const ff = a.faceFilter?.[f.alias] ?? 'all'
-      const gs = f.goals.filter(y => !y.proposed).filter(y => ff === 'all' || (ff === 'achieved' ? y.achieved : !y.achieved))
+      const gs = f.goals.filter(y => !y.proposed).filter(y => ff === 'all' || (ff === 'achieved' ? y.achieved : ff === 'blocked' ? !y.achieved && y.waits.length > 0 : !y.achieved))
       // the selected tab is drawn as a hovered one is (inverted); GOALS carries its count
       const nf = a.feeds.filter(x => x.status !== 'new' && x.status !== 'skipped').length
       const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-      const tabName = (t: string) => t === 'goals' ? counted(gs.length, 'goal', 'goals')
+      const tabName = (t: string) => t === 'goals' ? counted(f.goals.filter(y => !y.proposed).length, 'goal', 'goals')  // every goal, whatever the filter
         : t === 'sources' ? counted(a.sources.length, 'source', 'sources') : t === 'feeds' ? counted(nf, 'feed', 'feeds') : t
       out.push([], [...sp(3), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === tab
         ? g(` ${tabName(t).toUpperCase()} `, K.bg, false, K.dim)
@@ -1875,7 +1878,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (tab === 'goals') {
         // ADD GOAL on the left; the filter on the right (only once there are goals): the one shown and ▽, opening to all, open, done
         const filt: Row = a.filterOpen
-          ? (['all', 'open', 'achieved'] as const).flatMap((v, i) => [...(i ? sp(1) : []), ...(ff === v
+          // the choices touch: no gap between them
+          ? (['all', 'blocked', 'open', 'achieved'] as const).flatMap(v => [...(ff === v
             ? btn(`gf-${v}`, FNAME[v], true, async () => { await set($, { filterOpen: false }) })
             : link(`gf-${v}`, ` ${FNAME[v].toUpperCase()} `, K.dim, async () => { await set($, { faceFilter: { ...(a.faceFilter ?? {}), [f.alias]: v }, filterOpen: false }) }))])
           : link('goal-filter', ` ${FNAME[ff].toUpperCase()} ▽ `, K.dim, async () => { await set($, { filterOpen: true }) })
@@ -1937,7 +1941,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
 // an edit in progress, dropped when anything but its own field, pen or ✓ is pressed (set as the page is drawn)
 let LEAVE: (() => Promise<void>) | null = null
 // what each goals filter is called on screen: a goal that is true is done
-const FNAME = { all: 'all', open: 'open', achieved: 'done' } as const
+const FNAME = { all: 'all', blocked: 'blocked', open: 'open', achieved: 'done' } as const
 // home's view; an older saved filter (all, open, done) reads as goals
 const homeView = (a: App) => a.filter === 'faces' ? 'faces' : 'goals'
 const DRAFT = new Map<string, string>()
