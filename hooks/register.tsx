@@ -1,12 +1,13 @@
 // 3rdI: login and sign-up. Opened with /3rdI (or /3rdi: commands ignore case).
 import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
-import type { Field, FeedInfo, Onboard, Screen, SignupForm, Stock } from '../types'
+import type { App, Field, FeedInfo, Onboard, Screen, SignupForm, Stock } from '../types'
 
 import { SIZES } from './art'
 import { draw as drawBlocks, GOAL_OPEN, TRUTH_COLOR } from './blocks'
 import type { Seg } from './blocks'
 import { stateAt, WAIT } from './sim'
+import { APP0 } from './app'
 import { resetApp, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import type { Ctx } from './app'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -474,6 +475,9 @@ const touch = async ($: Api, k: Field): Promise<string | null> => {
   return problem
 }
 
+// 3rdI's app state, as the band above the chat reads it (the same value app.tsx keeps)
+const appAtom = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: '3rdI', description: 'Open 3rdI: your map of goals' })
@@ -487,6 +491,40 @@ export const register: Register = on => {
     $.clock.every(5000, () => { if (appOn) void read($, ringOn).then(r => { if (r?.startsWith('ed-in-') || r?.startsWith('src-')) return; return pollApp($, ctxOf()) }).catch(() => undefined) })
     $.clock.every(5000, () => { if (obPollOn) void read($, ob).then(o => (o.stateId ? readMap($, o.stateId) : false)).catch(() => undefined) })
     return next(e)
+  })
+
+  // the band above the chat: what to do next. The first goal blocked on you (its question),
+  // else proposals to review, else that nothing is blocked (a sync running shows in the status line). ∴ 3rdI opens the pane; the blocked question opens its goal there, with that premise's box open
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey) return next(e)
+    if (!(await read($, me))) return next(e)
+    const a = await read($, appAtom)
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const show = () => $.ui.open({ id: PANE, title: '3rdI', focus: true, backgroundColor: PAL.ground })
+    const mine = a.faces.flatMap(f => f.goals.map(y => ({ f, y })))
+    const blocked = mine.filter(({ y }) => !y.proposed && !y.achieved && y.waits.length > 0)
+    const proposals = mine.filter(({ y }) => y.proposed).length
+    const first = blocked[0]
+    const wait = first ? (first.y.waits.find(w => w.kind === 'you') ?? first.y.waits[0])! : null
+    const ask = wait?.what ?? ''
+    const clip = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n - 1).join('') + '…' : t)
+    const goTo = async () => {
+      if (!first) return
+      await update($, appAtom, (x: App): App => ({ ...x, page: 'home', openFace: first.f.alias, faceTab: 'goals', open: { state: first.y.state, number: first.y.number }, selected: wait?.on ?? null, zoom: null }))
+      await show()
+    }
+    const what = first
+      ? <Button key="band-blocked" label={`Blocked: ${ask}`} plain onPress={goTo}>
+          <Text><Text color={AK.wait} bold>Blocked: </Text><Text color={AK.wait}>{clip(ask, 60)}</Text>{blocked.length > 1 ? <Text color={AK.dim}> +{blocked.length - 1} more</Text> : null}</Text>
+        </Button>
+      : proposals ? <Text color={AK.text}>{proposals} proposal{proposals === 1 ? '' : 's'} to review</Text>
+      : <Text color={AK.dim}>Nothing is blocked</Text>
+    return (
+      <Box gap={3}>
+        <Button key="band-open" label="Open 3rdI" plain onPress={show}><Text color={first || proposals ? AK.wait : AK.dim} bold>∴ 3rdI</Text></Button>
+        {what}
+      </Box>
+    )
   })
 
   on('command.run', async ($, e, next) => {
