@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.3.1
+Questions for you are written as statements.
+
+- **Blocked premises read as statements** ("the signed lease is back"), so your answer verifies or refutes them. Goals written before this may still hold questions; your agent renames one when you answer it.
+
 ## 0.3.0
 3rdI keeps working with its pane closed, and can tell you when something needs you.
 
