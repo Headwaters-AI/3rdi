@@ -620,7 +620,23 @@ async function disconnect($: Api, c: Ctx, feed: string) {
   if (!r.ok && !/not connected/i.test(r.error)) { await setFeed($, feed, { note: `Could not disconnect: ${r.error}` }); await set($, { error: `Disconnect ${feed}: ${r.error}` }); return }
   await setFeed($, feed, { status: 'new', phase: 0, pct: 0, note: '' })
 }
-// once no feed is still being read, an agent maps the evidence into goals
+// once no feed is still being read, an agent maps the evidence into goals: ONE per state, across every
+// session and tab, or two runs each write their own wording of the same goal. A lease in the cross-session
+// store, taken by compare-and-set and given up when the run ends (or lapsing after LEASE_MS, should a session
+// die holding it)
+const SESSION = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+const LEASE_MS = 30 * 60_000
+const leaseKey = (sid: string) => `mapper:${sid}`
+async function takeLease($: Api, sid: string): Promise<boolean> {
+  const held = await $.store.get(leaseKey(sid), { isVersioned: true }) as { value: { by: string; until: number } | undefined; version: number }
+  if (held.value && held.value.by !== SESSION && held.value.until > Date.now()) return false
+  const r = await $.store.set(leaseKey(sid), { by: SESSION, until: Date.now() + LEASE_MS }, { ifVersion: held.version }) as { isSet: boolean }
+  return r.isSet
+}
+async function dropLease($: Api, sid: string) {
+  const held = await $.store.get(leaseKey(sid), { isVersioned: true }) as { value: { by: string } | undefined; version: number }
+  if (held.value?.by === SESSION) await $.store.delete(leaseKey(sid), { ifVersion: held.version }).catch(() => undefined)
+}
 let mapping = false
 let mapAgain = false
 // goal-writing was marked as the last feed finished, for afterPulls to start
@@ -630,7 +646,7 @@ async function afterPulls($: Api, c: Ctx) {
   // a feed that finishes while the goal agent works gets its own run once that one ends
   const pre = PREMAPPED
   PREMAPPED = false
-  if (mapping || (a.mapping && !pre)) { mapAgain = true; return }
+  if (mapping || a.mappingId || (a.mapping && !pre)) { mapAgain = true; return }
   // marked by feedDone and then nothing to write: unmark it
   const unmark = async () => { if (pre) await set($, { mapping: false }) }
   if (!a.stateId) { await unmark(); return }
@@ -638,6 +654,8 @@ async function afterPulls($: Api, c: Ctx) {
   if (a.feeds.some(f => f.status === 'running')) { await unmark(); return }
   if (!a.feeds.some(f => f.status === 'done')) { await unmark(); return }
   mapping = true
+  // another session or tab is writing this state's goals: its run reads the evidence this one would have
+  if (!await takeLease($, a.stateId).catch(() => false)) { mapping = false; await unmark(); return }
   const before = await loadGoals($, c, a.stateId)
   await set($, { mapping: true, mapBase: { goals: before?.goals.length ?? 0, asks: before?.asks ?? 0 } })
   const found = a.feeds.reduce((n, f) => n + (f.status === 'done' ? f.found ?? 0 : 0), 0)
@@ -657,8 +675,8 @@ async function afterPulls($: Api, c: Ctx) {
       `Leave the goal "${SETUP_GOAL}" and its parts alone: 3rdI keeps it.`,
       `When every evidence message is worked in, verify "${REFLECTS}" as the skill says. Reply with one line: goals written, questions left.`,
     ].join('\n\n'),
-  }) } catch { mapping = false; await set($, { error: 'The agent that maps your goals could not be started.', mapping: false, mappingId: null }); return }
-  if ('deny' in sent && sent.deny) await set($, { error: 'The agent that maps your goals could not be started here.', mapping: false, mappingId: null })
+  }) } catch { mapping = false; await dropLease($, a.stateId); await set($, { error: 'The agent that maps your goals could not be started.', mapping: false, mappingId: null }); return }
+  if ('deny' in sent && sent.deny) { await dropLease($, a.stateId); await set($, { error: 'The agent that maps your goals could not be started here.', mapping: false, mappingId: null }) }
   else await set($, { mappingId: sent.agentId ?? null })
   mapping = false
 }
@@ -830,7 +848,7 @@ async function shareAct($: Api, c: Ctx, args: string[], busy: string) {
 }
 // whether the CLI or 3rdI has a newer version: looked up when Home loads, at most once an hour
 const HOUR = 3_600_000
-async function checkUpdates($: Api, force = false) {
+export async function checkUpdates($: Api, force = false) {
   const u = (await read($, app)).upd
   if (!force && u && Date.now() - u.checked < HOUR) return
   if (u?.busy) return
@@ -841,9 +859,9 @@ async function checkUpdates($: Api, force = false) {
 }
 /** a line cut to `w` characters, with … where it was cut */
 const clip = (t: string, w: number) => [...t].length > w ? [...t].slice(0, Math.max(1, w - 1)).join('') + '…' : t
-const pending = (u: App['upd']) => !!u && (behind(u.cli) || behind(u.mod))
+export const pending = (u: App['upd']) => !!u && (behind(u.cli) || behind(u.mod))
 const pendingKey = (u: App['upd']) => `${u?.cli?.latest ?? ''}|${u?.mod?.latest ?? ''}`
-async function doUpdate($: Api) {
+export async function doUpdate($: Api) {
   const u = (await read($, app)).upd
   if (!u || u.busy) return
   await set($, { upd: { ...u, busy: 'Updating…', error: null } })
@@ -1021,6 +1039,7 @@ export async function poll($: Api, c: Ctx) {
     const live = m.mappingId ? (await $.agent.list().catch(() => [])).find(x => x.id === m.mappingId) : undefined
     if (!live || !['pending', 'running', 'waiting'].includes(live.status)) {
       await set($, { mapping: false, mappingId: null, mapBase: null })
+      if (m.stateId) await dropLease($, m.stateId)
       const r = m.stateId ? await loadGoals($, c, m.stateId) : null
       if (r) await set($, { goals: r.goals })
       if (r && m.mapBase && m.mappingId) {
@@ -1123,7 +1142,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const u = a.upd
   // a CLI older than 3rdI needs shows on every page, with no Later: parts of 3rdI fail until it is updated
   const tooOld = !!u && short(u.cli)
-  if (u && (tooOld || (setupDone && a.page === 'home' && ((pending(u) && u.later !== pendingKey(u)) || u.busy === 'Updating…' || u.restart || u.error)))) {
+  if (u && (tooOld || ((!setupDone || a.page === 'home') && ((pending(u) && u.later !== pendingKey(u)) || u.busy === 'Updating…' || u.restart || u.error)))) {
     const inner = panelW(C, 'content') - 2
     const one = (name: string, p: { have: string; latest: string } | null) => behind(p) ? `A new version of ${name} is ready. You are running ${p!.have}, and ${p!.latest} is ready.` : ''
     const what = [one('the hwai CLI that 3rdI uses', u.cli), one('3rdI', u.mod)].filter(Boolean).join(' ')
