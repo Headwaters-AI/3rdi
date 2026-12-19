@@ -899,17 +899,18 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     : btn('account', `@${who ?? '…'}`, false, async () => { await set($, { prev: a.page }); await go('account')() }, `Account @${who ?? ''}`, true)
   const setupDone = a.stage >= STAGES
   const atHome = a.page === 'home' && !a.open && !a.openFace && !a.newFace
-  const viewFg = (f: 'goals' | 'faces') => atHome && homeView(a) === f ? K.bright : K.dim
   // the top row: in set-up only the account; after it, the filter at the left, then home and the account
   const top: Row = setupDone
     // home and its view are one button at the far left (⌂, the view, ▽): bright on home itself, dim once a face,
     // a goal or the account is open. It opens to ⌂ GOALS FACES; picking one goes to that home
     ? right([...sp(1), ...(a.topFilterOpen
         // ' ⌂ ' lights with whichever of GOALS and FACES is under the pointer (GOALS takes no space of its own before it)
-        ? [{ t: ' ⌂ ', fg: K.dim, follow: ['hv-goals', 'hv-faces'], litBy: { 'hv-goals': { fg: K.bg, bg: viewFg('goals') }, 'hv-faces': { fg: K.bg, bg: viewFg('faces') } } },
+        // both drawn dim; the one under the pointer and the ⌂ light dark on bright. The terminal inverts the button
+        // under the pointer, so its lit colours are given inverted (bright on dark) to show as dark on bright
+        ? [{ t: ' ⌂ ', fg: K.dim, follow: ['hv-goals', 'hv-faces'], litBy: { 'hv-goals': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright } } },
           ...(['goals', 'faces'] as const).flatMap(f => [
-          ...link(`f-${f}`, f === 'goals' ? 'GOALS ' : ' FACES ', viewFg(f), async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) }, atHome && homeView(a) === f)
-            .map(x => ({ ...x, scope: `hv-${f}` }))])]
+          ...link(`f-${f}`, f === 'goals' ? 'GOALS ' : ' FACES ', K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
+            .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
         : link('top-filter', ` ⌂ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
       [...(a.page === 'account' ? [] : [...btn('new-face', 'New face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) DRAFT.delete(k); await set($, { newFace: true, page: 'home', open: null, openFace: null, error: null }) }, undefined, false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
     : right([], [...meBtn, ...sp(1)], C)
@@ -1769,7 +1770,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const cut = (r: Row) => [...pad([...g('  ', K.faceText, false, K.face), ...r], CW - 1).map(x => ({ ...x, bg: K.face })), ...g('▙', K.face)]
     if (plus) rows.push(cut([]))
     for (let i = 0; i < 4; i++) rows.push(cr(g(spec[i] ?? '', K.faceText, true)))
-    rows.push(cr([]), cr(link(`lone-${f.alias}`, `~${f.alias}`, K.faceText, toggle, true)), cr([]))
+    rows.push(cr([]), cr(g(`~${f.alias}`, K.faceText, true)), cr([]))
     return rows
   }
   if (!a.faces.length) out.push([], [...sp(3), ...g('Loading your faces…', K.dark)])
@@ -1992,7 +1993,7 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
         // in a hover group the button sits in a Box that names it: the Box heats the group (a Text inside
         // a button cannot). Every member lights as the terminal lights the one under the pointer, by
         // inverting it, so all of them show alike (a colour of our own fought that inversion)
-        const hv = (sc: string) => (s.lit ? { scope: sc, color: s.lit.fg, ...(s.lit.bg ? { backgroundColor: s.lit.bg } : {}) } : { scope: sc, inverse: true })
+        const hv = (sc: string) => { const L = s.litBy?.[sc] ?? s.lit; return L ? { scope: sc, color: L.fg, ...(L.bg ? { backgroundColor: L.bg } : {}) } : { scope: sc, inverse: true } }
         const tx = s.scope ? hv(s.scope) : undefined
         // a press answers at once and its work runs on: Claude Code gives a press 10 seconds, and work such as
         // compiling every source text or connecting a feed can take longer
