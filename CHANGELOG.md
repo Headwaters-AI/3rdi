@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.4.3
+- **Linking ChatGPT says why it failed,** with the CLI's own reason instead of a general line.
+- **A sign-in that cannot manage linked accounts (an API key) no longer stops set-up** at LINK CHATGPT: it goes on to feeds.
+
 ## 0.4.2
 - **A premise at work turns from ghost to pac-man and back in place,** on a goal's page and on its card on Home.
 - **ACTIVE TASKS lists every task,** the selected premise's too, with what is being worked on and who holds it.

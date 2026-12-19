@@ -144,19 +144,26 @@ const stream = async ($: Api, args: readonly string[], onLine: (l: string, from:
 // ChatGPT: already linked (or on Direct, which pays per token) goes straight on
 const linked = async ($: Api) => {
   const r = await hwai($, ['account:connections'])
+  // a sign-in that may not manage linked accounts (an API key, or a limited one) is refused here, and
+  // would be refused linking too: go on rather than ask for a link that cannot be made
+  if (!r.ok) return true
   const list = (Array.isArray(r.data) ? r.data : (r.data?.data as unknown[] | undefined) ?? []) as { provider?: string }[]
   return list.some(x => x.provider === 'openai')
 }
 const startLink = async ($: Api, done: () => Promise<void>) => {
   await obSet($, { phase: 'busy', error: null, link: null })
-  let url = '', code = ''
-  const exit = await stream($, ['account:connect', 'openai'], async l => {
+  let url = '', code = '', said = ''
+  const exit = await stream($, ['account:connect', 'openai'], async (l, from) => {
+    if (from === 'stderr' || /error|refused|requires|failed/i.test(l)) said = l.replace(/^\s*(›\s*)?(Error:\s*)?/i, '').trim()
     const u = l.match(/https:\/\/\S+/); if (u && !url) url = u[0]
     const c = l.match(/Enter this code:\s*(\S+)/); if (c) code = c[1]!
     if (url && code) await obSet($, { link: { url, code } })
   })
   if (exit === 0) { await obSet($, { phase: 'done', link: null }); await done() }
-  else await obSet($, { phase: 'error', error: 'ChatGPT was not linked. Try again, or skip and pay per token from credits.' })
+  // the CLI's own reason, so a refusal (a plan that cannot link, say) is not mistaken for a hiccup
+  else await obSet($, { phase: 'error', error: /connect plan|connect_plan/i.test(said)
+    ? 'Linking ChatGPT needs the Connect plan, and this account is not on it. Skip to pay per token from credits, or move to Connect from your account page.'
+    : `ChatGPT was not linked${said ? `: ${said}` : '.'} Try again, or skip and pay per token from credits.` })
 }
 const SPIN = '\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f'
 // words into lines of at most n columns
