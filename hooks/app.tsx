@@ -307,7 +307,8 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
   const ps = items.filter(x => x.type === 'premise')
   const tops = ps.filter(x => x.role === 'goal' && !x.parent && x.key !== FEEDS_GOAL && x.key !== SETUP_GOAL)
   return tops.map(top => {
-    const under = ps.filter(x => x.number === top.number || x.number.startsWith(`${top.number}.`))
+    // a proposed goal has no number (it is not in the proof): it is its own one node
+    const under = top.number == null ? [top] : ps.filter(x => x.number != null && (x.number === top.number || x.number.startsWith(`${top.number}.`)))
     // a task colours its premise and everything under it; each tasked branch its own colour
     const tasked = under.filter(x => x.tasked_to && x.truth !== 'proved')
     const colorOf = new Map<string, string>()
@@ -1060,8 +1061,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or DISMISS (it is deleted)
   const proposalBox = (y: GoalInfo, w: number): Row[] => {
     const inner = w - 2
-    const bs = [...muted(`dismiss-${y.state}-${y.number}`, 'Dismiss', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
-      ...btn(`spawn-${y.state}-${y.number}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)]
+    const bs = [...muted(`dismiss-${y.state}-${y.key}`, 'Dismiss', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
+      ...btn(`spawn-${y.state}-${y.key}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)]
     // the goal wraps beside the buttons, its later lines under its first, so the buttons stay in view
     const tl = wrap(y.key, Math.max(10, inner - width(bs) - 5))
     const rows: Row[] = [pbtns(g(` ${tl[0] ?? ''}`, K.bright, true), bs, inner), ...tl.slice(1).map(l => g(` ${l}`, K.bright, true))]
@@ -1833,7 +1834,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const gh = a.faces.flatMap(f => f.goals.filter(y => hit(y.key, y.description, ...y.nodes.map(n => n.key))).map(y => ({ f, y }))).slice(0, 8)
       rows.push([...sp(1), ...g('GOALS', K.bright, true)])
       if (!gh.length) rows.push([...sp(1), ...g('No goal matches.', K.dark)])
-      for (const { f, y } of gh) rows.push(line(`sg-${y.state}-${y.number}`, f, y.key,
+      for (const { f, y } of gh) rows.push(line(`sg-${y.state}-${y.key}`, f, y.key,
         y.proposed ? 'proposed' : y.achieved ? 'done' : y.waits.length ? 'blocked' : 'open',
         async () => { DRAFT.delete('search-q'); if (y.proposed) { await set($, { search: null }); await openFaceAt($, c, f.alias) } else await set($, { search: null, open: { state: y.state, number: y.number }, selected: null, zoom: null }) }))
       // faces: yours matched here, then the server's matches on the rest (it reads descriptions too)
