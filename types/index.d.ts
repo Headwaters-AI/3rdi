@@ -7,6 +7,8 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
   found?: number
   /** connected, and its sync is due: the background check pulls it */
   due?: boolean }
+/** a #thing a state's premises name: where it lives (a URL or a path on this machine) */
+export type Thing = { handle: string; uri: string | null; label: string | null; keys: string[] }
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
   realized: number; description: string; nodes: BlockNode[]
   /** proposed by an agent from the feeds: nobody works on it until the person spawns it */
@@ -33,6 +35,8 @@ export type App = {
   goals: GoalInfo[]
   /** the goal opened: found by its key in its state (a number moves when an earlier goal goes); the number is the fallback */
   open: { state: string; number: string; key?: string } | null
+  /** each state's #things: where each lives, and the premises that name it */
+  things?: Record<string, Thing[]>
   selected: string | null
   sources: Source[]
   filter: 'goals' | 'faces'           // home: the faces with goals as boards, or every face as a card
