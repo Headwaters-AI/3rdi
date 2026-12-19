@@ -37,6 +37,8 @@ export type App = {
   openFace: string | null
   /** ADD FEED open: the feeds not yet connected, each with Connect */
   addFeed?: boolean
+  goalTyped?: boolean                  // ADD GOAL's field holds something, so Add is live
+  addPick?: string | null              // the feed picked from + ADD FEED, shown first with Connect
   /** the face item being edited in place (name, age, gender, speciality, description, attr-<key>) */
   editing?: string | null
   /** how tall the field being edited has grown, in rows */

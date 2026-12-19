@@ -350,7 +350,7 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
 // Closing reloads ~me's, which set-up and the state id rely on
 export async function openFaceAt($: Api, c: Ctx, alias: string | null) {
   // a face always opens on its GOALS tab
-  await set($, { openFace: alias, open: null, selected: null, addFeed: false, addGoal: false, ...(alias ? { faceTab: 'goals' } : {}),
+  await set($, { openFace: alias, open: null, selected: null, addFeed: false, addPick: null, addGoal: false, ...(alias ? { faceTab: 'goals' } : {}),
     ...(alias ? { sources: [], feeds: [], feedsLoaded: false, face: null, stateId: null } : {}) })
   void loadAbout($, c)
   if (alias) { void loadSources($, c); void loadFeeds($, c) }
@@ -569,8 +569,9 @@ async function pull($: Api, c: Ctx, feed: string) {
 async function connect($: Api, c: Ctx, feed: string) {
   const id = await ensureState($, c)
   if (!id) return
-  await setFeed($, feed, { status: 'running', phase: 0, pct: 0, note: 'Connecting…' })
-  const r = await hwai($, ['feed:connect', feed, '--face', await who($), '--window', '30d'])
+  // a feed with a sign-in (Gmail) opens the browser and waits for it, up to the CLI's 5 minutes
+  await setFeed($, feed, { status: 'running', phase: 0, pct: 0, note: 'Connecting… if your browser opens, sign in there.' })
+  const r = await hwai($, ['feed:connect', feed, '--face', await who($), '--window', '30d'], 330_000)
   if (!r.ok && !/already connected/i.test(r.error)) { await setFeed($, feed, { status: 'error', note: r.error }); return }
   void pull($, c, feed)
   // in set-up, the first feed connected moves on to the goals step: its goals arrive there as proposals, and
@@ -978,8 +979,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const inner = panelW(C, 'screen') - 2
     const name = g(` ${f.title.toUpperCase()}`, K.bright, true)
     if (f.status === 'new') {
-      const conn = btn(`connect-${f.feed}`, 'Connect', true, async () => { await set($, { addFeed: false }); await connect($, c, f.feed) })
-      const bs = f.problem ? g(' not readable here ', K.dark) : adding ? conn : [...btn(`skip-${f.feed}`, 'Skip', false, async () => { await setFeed($, f.feed, { status: 'skipped' }); void afterPulls($, c) }), ...sp(2), ...conn]
+      const conn = btn(`connect-${f.feed}`, 'Connect', true, async () => { await set($, { addFeed: false, addPick: null }); await connect($, c, f.feed) })
+      const bs = f.problem ? g(' not readable here ', K.dark) : adding ? [...muted(`unpick-${f.feed}`, 'Cancel', async () => { await set($, { addPick: null }) }), ...sp(2), ...conn] : [...btn(`skip-${f.feed}`, 'Skip', false, async () => { await setFeed($, f.feed, { status: 'skipped' }); void afterPulls($, c) }), ...sp(2), ...conn]
       return panel(C, 'screen', [pbtns(name, bs, inner), ...ptext(f.problem ?? f.blurb, inner, K.dim)], K.feedLine)
     }
     // DISCUSS puts a starting message about this feed in the chat box, for the person to send
@@ -1016,11 +1017,24 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const off = live.filter(f => f.status === 'disabled').length
     const more = a.feeds.filter(f => (f.status === 'new' || f.status === 'skipped') && !f.problem)
     // Add feed on the left, where Add source is on SOURCES; the count stays on the right
-    out.push([], right([...sp(3), ...(more.length ? btn('add-feed', a.addFeed ? 'Close' : 'Add feed', false, async () => { await set($, { addFeed: !a.addFeed }) }) : [])],
-      live.length ? [...g(`${live.length - off} syncing${off ? ` · ${off} disabled` : ''}`, K.dim), ...sp(3)] : [], C))
+    // N connected, or N/M syncing while some are being read now
+    const busy = live.filter(f => f.status === 'running').length
+    const count = busy ? `${busy}/${live.length} syncing` : `${live.length} connected`
+    // + ADD FEED opens the list of feed types (and reads - ADD FEED); a pick goes first, with Connect
+    const pick = more.find(f => f.feed === a.addPick)
+    const choices = more.filter(f => f.feed !== a.addPick)
+    const status: Row = live.length ? [...g(`${count}${off ? ` · ${off} disabled` : ''}`, K.dim), ...sp(3)] : []
+    const listing = a.addFeed && choices.length > 0
+    // while the list is open the count moves below it, with the feeds
+    out.push([], right([...sp(3), ...(choices.length ? btn('add-feed', a.addFeed ? '- Add feed' : '+ Add feed', false, async () => { await set($, { addFeed: !a.addFeed }) }) : [])],
+      listing ? [] : status, C))
+    if (listing) {
+      for (const f of choices) out.push([...sp(3), ...link(`pick-${f.feed}`, ` ${f.title.toUpperCase()} `, K.dim, async () => { await set($, { addPick: f.feed, addFeed: false }) })])
+      if (status.length) out.push([], right([], status, C))
+    }
     out.push([])  // a blank line between the header and the first feed
-    if (a.addFeed) for (const f of more) out.push(...feedBox({ ...f, status: 'new' }, true))
-    if (!live.length && !a.addFeed) out.push([...sp(4), ...g('No feeds connected.', K.dark)])
+    if (pick) out.push(...feedBox({ ...pick, status: 'new' }, true))
+    if (!live.length && !pick) out.push([...sp(4), ...g('No feeds connected.', K.dark)])
     for (const f of live) out.push(...feedBox(f))
   }
   // SHARE: the face, then its state; each published or not, and the people it is shared with
@@ -1042,7 +1056,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const tw = Math.max(10, inner - 9 - width(pub) - 3)
       const said = wrap(about, tw)
       said.forEach((l, k) => rows.push(k ? [...sp(9), ...g(l, K.dim)]
-        : right([...sp(2), ...g(what.toUpperCase().padEnd(7), K.dim, true), ...g(l, K.dim)], [...pub, ...sp(2)], inner)))
+        : right([...sp(2), ...g((what === 'state' ? 'GOALS' : 'FACE').padEnd(7), K.dim, true), ...g(l, K.dim)], [...pub, ...sp(2)], inner)))
       const asking = sh.confirm === what && !p.published
       if (asking) for (const l of wrap(`Publishing lets every account ${what === 'face' ? 'use it but not edit it or see its source texts' : 'read and fork it'}.`, Math.max(10, inner - 10))) rows.push([...sp(9), ...g(l, K.wait)])
       const base = what === 'face' ? ['face:share', sh.alias] : ['state:share', '--state-id', sh.sid!]
@@ -1331,6 +1345,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const o = a.openSource
       // (a state write while the first letter is still being handled took the keyboard to the chat, so it waits
       // a moment; a new one is always Save and needs none)
+      // ADD GOAL's Add is live only while its field holds something, so the page redraws when that flips
+      if (k === 'new-goal' && !!v.trim() !== !!a.goalTyped) void $.clock.sleep(250).then(() => set($, { goalTyped: !!v.trim() }))
       if (o && !o.new && k === `source-${o.id}` && (v !== o.text) !== !!a.sourceDirty) void $.clock.sleep(250).then(() => set($, { sourceDirty: v !== o.text }))
       if (multi && !fixed && linesOf(v, w) + 1 > Math.max(GROWN.get(k) ?? 0, linesOf(value, w) + 1)) { GROWN.set(k, linesOf(v, w) + 1); void set($, { editGen: Date.now() }) }
     },
@@ -1647,6 +1663,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         : ok ? btn('src-next', 'Next', true, next) : g(' NEXT ', K.dark, true, K.field)
       rows.push(pbtns(x.busy ? g(` ${x.busy}`, K.dim) : [], [...(x.busy ? [] : back), ...last], inner))
       out.push([], ...panel(C, 'content', rows, K.line, g(` ADD SOURCE ${rp('■', x.step)}${rp('□', 6 - x.step)} `, K.bright, true), xBtn('src-close', async () => { await set($, { addSource: null }) })))
+      // what stood to the right of + Add source moves below the box
+      if (all.length) out.push([], right([], [...all, ...sp(3)], C))
     }
     // the right of a row: ✎ to open it, then ✕ and ↑ touching (BW wide), or what takes their place
     const BW = 6, tw = Math.max(12, C - 3 - 8 - 8 - 2 - (2 + BW + 2 + 3))
@@ -2022,7 +2040,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             ? btn(`gf-${v}`, FNAME[v], true, async () => { await set($, { filterOpen: false }) })
             : link(`gf-${v}`, ` ${FNAME[v].toUpperCase()} `, K.dim, async () => { await set($, { faceFilter: { ...(a.faceFilter ?? {}), [f.alias]: v }, filterOpen: false }) }))])
           : link('goal-filter', ` ${FNAME[ff].toUpperCase()} ▽ `, K.dim, async () => { await set($, { filterOpen: true }) })
-        out.push([], right([...sp(3), ...(a.addGoal ? [] : btn('add-goal', 'Add goal', false, async () => { await set($, { addGoal: true }) }))], f.goals.some(y => !y.proposed) ? [...filt, ...sp(3)] : [], C))
+        const filtRow: Row = f.goals.some(y => !y.proposed) ? [...filt, ...sp(3)] : []
+        // while ADD GOAL is open its box takes this row's place, and the filter moves below it
+        if (!a.addGoal) out.push([], right([...sp(3), ...btn('add-goal', 'Add goal', false, async () => { await set($, { addGoal: true }) })], filtRow, C))
         if (a.addGoal) {
           const inner = panelW(C, 'content') - 2, gk = 'new-goal'
           const add = async () => {
@@ -2034,13 +2054,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             await set($, { busy: null, error: r.ok ? null : r.error })
             if (!r.ok) return false
             DRAFT.delete(gk); EDGEN.set(gk, (EDGEN.get(gk) ?? 0) + 1)
-            await set($, { addGoal: false }); await loadHome($, c)
+            await set($, { addGoal: false, goalTyped: false }); await loadHome($, c)
             return true
           }
           const rows: Row[] = [[], ...ptext('What do you want to achieve? Say it as the outcome, in a line.', inner - 2, K.text).map(r => [...sp(1), ...r]), [],
             [...g(' Goal  ', K.dim), ...field(gk, '', inner - 9, async v => { DRAFT.set(gk, v); return add() }, 'the goal', true, undefined, 120)], [],
-            pbtns(a.busy ? g(` ${a.busy}`, K.dim) : [], a.busy ? [] : btn('goal-add', 'Add', true, add), inner)]
-          out.push([], ...panel(C, 'content', rows, K.line, g(' ADD GOAL ', K.bright, true), xBtn('goal-close', async () => { DRAFT.delete(gk); await set($, { addGoal: false }) })))
+            pbtns(a.busy ? g(` ${a.busy}`, K.dim) : [], a.busy ? [] : a.goalTyped ? btn('goal-add', 'Add', true, add) : g(' ADD ', K.dark, true, K.field), inner)]
+          out.push([], ...panel(C, 'content', rows, K.line, g(' ADD GOAL ', K.bright, true), xBtn('goal-close', async () => { DRAFT.delete(gk); await set($, { addGoal: false, goalTyped: false }) })))
+          if (filtRow.length) out.push([], right([], filtRow, C))
         }
         out.push([])
         if (!a.addGoal && !f.goals.length) out.push([...sp(4), ...g('No goals yet.', K.dark)])
