@@ -37,6 +37,10 @@ export type App = {
   openFace: string | null
   /** ADD FEED open: the feeds not yet connected, each with Connect */
   addFeed?: boolean
+  // updates (hooks/update.ts): the installed and newest CLI and 3rdI, when they were last checked, the update
+  // running, and the versions whose banner was put away with Later
+  upd?: { cli: { have: string; latest: string } | null; mod: { have: string; latest: string } | null; checked: number
+    busy: string | null; error: string | null; restart: boolean; later: string | null }
   goalTyped?: boolean                  // ADD GOAL's field holds something, so Add is live
   addPick?: string | null              // the feed picked from + ADD FEED, shown first with Connect
   /** the face item being edited in place (name, age, gender, speciality, description, attr-<key>) */

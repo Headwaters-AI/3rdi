@@ -5,6 +5,8 @@ export type Hw = { ok: boolean; data: Record<string, unknown> | null; error: str
 // The CLI: the build with feeds (#2517) when it is installed at ~/.local/share/hwai-dev, else the
 // released one. Found once per load.
 let HW: string | null = null
+/** forget the path found, so the next call looks again (after an update) */
+export function resetHwPath() { HW = null }
 export async function hwPath($: Api) {
   if (HW) return HW
   try {
