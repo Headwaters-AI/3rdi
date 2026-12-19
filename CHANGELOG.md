@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.4.1
+- **Premise names on hover:** on a goal's map, the premise under the pointer shows its number and name in the legend's place.
+- **3rdI says when the hwai CLI is too old:** it needs hwai 0.3.11 or newer, and an older one gets a banner with UPDATE on every page.
+- The task skill signs its writes while it holds a task, so they are not refused.
+
 ## 0.4.0
 Hand a premise to your agent, and see what your goals name.
 
