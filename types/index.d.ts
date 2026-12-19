@@ -44,6 +44,11 @@ export type App = {
   faceFilter?: Record<string, 'all' | 'blocked' | 'open' | 'achieved'>  // each face's own goals filter, on its GOALS tab
   topFilterOpen?: boolean           // the top row's filter showing its two choices
   addGoal?: boolean                 // the goals tab's ADD GOAL box is open
+  /** MERGE on a proposal: find the goal, then where in it the proposal goes (the agent's suggestion, or
+   *  browsed by hand from the goal down), then it is placed there */
+  merge?: { ek: string; step: 'find' | 'suggest' | 'pick'; goal?: string; at?: string;
+    suggestion?: { number: string; why: string } | null; thinking?: boolean } | null
+  mergeQ?: string                   // what is typed in MERGE's search: the goals and their parts that match every word
   faces: FaceInfo[]
   /** what waits on the person across every face, from one `state:inbox` read: the band and the alerts read it */
   inbox?: { blocked: InboxItem[]; proposed: InboxItem[] } | null

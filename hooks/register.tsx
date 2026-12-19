@@ -16,7 +16,7 @@ import type { Ctx } from './app'
 const rpt = (x: string, n: number) => x.repeat(Math.max(0, Math.floor(n) || 0))
 import { hwai, hwPath } from './cli'
 // what the app module needs from here: how to log out
-const ctxOf = (logout: () => Promise<void> = async () => undefined, focus: (key: string) => Promise<void> = async () => undefined): Ctx => ({ logout, focus })
+const ctxOf = (logout: () => Promise<void> = async () => undefined, focus: (key: string) => Promise<void> = async () => undefined, unring?: () => Promise<void>): Ctx => ({ logout, focus, unring })
 import type { Art } from './art'
 
 const PANE = '3rdi'
@@ -1090,7 +1090,7 @@ export const register: Register = on => {
             r = await $.ui.focus({ requestId: PANE, key }).catch(x => ({ deny: String(x) }))
           }
         }
-        const drawn = await drawApp($, ctxOf(async () => { await resetApp($); await hwai($, ['account:logout']); await go('login')() }, focusTo), cols, who, await read($, anim))
+        const drawn = await drawApp($, ctxOf(async () => { await resetApp($); await hwai($, ['account:logout']); await go('login')() }, focusTo, async () => { await update($, ringOn, () => null) }), cols, who, await read($, anim))
         void fitEditor($, drawn.length, rows).catch(() => undefined)
         const all = paint($.ui.resolve(e), drawn, cols, await read($, ringOn), e.props.isFocused !== false)
         for (let i = drawn.length; i < rows; i++) all.push(<Box key={`f${i}`} width={cols} height={1}><Text> </Text></Box>)
