@@ -302,6 +302,8 @@ export async function unblockDraft($: any, x: GoalInfo, ws = x.waits) {
 }
 // a close: a ✕ on grey, as the + that opens a goal
 const xBtn = (k: string, on: () => unknown, fg: string = K.bright, bg: string = K.btn): Row => [{ t: ' ✕ ', fg, bg, b: true, k, name: 'Close', on }]
+// the animation's tick for what draw() calls (a card's map turns its tasked premises from ghost to pac-man)
+let TICK = 0
 const goalCard = (x: GoalInfo, open: () => unknown, W = 25, unblock?: () => unknown): Row[] => {
   const inner = W - 2, c = K.line
   const body = (r: Row) => [...g('│', c), ...pad(r, inner), ...g('│', c)]
@@ -316,7 +318,7 @@ const goalCard = (x: GoalInfo, open: () => unknown, W = 25, unblock?: () => unkn
   rows.push(body(t[1] ? g(` ${t[1]}`, K.bright, true) : []))
   // the goal's own map, drawn as opening it draws it (same layout, same colours), at the card's size
   const mw = inner - 2, mh = 8
-  const drawn = drawBlocks(x.nodes, mw, Math.max(mh, Math.round(mw / 3.2)), {}).lines
+  const drawn = drawBlocks(x.nodes, mw, Math.max(mh, Math.round(mw / 3.2)), { tick: TICK }).lines
   const used = (q: number) => drawn[q]!.some(z => z.text.trim() !== '')
   let first = 0, last = drawn.length - 1
   while (first < last && !used(first)) first++
@@ -1079,6 +1081,7 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds', 'goals', 'face']
 // that page and the next poll stores it (and loads what it needs)
 const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage >= STAGES ? 'home' : SETUP_PAGES[x.stage]!) : x.page
 export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number): Promise<Row[]> {
+  TICK = tick
   EDITOR_ROWS = null
   const a0 = await read($, app)
   const a = a0.page === pageFor(a0) ? a0 : { ...a0, page: pageFor(a0) }
@@ -1545,7 +1548,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     err()
     out.push([], [...sp(3), ...g('BLOCKED', K.wait, true)])
     // the premise open in the box above is left out of the lists below
-    const waits = x.waits.filter(w => w.on !== sel), active = x.active.filter(t => t.on !== sel)
+    // every task is listed, the selected premise's too: the box above shows the premise, this says what is under way
+    const waits = x.waits.filter(w => w.on !== sel), active = x.active
     if (!waits.length) out.push([...sp(3), ...g('nothing', K.dark)])
     // a long item wraps; the lines after the first line up with its text, not with its mark.
     // Its lines share a hover group with its premise on the map: either under the pointer lights both
@@ -1559,9 +1563,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       })
     }
     for (const w of waits) item(`w-${w.on}`, '◆', w.what, w.on, K.wait)
-    out.push([], [...sp(3), ...g('ACTIVE TASKS', K.bright, true), ...g(`  ${x.realized ? Math.round(x.realized * 100) : 0}% done`, K.dim)])
+    out.push([], [...sp(3), ...g('ACTIVE TASKS', K.bright, true)])
     if (!active.length) out.push([...sp(3), ...g('none', K.dark)])
-    for (const t of active) item(`t-${t.on}`, 'ᗣ', t.who, t.on, t.color)
+    // what is being worked on, and by whom
+    for (const t of active) item(`t-${t.on}`, 'ᗣ', `${x.nodes.find(n => n.number === t.on)?.key ?? 'a premise'} (${t.who})`, t.on, t.color)
     // what the goal's premises name, last
     strip('THINGS', ths.map(t => [...(t.uri ? link(`th-${t.handle}`, `#${t.handle} ↗`, K.share, () => openThing($, t.uri!)) : g(`#${t.handle}`, K.text)),
       ...(t.label ? g(` ${t.label}`, K.dim) : [])]))

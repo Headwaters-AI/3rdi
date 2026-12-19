@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.4.2
+- **A premise at work turns from ghost to pac-man and back in place,** on a goal's page and on its card on Home.
+- **ACTIVE TASKS lists every task,** the selected premise's too, with what is being worked on and who holds it.
+- The "% done" beside ACTIVE TASKS is gone: it counted the whole goal's parts, not the tasks.
+
 ## 0.4.1
 - **Premise names on hover:** on a goal's map, the premise under the pointer shows its number and name in the legend's place.
 - **3rdI says when the hwai CLI is too old:** it needs hwai 0.3.11 or newer, and an older one gets a banner with UPDATE on every page.
