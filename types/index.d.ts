@@ -4,7 +4,9 @@ export type BlockNode = { number: string; key: string; truth: 'proved' | 'workin
 export type FeedRow = { feed: string; title: string; blurb: string; problem: string | null
   status: 'new' | 'skipped' | 'connected' | 'running' | 'paused' | 'done' | 'disabled' | 'error'; phase: number; pct: number; note: string
   /** findings the last sync wrote to the state, for the goal step's note */
-  found?: number }
+  found?: number
+  /** connected, and its sync is due: the background check pulls it */
+  due?: boolean }
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
   realized: number; description: string; nodes: BlockNode[]
   /** proposed by an agent from the feeds: nobody works on it until the person spawns it */
@@ -17,6 +19,8 @@ export type Source = { id: string; type: 'document' | 'thread'; title: string; f
   answered: 'compile' | 'delete' | null }
 // a part's installed and newest versions, with the notes of each release between them, newest first
 export type UpdPair = { have: string; latest: string; notes?: { version: string; headline: string; items: string[]; full: string[] }[] }
+// what 3rdI does when something becomes blocked on the person or a goal is proposed (kept across sessions)
+export type Alerts = { notify: boolean; chime: boolean }
 export type App = {
   page: 'about' | 'feeds' | 'goals' | 'face' | 'home' | 'account'
   stage: number
@@ -27,7 +31,8 @@ export type App = {
   feedsLoaded?: boolean
   stateId: string | null
   goals: GoalInfo[]
-  open: { state: string; number: string } | null
+  /** the goal opened: found by its key in its state (a number moves when an earlier goal goes); the number is the fallback */
+  open: { state: string; number: string; key?: string } | null
   selected: string | null
   sources: Source[]
   filter: 'goals' | 'faces'           // home: the faces with goals as boards, or every face as a card
@@ -93,6 +98,8 @@ export type App = {
   account: Record<string, unknown> | null
   busy: string | null
   prev: 'about' | 'feeds' | 'goals' | 'face' | 'home' | 'account' | null
+  /** system notifications and a chime, off until the person turns them on */
+  alerts?: Alerts
 }
 export type Screen = 'login' | 'signup' | 'plan'
 export type Field = 'username' | 'email' | 'password'

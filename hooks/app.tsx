@@ -3,7 +3,7 @@
 // reads or writes goes through the hwai CLI, so any agent harness can do the same with hwai alone.
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
-import type { App, FeedRow, GoalInfo, FaceInfo, Hit, Source } from '../types'
+import type { Alerts, App, FeedRow, GoalInfo, FaceInfo, Hit, Source } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwPath } from './cli'
 import { behind, checkVersions, runUpdate } from './update'
@@ -436,6 +436,7 @@ export async function loadFeeds($: Api, c: Ctx) {
       feed: f.feed, title: f.title, blurb: BLURB[f.feed] ?? f.from ?? '', problem: f.problem,
       status: conn ? (conn.disabled ? 'disabled' : conn.last_pull ? 'done' : 'connected') : 'new', phase: conn?.last_pull ? 3 : 0, pct: 0,
       note: conn?.disabled ? DISABLED_NOTE : conn?.last_pull ? nextSync(conn.verified_until ?? null, conn.status) : '',
+      due: !!conn && !conn.disabled && !!conn.last_pull && nextSync(conn.verified_until ?? null, conn.status) === 'Sync due.',
     }
   })
   await set($, { feeds })
@@ -830,6 +831,7 @@ async function doUpdate($: Api) {
 }
 export async function loadHome($: Api, c: Ctx) {
   void checkUpdates($)
+  let whole = true
   const l = await hwai($, ['face:list'])
   if (!l.ok) { await set($, { error: `Could not load your faces: ${l.error}` }); return }
   const list = (Array.isArray(l.data) ? l.data : (l.data?.data as Record<string, unknown>[] | undefined) ?? []) as Record<string, unknown>[]
@@ -852,10 +854,79 @@ export async function loadHome($: Api, c: Ctx) {
       const r = await hwai($, ['face:get', f.alias])
       const st = (r.ok ? (r.data?.state ?? (r.data?.data as Record<string, unknown> | undefined)?.state) : null) as { id?: string } | null | undefined
       f.stateId = st?.id ?? null
-      if (f.stateId) { const g2 = await loadGoals($, c, f.stateId); f.goals = g2?.goals ?? [] }
+      if (f.stateId) { const g2 = await loadGoals($, c, f.stateId); if (!g2) whole = false; f.goals = g2?.goals ?? [] }
+      else if (!r.ok) whole = false
     }
   }))
   await set($, { faces })
+  // only a whole read says what is new: a face that failed to load would come back as news
+  if (whole) await alertNew($)
+}
+
+// a session started as 3rdI's own (HWAI_3RDI=1, /3rdI focus, or Focus on the account page): it takes 3rdI's look
+// and opens the pane. Turned off, the look goes and the goals leave what the agent knows
+let dedicated = false
+export const isDedicated = () => dedicated
+export async function setDedicated($: Api, on: boolean) {
+  await $.env.set('HWAI_3RDI', on ? '1' : undefined)
+  dedicated = on
+  if (on) await asDedicated($)
+  else await $.theme.clear().catch(() => undefined)
+}
+async function asDedicated($: Api) {
+  const ink = { 'surface-0': '#1c262a', 'surface-1': '#2a383e', 'surface-2': '#334248', 'surface-3': '#40494c',
+    'text-primary': '#dfe1e1', 'text-secondary': '#a4a8aa', 'text-muted': '#82888a', 'text-disabled': '#60676a',
+    border: '#40494c', 'border-strong': '#56676e', 'fill-accent': '#c8ff37', 'text-accent': '#c8ff37', 'on-accent': '#1c262a',
+    'fill-warning': '#c8ff37', 'text-warning': '#c8ff37', 'on-warning': '#1c262a' } as const
+  await $.theme.set({ overrideColorScheme: 'dark', backdrop: { color: '#1c262a' }, colors: { v: 1, label: '3rdI', inputs: { dark: ink } } }).catch(() => undefined)
+  await $.ui.open({ id: '3rdi', title: '3rdI', backgroundColor: '#17181b' }).catch(() => undefined)
+}
+
+
+// ---- in the background: due syncs and alerts, with the pane closed too
+// Every few minutes: the feeds whose sync is due are pulled (only on ~me, where set-up connects them; another
+// face's feeds sync while it is open in 3rdI), and with the pane closed Home is read again, so the line above
+// the chat stays current and what became blocked or was proposed meanwhile raises an alert
+export async function background($: Api, c: Ctx, paneShown: boolean) {
+  const a = await read($, app)
+  if (a.stage < STAGES) return
+  if ((a.openFace ?? 'me') === 'me') {
+    await loadFeeds($, c)
+    for (const f of (await read($, app)).feeds) if (f.due && f.status === 'done' && !running.has(f.feed)) void pull($, c, f.feed)
+  }
+  if (!paneShown) await loadHome($, c)
+}
+const ALERTED = 'alerted'
+const ALERTS = 'alerts'
+// the alert settings, kept across sessions
+export async function loadAlerts($: Api) {
+  const v = (await $.store.get(ALERTS)) as Alerts | undefined
+  await set($, { alerts: { notify: !!v?.notify, chime: !!v?.chime } })
+}
+async function setAlerts($: Api, v: Alerts) { await $.store.set(ALERTS, v); await set($, { alerts: v }) }
+// what is blocked on the person, and the proposals, as keys: one that was not there at the last look is news.
+// The very first look only takes note, so what already waited is not announced
+async function alertNew($: Api) {
+  const a = await read($, app)
+  const now = a.faces.flatMap(f => f.goals.flatMap(y => y.proposed
+    ? [{ k: `p:${y.state}:${y.number}`, t: `New goal proposed: ${y.key}` }]
+    : y.achieved ? [] : y.waits.filter(w => w.kind === 'you').map(w => ({ k: `b:${y.state}:${w.on}`, t: `Blocked on you: ${w.what}` }))))
+  const held = (await $.store.get(ALERTED)) as string[] | undefined
+  await $.store.set(ALERTED, now.map(x => x.k))
+  if (!held) return
+  const fresh = now.filter(x => !held.includes(x.k))
+  if (fresh.length) await ring($, fresh.length === 1 ? fresh[0]!.t : `${fresh[0]!.t} (and ${fresh.length - 1} more)`, a.alerts)
+}
+// a notification and the chime, each only where the person turned it on
+// On a Mac the notification goes through macOS itself: a terminal's own notification sequence is dropped by
+// many terminals without a word. Elsewhere, or if that fails, through the person's notification channel
+async function ring($: Api, text: string, s: Alerts | undefined) {
+  if (s?.notify) {
+    const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    const mac = await $.process.run(['osascript', '-e', `display notification "${esc(text)}" with title "∴ 3rdI"`]).catch(() => null)
+    if (!mac || mac.exitCode !== 0) await $.ui.notify(text, { title: '∴ 3rdI' }).catch(() => undefined)
+  }
+  if (s?.chime) await $.audio.play({ asset: 'assets/chime.wav' }).catch(() => undefined)
 }
 // the account page: plan and allowances, credits and cards, connections, this month's usage
 export async function loadAccount($: Api, c: Ctx) {
@@ -1033,6 +1104,22 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (button) { out.push(line(button)); out.push(line([])) }
   }
   const sect = (t: string, rt: Row = []) => { out.push([], [], right([...sp(3), ...g(t, K.bright, true)], [...rt, ...sp(3)], C), []) }
+  // the alert settings: each on or off, and Try it, which plays both whatever they are set to
+  const tryAlert = () => btn('al-try', 'Try it', false, () => ring($, 'This is how 3rdI tells you something is blocked on you.', { notify: true, chime: true }))
+  // a setting: its On/Off button, its name, and what it does, wrapped under itself
+  const optRow = (lead: Row, label: string, hint: string) => {
+    const head: Row = [...sp(3), ...lead, ...sp(2), ...g(label.padEnd(15), K.text)]
+    const w = head.reduce((n, x) => n + [...x.t].length, 0)
+    const ls = wrap(hint, Math.max(20, C - w - 3))
+    out.push([...head, ...g(ls[0] ?? '', K.dim)], ...ls.slice(1).map(l => [...sp(w), ...g(l, K.dim)]))
+  }
+  const alertRows = () => {
+    const s = a.alerts ?? { notify: false, chime: false }
+    const opt = (k: keyof Alerts, label: string, hint: string) =>
+      optRow(btn(`al-${k}`, s[k] ? '● On ' : '○ Off', s[k], () => setAlerts($, { ...s, [k]: !s[k] })), label, hint)
+    opt('notify', 'Notifications', 'when something is blocked on you, or a goal is proposed')
+    opt('chime', 'Chime', 'a soft sound with each one')
+  }
   // an error, with a ✕ before it that clears it; long ones wrap under their first line
   const err = () => {
     if (!a.error) return
@@ -1208,7 +1295,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     sect('PROPOSED GOALS', g(`${ps.length} proposed`, K.wait))
     for (const y of ps) out.push(...proposalBox(y, panelW(C, 'content')).map(r => [...sp(PANEL_IN.content), ...r]), [])
   }
-  const goalCards = (gs: GoalInfo[], from: App['page']) => grid(gs.map(x => goalCard(x, async () => { await set($, { open: { state: x.state, number: x.number }, selected: null, zoom: null, page: from }) }, 25, () => unblockDraft($, x))), C)
+  const goalCards = (gs: GoalInfo[], from: App['page']) => grid(gs.map(x => goalCard(x, async () => { await set($, { open: { state: x.state, number: x.number, key: x.key }, selected: null, zoom: null, page: from }) }, 25, () => unblockDraft($, x))), C)
 
   // ---- one goal opened: its map, the selected premise, what is under way and what waits
   const goalView = (x: GoalInfo, lead: Row, VW = C) => {
@@ -1366,8 +1453,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   }
   const openGoal = () => {
     if (!a.open) return null
-    const pool = [...a.goals, ...a.faces.flatMap(f => f.goals)]
-    return pool.find(x => x.state === a.open!.state && x.number === a.open!.number) ?? null
+    // the faces' goals first: they are read again on every visit to Home, set-up's list only during set-up
+    const pool = [...a.faces.flatMap(f => f.goals), ...a.goals].filter(x => x.state === a.open!.state)
+    return (a.open.key ? pool.find(x => x.key === a.open!.key) : undefined) ?? pool.find(x => x.number === a.open!.number) ?? null
   }
 
   // ---- the face: its card, its details, and what it will compile
@@ -1838,6 +1926,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const answered = a.sources.every(s => s.answered || s.status !== 'not_compiled')
     out.push([]); note(answered && a.sources.length ? SETUP.faceDone! : SETUP.face!,
       answered ? btn('finish', 'Finish', true, go('home', { stage: STAGES, open: null, selected: null })) : g(' FINISH ', K.dark, true, K.field))
+    // the last thing set-up asks: how 3rdI tells you something needs you (both off until you choose)
+    if (!a.open && !a.openSource) { sect('TELL ME WHEN SOMETHING IS BLOCKED ON ME', tryAlert()); alertRows() }
     // a goal opened here closes back to this page, with the face at the top
     const x = openGoal()
     if (x) { goalView(x, [...link('crumb-goals', 'MY GOALS', K.dim, async () => { await set($, { open: null, selected: null }) }, true), ...g(' › ', K.dark)]); return out }
@@ -1924,6 +2014,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([...sp(3), ...g(`${ver('hwai CLI', u?.cli)} · ${u?.mod ? ver('3rdI', u.mod) : '3rdI: a working copy, updated by hand'}`, K.text)])
     if (u?.restart) out.push([...sp(3), ...g('Restart Claude Code to load the new 3rdI.', K.wait)])
     if (u?.error) out.push([...sp(3), ...g(u.error, K.alert)])
+    sect('3RDI SETTINGS', tryAlert())
+    {
+      const on = isDedicated()
+      optRow(btn('al-focus', on ? '● On ' : '○ Off', on, async () => { await setDedicated($, !on); await set($, { busy: null }) }), 'Focus',
+        'make this a 3rdI session: its look, and your goals in what your agent knows')
+    }
+    alertRows()
     if (a.busy) out.push([], [...sp(3), ...g(a.busy, K.dim)])
     err()
     return out
@@ -1981,7 +2078,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (!gh.length) rows.push([...sp(1), ...g('No goal matches.', K.dark)])
       for (const { f, y } of gh) rows.push(line(`sg-${y.state}-${y.key}`, f, y.key,
         y.proposed ? 'proposed' : y.achieved ? 'done' : y.waits.length ? 'blocked' : 'open',
-        async () => { DRAFT.delete('search-q'); if (y.proposed) { await set($, { search: null }); await openFaceAt($, c, f.alias) } else await set($, { search: null, open: { state: y.state, number: y.number }, selected: null, zoom: null }) }))
+        async () => { DRAFT.delete('search-q'); if (y.proposed) { await set($, { search: null }); await openFaceAt($, c, f.alias) } else await set($, { search: null, open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }))
       // faces: yours matched here, then the server's matches on the rest (it reads descriptions too)
       const mine = new Set(a.faces.map(f => f.alias))
       const fh = [...a.faces.filter(f => hit(f.alias, f.name, f.specialty)).map(f => f.alias),
@@ -2140,7 +2237,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         }
         out.push([])
         if (!a.addGoal && !f.goals.length) out.push([...sp(4), ...g('No goals yet.', K.dark)])
-        out.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C, 2))
+        out.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C, 2))
         proposalsSect(f.goals)
       }
       if (tab === 'sources') sourcesSect(true)
@@ -2161,7 +2258,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (shown) for (const y of props) inner.push(...proposalBox(y, C - 6).map(r => [...sp(1), ...r]), [])
       const gs = f.goals.filter(y => !y.proposed)
       if (!gs.length) inner.push([...sp(2), ...g('No goals yet.', K.dark)])
-      inner.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C - 4, 1))  // one cell in from the line, one cell clear of the right line
+      inner.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C - 4, 1))  // one cell in from the line, one cell clear of the right line
       inner.push([])
     }
     out.push([], ...panel(C, 'screen', inner, K.face, title, faceOpen && !isOpen && !a.openSource ? xBtn(`close-face-${f.alias}`, openFace, K.faceText, K.face)
