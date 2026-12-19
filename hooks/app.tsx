@@ -1098,11 +1098,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const tl = wrap(y.key, Math.max(10, inner - width(bs) - 5))
     const rows: Row[] = [pbtns(g(` ${tl[0] ?? ''}`, K.bright, true), bs, inner), ...tl.slice(1).map(l => g(` ${l}`, K.bright, true))]
     if (y.description) rows.push(...ptext(y.description, inner, K.dim))
-    // its parts, waiting with it: each under what holds it; a question is marked ?
-    if (y.parts?.length) {
+    // its parts, waiting with it, each under what holds it: the goal's shape. Its questions are left out
+    // (nothing can answer them before it is spawned); they come in with it, blocked, for UNBLOCK
+    const shape = (y.parts ?? []).filter(pt => !pt.ask)
+    if (shape.length) {
       rows.push([])
-      for (const pt of y.parts) wrap(pt.key, Math.max(8, inner - 5 - 2 * pt.depth)).forEach((l, i) =>
-        rows.push([...sp(1 + 2 * pt.depth), ...g(i ? '  ' : pt.ask ? '? ' : '· ', pt.ask ? K.wait : K.dark), ...g(l, K.text)]))
+      for (const pt of shape) wrap(pt.key, Math.max(8, inner - 5 - 2 * pt.depth)).forEach((l, i) =>
+        rows.push([...sp(1 + 2 * pt.depth), ...g(i ? '  ' : '· ', K.dark), ...g(l, K.text)]))
     }
     return box(rows, w, K.wait)
   }
@@ -1721,10 +1723,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const x = openGoal()
     out.push([]); note(SETUP.goals!, btn('goals-next', 'Next', true, go('face', { stage: Math.max(a.stage, 3), open: null })))
     if (x) { goalView(x, [...link('crumb-goals', 'MY GOALS', K.dim, async () => { await set($, { open: null, selected: null }) }, true), ...g(' › ', K.dark)]); return out }
-    proposalsSect(a.goals)
+    // your goals first, then the proposals: a spawned goal shows up above where it was proposed
     const mine = a.goals.filter(y => !y.proposed)
     sect('MY GOALS', g(`${mine.length} goal${mine.length === 1 ? '' : 's'}${a.mapping ? ` · ${'◌◍●◍'[tick % 4]} growing` : ''}`, K.dim))
     out.push(...goalCards(mine, 'goals'))
+    proposalsSect(a.goals)
     // only while a sync is under way (a feed reading, or its goals being written), until its first goal shows
     const syncing = a.feeds.some(f => f.status === 'running') || (!!a.mapping && a.goals.length <= (a.mapBase?.goals ?? a.goals.length))
     if (syncing) out.push([...sp(3), ...g(`${'◌◍●◍'[tick % 4]} more goals appear as your feeds are read`, K.dark)])
@@ -1744,10 +1747,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (a.openSource) return sourceView('MY FACE') ? lockBut(out, 'leave-') : out
     // set-up grows downward and never drops a step: the face, then the goals, then the feeds
     sect('MY FACE'); faceSect(); err(); sourcesSect()
-    proposalsSect(a.goals)
     const mine = a.goals.filter(y => !y.proposed)
     sect('MY GOALS', g(`${mine.length} goal${mine.length === 1 ? '' : 's'}${a.mapping ? ` · ${'◌◍●◍'[tick % 4]} growing` : ''}`, K.dim))
     out.push(...goalCards(mine, 'face'))
+    proposalsSect(a.goals)
     sect('MY FEEDS', g(`${a.feeds.filter(f => f.status === 'done' || f.status === 'running').length} connected`, K.dim))
     feedsList(a.feeds)
     return a.confirmDeleteAll && a.sources.some(s => !s.answered && s.status === 'not_compiled') ? lockBut(out, 'dall-') : out
@@ -2027,10 +2030,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             pbtns(a.busy ? g(` ${a.busy}`, K.dim) : [], a.busy ? [] : btn('goal-add', 'Add', true, add), inner)]
           out.push([], ...panel(C, 'content', rows, K.line, g(' ADD GOAL ', K.bright, true), xBtn('goal-close', async () => { DRAFT.delete(gk); await set($, { addGoal: false }) })))
         }
-        proposalsSect(f.goals)
         out.push([])
         if (!a.addGoal && !f.goals.length) out.push([...sp(4), ...g('No goals yet.', K.dark)])
         out.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C, 2))
+        proposalsSect(f.goals)
       }
       if (tab === 'sources') sourcesSect(true)
       if (tab === 'details') { out.push([]); faceSect(undefined, 'details') }
