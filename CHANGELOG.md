@@ -4,6 +4,12 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.5.8
+
+Needs the hwai CLI 0.3.17.
+
+- **Signal** is a feed: Signal for Mac, read on this Mac like Messages. Connecting asks macOS once for Signal's key in your Keychain.
+
 ## 0.5.7
 
 Needs the hwai CLI 0.3.16.
