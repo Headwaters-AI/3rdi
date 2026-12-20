@@ -21,9 +21,10 @@ export const behind = (p: Pair | null | undefined) => !!p && later(p.latest, p.h
 /** The oldest hwai CLI this 3rdI works with: raise it in the release that first uses a newer CLI's feature
  * (and say so in the changelog). Each keeps its own version; this is the one link between them, as npm's
  * `engines` */
-export const NEEDS_HWAI = '0.3.12'
+export const NEEDS_HWAI = '0.3.13'
 /** the installed CLI is older than 3rdI needs */
-export const short = (p: Pair | null | undefined) => !!p && later(NEEDS_HWAI, p.have)
+// only once that CLI is released: asking for one npm does not have yet would offer an update that changes nothing
+export const short = (p: Pair | null | undefined) => !!p && later(NEEDS_HWAI, p.have) && !later(NEEDS_HWAI, p.latest)
 
 /** markdown to plain words: no bold, code ticks or link targets */
 const plain = (t: string) => t.replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim()
