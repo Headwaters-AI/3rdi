@@ -4,6 +4,14 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.5.2
+
+- A feed that can write shows its mode after its name: **⚙︎ READ**, **⚙︎ DRAFT** or **⚙︎ SEND**, in the mode's colour. Press it to open FEED SETTINGS and change what agents may do with the feed.
+- Only SEND is drawn in bright yellow; DRAFT is light grey.
+- The note about signing in through the browser shows only for Gmail.
+- Agents may read a feed's mode; only changing it or sending a draft is refused.
+- Feeds sync on their own again: 3rdI checks a minute after it starts, then every five minutes, and a feed that was connected but never read now syncs too.
+
 ## 0.5.1
 
 Tags, and a filter for your faces. Needs the hwai CLI 0.3.14.
