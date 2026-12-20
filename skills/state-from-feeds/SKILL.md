@@ -102,13 +102,26 @@ of the state hangs on the answer. Ask the most valuable, update, rerank, and sto
 change little: five at most. Ask now only what changes the next week; record the rest as waiting on the
 person and raise it when that goal comes up. Record each answer with `--said`.
 
-## 5. Verify
+## 5. Fold duplicates
 
-When every evidence message is worked in:
+Before you verify, read the state again (`hwai state:get --state-id <id> --json`) and compare every
+proposal with every goal and every other proposal by what it means, not its words. Two that would be
+done by the same work are one, even when one names a person or a date the other leaves out ("the
+carpooling app is built" and "the carpooling app with Wissam is built" are one). The same holds for two
+parts under one goal. For each pair, keep the one with more parts (the older, when even). A proposal's
+parts cannot be moved, so write each part the other has and the kept one lacks again under it
+(`hwai state:add "<part>" "<value>" --and "<kept>"`), add its sources to `--context` and anything new
+to `--description`, and rename the kept one (`--key`) if a better name covers both. Then delete the
+other, its parts first (`hwai state:delete "<key>" --state-id <id>`). A duplicate you notice is folded in this run,
+never only reported.
+
+## 6. Verify
+
+When every evidence message is worked in and no duplicate is left:
 
 ```sh
 hwai state:edit "the state reflects the feeds" --status verified \
-  --evidence "<n> evidence messages through <date>: <goals added>, <updated>, <questions deferred>" --state-id <id>
+  --evidence "<n> evidence messages through <date>: <goals added>, <updated>, <duplicates folded>, <questions deferred>" --state-id <id>
 ```
 
 A note that some premise is due a challenge may follow a write: it is not this work's, so leave it.
