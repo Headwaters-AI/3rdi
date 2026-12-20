@@ -30,7 +30,7 @@ export type Source = { id: string; type: 'document' | 'thread'; title: string; f
   style?: boolean }  // style material a feed sync stored: it shapes how the face writes and is never compiled on its own
 // a part's installed and newest versions, with the notes of each release between them, newest first
 // the Headwaters skill on this machine: its folder, whether Claude Code installed it as a plugin, and whether it has what 3rdI's agents read
-export type SkillAt = { dir: string; plugin: boolean; ready: boolean }
+export type SkillAt = { dir: string; plugin: boolean; ready: boolean; have?: string; latest?: string }
 export type UpdPair = { have: string; latest: string; notes?: { version: string; headline: string; items: string[]; full: string[] }[] }
 // what 3rdI does when something becomes blocked on the person or a goal is proposed (kept across sessions)
 export type Alerts = { notify: boolean; chime: boolean }
