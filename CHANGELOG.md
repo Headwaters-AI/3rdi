@@ -4,6 +4,16 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.5.6
+
+- A long thread opens a page of 40 messages at a time, with Back and Next above and below. Each message shows its place under the speaker, as 12 / 200.
+- **Add message**, above and below a thread, opens a box: select the speaker, write the message, then put it at the start, at the end, or at a message number.
+- Mail's own line breaks are joined within a paragraph, so a message reads as written.
+- Text with stray control characters, such as mail decoded wrongly, no longer stops the pane from drawing.
+- Emoji and wide characters take their full width, so borders stay straight.
+- ∴ 3rdI opens the pane fresh, putting away an open source text.
+- A feed's note says how many parts are blocked on you, and the goal agent writes them as outcomes, never as questions.
+
 ## 0.5.5
 
 - A feed read that finds nothing new is still recorded, so the feed is not read again at every check.
