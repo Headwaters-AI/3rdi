@@ -14,7 +14,7 @@ import { resetApp, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, pa
 import type { Ctx } from './app'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
 const rpt = (x: string, n: number) => x.repeat(Math.max(0, Math.floor(n) || 0))
-import { hwai, hwPath } from './cli'
+import { ensureCli, hwai, hwPath } from './cli'
 // what the app module needs from here: how to log out
 const ctxOf = (logout: () => Promise<void> = async () => undefined, focus: (key: string) => Promise<void> = async () => undefined, unring?: () => Promise<void>): Ctx => ({ logout, focus, unring })
 import type { Art } from './art'
@@ -588,6 +588,15 @@ export const register: Register = on => {
     // asks headwaters.ai to approve this computer and comes back with the full account), then go on
     const signIn = async () => {
       if (await read($, busy)) return
+      // a first run with no CLI: 3rdI installs it, then signs in
+      if (!(await hwPath($)).startsWith('/')) {
+        await update($, busy, () => 'login')
+        $.ui.toast('Installing the hwai CLI that 3rdI uses…')
+        const why = await ensureCli($)
+        await update($, busy, () => null)
+        if (why) { $.ui.toast(why); return }
+        $.ui.toast('The hwai CLI is installed.')
+      }
       const who = await hwai($, ['account:show'])
       if (who.ok && who.data) return signedIn(who.data)
       await update($, busy, () => 'login')
@@ -1472,6 +1481,8 @@ export const register: Register = on => {
         // the account is made now, so a taken username or email shows here, on the form
         await update($, serverError, () => null)
         await update($, busy, () => 'create')
+        const noCli = await ensureCli($)
+        if (noCli) { await update($, busy, () => null); await update($, serverError, () => noCli); return }
         const res = await hwai($, ['account:register', '--username', typed.username, '--email', typed.email, '--password', typed.password])
         await update($, busy, () => null)
         if (!res.ok) { await update($, serverError, () => res.error); return }
