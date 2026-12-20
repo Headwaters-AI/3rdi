@@ -453,6 +453,8 @@ async function ensureState($: Api, c: Ctx): Promise<string | null> {
   return id
 }
 const BLURB: Record<string, string> = {}
+// the feeds that sign in through the browser
+const SIGNS_IN = new Set(['gmail', 'outlook'])
 // when the next sync is due: the feed's premise expires then and its pull runs again
 const DISABLED_NOTE = 'Disabled. Still signed in; nothing syncs until you enable it.'
 // disable keeps the sign-in and stops the syncs; enable starts them again
@@ -509,11 +511,12 @@ export async function setMode($: Api, c: Ctx, feed: string, mode: string) {
   if (before) before.stop = true
   const flag = { stop: false }
   MODE_WAIT.set(feed, flag)
-  // only Gmail signs in again, and only between reading and writing; the sign-in on file keeps working
+  // only a feed with a browser sign-in (Gmail, Outlook) signs in again, and only between reading and writing; the sign-in on file keeps working
   // until Google gives the new one, so an unfinished or timed-out sign-in leaves the feed as it was
-  const browser = feed === 'gmail' && (mode === 'read') !== (was === 'read')
+  const title = (await read($, app)).feeds.find(x => x.feed === feed)?.title ?? feed
+  const browser = SIGNS_IN.has(feed) && (mode === 'read') !== (was === 'read')
   const want = mode === 'read' ? 'reading only' : 'drafting'
-  await setFeed($, feed, { note: browser ? `In your browser, allow ${want}. Gmail stays on ${MODE_WORD[was]} until you do.` : 'Saving…' })
+  await setFeed($, feed, { note: browser ? `In your browser, allow ${want}. ${title} stays on ${MODE_WORD[was]} until you do.` : 'Saving…' })
   const lines: string[] = []
   const code = await stream($, c, ['feed:mode', feed, mode, '--face', await who($), '--json'], l => { lines.push(l) }, flag)
   if (flag.stop) return
@@ -523,7 +526,7 @@ export async function setMode($: Api, c: Ctx, feed: string, mode: string) {
   if (code !== 0) {
     const err = String(json(lines.join('\n')).error ?? lines.at(-1) ?? '')
     await setFeed($, feed, { note: browser
-      ? `Failed to get the ${MODE_WORD[mode]} sign-in${/5 minutes/.test(err) ? ' in time' : ''}: Gmail stays on ${MODE_WORD[was]}.`
+      ? `Failed to get the ${MODE_WORD[mode]} sign-in${/5 minutes/.test(err) ? ' in time' : ''}: ${title} stays on ${MODE_WORD[was]}.`
       : `Could not change the mode: ${err}` })
   }
 }
