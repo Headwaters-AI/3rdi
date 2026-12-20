@@ -97,7 +97,9 @@ export type App = {
     perspective: 'first-person' | 'third-person' | null; title: string; path: string; from: 'file' | 'editor' | null
     content: string | null; msgs: { name: string; me: boolean; text: string }[]; compile: 'now' | 'later' | null; busy: string | null } | null
   /** the tab shown on an opened face: its goals, source texts, details or feeds */
-  faceTab?: 'goals' | 'sources' | 'details' | 'feeds' | 'tags'
+  faceTab?: 'goals' | 'sources' | 'details' | 'feeds' | 'files' | 'tags'
+  filePaths?: string[]                 // the folders and files the Files feed reads (feed:paths)
+  fileBusy?: string | null             // a folder being added or removed: what is happening
   tagsEdit?: string | null             // the face whose EDIT TAGS box is open
   facesFilter?: FaceFilter             // the FACES home's filter, kept across sessions
   filterPop?: boolean                  // its FILTER box open
