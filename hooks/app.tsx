@@ -3,7 +3,7 @@
 // reads or writes goes through the hwai CLI, so any agent harness can do the same with hwai alone.
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
-import type { Alerts, App, Thing, FeedRow, GoalInfo, FaceInfo, Hit, InboxItem, Source } from '../types'
+import type { Alerts, App, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwPath } from './cli'
 import { behind, checkVersions, runUpdate, short, NEEDS_HWAI } from './update'
@@ -988,7 +988,8 @@ export async function loadHome($: Api, c: Ctx) {
 async function readHome($: Api, c: Ctx) {
   void checkUpdates($)
   let whole = true
-  const l = await hwai($, ['face:list'])
+  // tags come only when asked for
+  const l = await hwai($, ['face:list', '--include', 'tags'])
   if (!l.ok) { await set($, { error: `Could not load your faces: ${l.error}` }); return }
   const list = (Array.isArray(l.data) ? l.data : (l.data?.data as Record<string, unknown>[] | undefined) ?? []) as Record<string, unknown>[]
   // the list carries each face's shares, publishing and state, so only faces with a state are read again, for their goals
@@ -996,7 +997,7 @@ async function readHome($: Api, c: Ctx) {
     return { alias: String(f.alias), name: String(f.name ?? f.alias), specialty: String(f.specialty ?? ''),
       stateId: ((f.state as { id?: string } | null | undefined)?.id) ?? null,
       shared: ((f.shared_with as { username?: string }[] | undefined) ?? []).map(x => `@${x.username ?? x}`),
-      published: !!f.published, goals: [] }
+      published: !!f.published, goals: [], tags: ((f.tags as string[] | null | undefined) ?? []).filter(Boolean) }
   })
   // ~me first
   faces.sort((a, b) => (a.alias === 'me' ? -1 : b.alias === 'me' ? 1 : a.alias.localeCompare(b.alias)))
@@ -1063,6 +1064,25 @@ export const typingNow = () => Date.now() - TYPED_AT < 4000
 // what was already announced (from 0.4.6 the inbox's keys: a new name, so the change itself is not news)
 const ALERTED = 'alerted-inbox'
 const ALERTS = 'alerts'
+const FACES_FILTER = 'faces-filter'
+export async function loadFacesFilter($: Api) {
+  const v = (await $.store.get(FACES_FILTER)) as FaceFilter | undefined
+  await set($, { facesFilter: { vis: v?.vis ?? [], tags: v?.tags ?? [] } })
+}
+async function setFacesFilter($: Api, v: FaceFilter) { await $.store.set(FACES_FILTER, v); await set($, { facesFilter: v }) }
+const visOf = (f: FaceInfo): FaceFilter['vis'][number] => f.published ? 'public' : f.shared.length ? 'shared' : 'private'
+// a face passes when its visibility is one of those chosen and it has any tag chosen (a group with none chosen passes all)
+export const passes = (f: FaceInfo, ff: FaceFilter | undefined) => !ff
+  || ((!ff.vis.length || ff.vis.includes(visOf(f))) && (!ff.tags.length || (f.tags ?? []).some(t => ff.tags.includes(t))))
+// a face's tags, all of them at once (the CLI replaces the list); shown at once, and read again if the write fails
+async function setTags($: Api, c: Ctx, alias: string, tags: string[]) {
+  const a = await read($, app)
+  await set($, { faces: a.faces.map(f => f.alias === alias ? { ...f, tags } : f) })
+  const r = await hwai($, ['face:edit', alias, ...(tags.length ? tags.flatMap(t => ['--tag', t]) : ['--clear-tags'])])
+  if (!r.ok) { await set($, { error: `Tags: ${r.error}` }); await loadHome($, c) }
+}
+// a new tag as the server keeps it: lower case, words joined by hyphens
+const tagOf = (v: string) => v.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9._-]/g, '')
 // the alert settings, kept across sessions
 export async function loadAlerts($: Api) {
   const v = (await $.store.get(ALERTS)) as Alerts | undefined
@@ -1377,6 +1397,68 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const noteRows = ptext(f.status === 'paused' ? `Paused. ${f.note}` : idle && f.note ? `◷ ${f.note}` : f.note || ' ', inner, f.status === 'error' ? K.alert : K.dim)
     const modeRows: Row[] = a.modePick === f.feed ? modeChoices(f, inner, (m: string) => setMode($, c, f.feed, m)) : []
     return panel(C, 'screen', [pbtns(head, rt, inner), ...modeRows, ...noteRows], K.feedLine)
+  }
+  // every tag on any face, sorted
+  const allTags = () => [...new Set(a.faces.flatMap(x => x.tags ?? []))].sort()
+  // a tag in a cloud: pressed, the FACES home shows the faces with it
+  const tagChip = (t: string, k: string) => link(k, ` ${t} `, K.text, async () => {
+    await setFacesFilter($, { vis: [], tags: [t] })
+    await set($, { filter: 'faces', page: 'home', open: null, openFace: null, selected: null, filterPop: false, tagsEdit: null })
+  })
+  // chips laid out in rows no wider than w
+  const flow = (chips: Row[], w: number, lead = 3): Row[] => {
+    const rows: Row[] = []; let r: Row = [...sp(lead)]
+    for (const ch of chips) { if (width(r) + width(ch) > w && width(r) > lead) { rows.push(r); r = [...sp(lead)] } r.push(...ch, ...sp(1)) }
+    if (width(r) > lead) rows.push(r)
+    return rows
+  }
+  // TAGS: the face's tags as a cloud, and EDIT TAGS, which opens a box of every tag: this face's lit with ✕,
+  // the rest dim, pressed to add; a new one typed below
+  const tagsSect = (f: FaceInfo) => {
+    const mine = f.tags ?? []
+    const locked = !!a.face?.locked
+    const editing = a.tagsEdit === f.alias && !locked
+    if (!editing) out.push([], [...sp(3), ...(locked ? [] : btn(`tags-edit-${f.alias}`, 'Edit tags', false, async () => { await set($, { tagsEdit: f.alias }) }))])
+    if (editing) {
+      const inner = panelW(C, 'content') - 2, tk = `new-tag-${f.alias}`
+      const others = allTags().filter(t => !mine.includes(t))
+      const on = mine.map(t => [...btn(`tag-off-${t}`, `${t} ✕`, true, () => setTags($, c, f.alias, mine.filter(x => x !== t)), `Remove ${t}`, true), ...sp(1)])
+      const off = others.map(t => [{ t: ` ${t} `, fg: K.dim, bg: K.field, b: true, k: `tag-on-${t}`, name: `Add ${t}`, on: () => setTags($, c, f.alias, [...mine, t]) }, ...sp(1)] as Row)
+      const add = async () => {
+        const v = tagOf(DRAFT.get(tk) ?? ''); if (!v) return false
+        DRAFT.delete(tk); EDGEN.set(tk, (EDGEN.get(tk) ?? 0) + 1)
+        if (!mine.includes(v)) await setTags($, c, f.alias, [...mine, v])
+        return true
+      }
+      const rows: Row[] = [[], ...ptext(mine.length ? `On ~${f.alias}: press one to take it off.` : `~${f.alias} has no tags yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
+        ...(on.length ? flow(on, inner - 2, 1) : []), []]
+      if (others.length) rows.push(...ptext('Your other tags: press one to add it.', inner - 2, K.dim).map(r => [...sp(1), ...r]), ...flow(off, inner - 2, 1), [])
+      rows.push([...sp(1), ...g('New tag  ', K.dim), ...field(tk, '', Math.min(30, inner - 12), async v => { DRAFT.set(tk, v); return add() }, 'a tag, then Enter')], [])
+      out.push([], ...panel(C, 'content', rows, K.line, g(' EDIT TAGS ', K.bright, true), xBtn(`tags-close-${f.alias}`, async () => { DRAFT.delete(tk); await set($, { tagsEdit: null }) })))
+    }
+    out.push([])
+    if (mine.length) out.push(...flow(mine.map(t => tagChip(t, `chip-${f.alias}-${t}`)), C - 3))
+    else if (!editing) out.push([...sp(4), ...g('No tags.', K.dark)])
+  }
+  // the FACES home's FILTER: on the left under the top row; its box lists visibility, then every tag
+  const facesFilterSect = () => {
+    const ff = a.facesFilter ?? { vis: [], tags: [] }
+    const n = ff.vis.length + ff.tags.length
+    const label = n ? `Filter · ${n}` : 'Filter'
+    // on the left, as ADD GOAL: open, its box takes the button's row, its title where the button was
+    if (!a.filterPop) { out.push([], [...sp(3), ...btn('faces-filter', `${label} ▽`, n > 0, async () => { await set($, { filterPop: true }) })]); return }
+    const inner = panelW(C, 'content') - 2
+    const toggle = <T extends string>(xs: T[], x: T) => xs.includes(x) ? xs.filter(y => y !== x) : [...xs, x]
+    const chip = (k: string, t: string, lit: boolean, on: () => unknown): Row => lit ? btn(k, t, true, on, undefined, true) : [{ t: ` ${t} `, fg: K.dim, bg: K.field, b: true, k, on, name: t }]
+    // each visibility in its card's colours (private brown, shared blue on brown, public on blue), ● on or ○ off as the account's toggles
+    const VIS = { private: { fg: K.faceText, bg: K.face }, shared: { fg: K.share, bg: K.face }, public: { fg: K.faceText, bg: K.share } } as const
+    const vis = (['private', 'shared', 'public'] as const).map(v => [...btn(`ff-vis-${v}`, `${ff.vis.includes(v) ? '●' : '○'} ${v[0]!.toUpperCase() + v.slice(1)}`, false,
+      () => setFacesFilter($, { ...ff, vis: toggle(ff.vis, v) }), undefined, true, VIS[v].fg, VIS[v].bg), ...sp(1)])
+    const tags = allTags().map(t => [...chip(`ff-tag-${t}`, t, ff.tags.includes(t), () => setFacesFilter($, { ...ff, tags: toggle(ff.tags, t) })), ...sp(1)])
+    const rows: Row[] = [[], [...sp(1), ...g('Visibility', K.bright, true)], ...flow(vis, inner - 2, 1), [],
+      [...sp(1), ...g('Tags', K.bright, true), ...g('  any of these', K.dim)], ...(tags.length ? flow(tags, inner - 2, 1) : [[...sp(1), ...g('No face has a tag yet.', K.dark)]]), []]
+    if (n) rows.push(pbtns([], [...muted('ff-clear', 'Clear', () => setFacesFilter($, { vis: [], tags: [] })), ...sp(1)], inner), [])
+    out.push([], ...panel(C, 'content', rows, K.line, g(` ${label.toUpperCase()} `, K.bright, true), xBtn('ff-close', async () => { await set($, { filterPop: false }) })))
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
@@ -2554,7 +2636,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       // ~me's Share sits in its card, by ~me; its box opens under the card
       faceSect(() => { if (sh) shareSect(sh) }, 'card', shareBtn)
       // the rest in tabs: GOALS, SOURCES, DETAILS, FEEDS (sources, details and feeds are ~me's alone for now)
-      const tabs = ['goals', 'sources', 'feeds', 'details'] as NonNullable<App['faceTab']>[]
+      const tabs = ['goals', 'sources', 'feeds', 'details', 'tags'] as NonNullable<App['faceTab']>[]
       const tab = tabs.includes(a.faceTab ?? 'goals') ? a.faceTab ?? 'goals' : 'goals'
       // the GOALS tab filters by the face's own filter, apart from the one in the top row
       const ff = a.faceFilter?.[f.alias] ?? 'all'
@@ -2563,7 +2645,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const nf = a.feeds.filter(x => x.status !== 'new' && x.status !== 'skipped').length
       const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
       const tabName = (t: string) => t === 'goals' ? counted(f.goals.filter(y => !y.proposed).length, 'goal', 'goals')  // every goal, whatever the filter
-        : t === 'sources' ? counted(a.sources.length, 'source', 'sources') : t === 'feeds' ? counted(nf, 'feed', 'feeds') : t
+        : t === 'sources' ? counted(a.sources.length, 'source', 'sources') : t === 'feeds' ? counted(nf, 'feed', 'feeds') : t === 'tags' ? counted((f.tags ?? []).length, 'tag', 'tags') : t
       out.push([], [...sp(3), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === tab
         ? g(` ${tabName(t).toUpperCase()} `, K.bg, false, K.dim)
         : link(`tab-${t}`, ` ${tabName(t).toUpperCase()} `, K.dim, async () => { await set($, { faceTab: t, editing: null, addDetail: false }) }))])],
@@ -2607,6 +2689,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (tab === 'sources') sourcesSect(true)
       if (tab === 'details') { out.push([]); faceSect(undefined, 'details') }
       if (tab === 'feeds') feedsSect()
+      if (tab === 'tags') tagsSect(f)
       }
       out.push([])
       C = wide
@@ -2654,7 +2737,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([], ...panel(C, 'screen', inner, K.face, title, faceOpen && !isOpen && !a.openSource ? [...gear, ...sp(1), ...xBtn(`close-face-${f.alias}`, async () => { await set($, { faceSettings: null }); await openFace() }, K.faceText, K.face)]
       : !faceOpen && !isOpen ? [{ t: ' + ', fg: K.faceText, bg: K.face, b: true, k: `face-${f.alias}`, name: `Open ~${f.alias}`, on: openFace }] : undefined))
   }
-  if (view === 'faces' && !focus && a.faces.length) out.push([], ...grid(a.faces.map(f => card(f, 25, true)), C, 3))
+  if (view === 'faces' && !focus && a.faces.length) {
+    facesFilterSect()
+    const shown = a.faces.filter(f => passes(f, a.facesFilter))
+    if (shown.length) out.push([], ...grid(shown.map(f => card(f, 25, true)), C, 3))
+    else out.push([], [...sp(4), ...g('No face matches the filter.', K.dark)])
+  }
   err()
   return asking ? lockBut(out, 'leave-') : out
 }

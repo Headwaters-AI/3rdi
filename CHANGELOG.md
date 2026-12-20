@@ -3,6 +3,15 @@
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
 
+
+## 0.5.1
+
+Tags, and a filter for your faces. Needs the hwai CLI 0.3.14.
+
+- A face has a TAGS tab: its tags as a cloud, and EDIT TAGS. The edit box shows the face's tags lit, each with ✕ to remove it, and your other tags dim, pressed to add. Type a new tag below.
+- Pressing a tag in the cloud shows your faces with that tag.
+- FACES has FILTER: any visibility (private, shared, public) and any tags, combined. The button shows how many are chosen. The filter is kept between sessions.
+- An agent sending or changing a feed's mode is refused only for a real hwai call, not for text that mentions one.
 ## 0.5.0
 
 Feeds can write as well as read. Needs the hwai CLI 0.3.13.

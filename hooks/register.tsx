@@ -8,7 +8,7 @@ import { draw as drawBlocks, GOAL_OPEN, TRUTH_COLOR } from './blocks'
 import type { Seg } from './blocks'
 import { stateAt, WAIT } from './sim'
 import { APP0 } from './app'
-import { background, loadAlerts, setDedicated, isDedicated, typingNow, noteActive } from './app'
+import { background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive } from './app'
 import { checkUpdates, doUpdate, pending as updPending } from './app'
 import { resetApp, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import type { Ctx } from './app'
@@ -400,6 +400,7 @@ export const register: Register = on => {
     await $.command.register({ name: '3rdI', argumentHint: '[focus]', description: 'Open 3rdI: your map of goals (focus: make this a 3rdI session)' })
     await clearStale($).catch(() => undefined)
     await loadAlerts($).catch(() => undefined)
+    await loadFacesFilter($).catch(() => undefined)
     if ((await $.env.get('HWAI_3RDI')) === '1') await setDedicated($, true).catch(() => undefined)
     // in the background, every five minutes, signed in: pull the feeds whose sync is due, and (with the pane
     // closed) read Home again, so the line above the chat is current and alerts go out

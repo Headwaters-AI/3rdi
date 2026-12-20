@@ -20,7 +20,11 @@ export type GoalInfo = { state: string; key: string; number: string; premises: n
   /** a proposed goal's parts, waiting with it: sub-goals, conditions and questions (ask), by depth */
   parts?: { key: string; ask: boolean; depth: number }[]; active: { who: string; on: string; color: string }[]; waits: { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string }[] }
 export type Hit = { alias: string; owner: string; name: string; specialty: string; description: string; fit?: number }
-export type FaceInfo = { alias: string; name: string; specialty: string; stateId: string | null; shared: string[]; published?: boolean; goals: GoalInfo[] }
+export type FaceInfo = { alias: string; name: string; specialty: string; stateId: string | null; shared: string[]; published?: boolean; goals: GoalInfo[]
+  /** the face's tags (hwai face:edit --tag) */
+  tags?: string[] }
+/** the FACES home's filter: any of these visibilities, and any of these tags (each group empty: no condition) */
+export type FaceFilter = { vis: ('private' | 'shared' | 'public')[]; tags: string[] }
 export type Source = { id: string; type: 'document' | 'thread'; title: string; from: string; kind: string; tokens: number; status: string; pct: number
   answered: 'compile' | 'delete' | null }
 // a part's installed and newest versions, with the notes of each release between them, newest first
@@ -90,7 +94,10 @@ export type App = {
     perspective: 'first-person' | 'third-person' | null; title: string; path: string; from: 'file' | 'editor' | null
     content: string | null; msgs: { name: string; me: boolean; text: string }[]; compile: 'now' | 'later' | null; busy: string | null } | null
   /** the tab shown on an opened face: its goals, source texts, details or feeds */
-  faceTab?: 'goals' | 'sources' | 'details' | 'feeds'
+  faceTab?: 'goals' | 'sources' | 'details' | 'feeds' | 'tags'
+  tagsEdit?: string | null             // the face whose EDIT TAGS box is open
+  facesFilter?: FaceFilter             // the FACES home's filter, kept across sessions
+  filterPop?: boolean                  // its FILTER box open
   /** Delete all was pressed: asking to delete every source text not yet compiled, or cancel */
   confirmDeleteAll?: boolean
   confirmLogout?: boolean
