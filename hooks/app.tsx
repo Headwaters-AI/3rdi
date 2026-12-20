@@ -569,7 +569,7 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }): 
   const p = await hwai($, ['feed:pull', feed, '--face', await who($), '--plan'], 180_000)
   if (!p.ok) {
     if (/nonexistent flag|unknown flag|--plan/i.test(p.error)) return 'unsupported'
-    await setFeed($, feed, { status: 'error', note: p.error }); return 'failed'
+    await setFeed($, feed, { status: 'error', note: /feed:connect/.test(p.error) ? 'Google has ended this sign-in. Sign in again to keep reading.' : p.error }); return 'failed'
   }
   const plan = p.data as unknown as Plan
   if (!plan.batches?.length) { await setFeed($, feed, { status: 'done', phase: 3, pct: 1, note: 'Nothing new since the last read.' }); return 'ok' }
@@ -1381,7 +1381,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         ? [...talk, ...sp(2), ...btn(`enable-${f.feed}`, 'Enable', false, () => setEnabled($, c, f.feed, true)), ...sp(2), ...muted(`disc-${f.feed}`, 'Disconnect', () => disconnect($, c, f.feed))]
       : f.status === 'done' || f.status === 'connected'
         ? [...talk, ...sp(2), ...btn(`sync-${f.feed}`, 'Sync', false, () => pull($, c, f.feed)), ...sp(2), ...muted(`disc-${f.feed}`, 'Disconnect', () => disconnect($, c, f.feed))]
-        : [...btn(`disc-${f.feed}`, 'Disconnect', false, () => disconnect($, c, f.feed)), ...sp(1), ...btn(`sync-${f.feed}`, 'Sync', true, () => pull($, c, f.feed))]
+        // an ended sign-in is mended by signing in again, not by syncing
+        : /sign-in|feed:connect/i.test(f.note)
+        ? [...talk, ...sp(2), ...btn(`signin-${f.feed}`, 'Sign in', true, () => connect($, c, f.feed)), ...sp(2), ...muted(`disc-${f.feed}`, 'Disconnect', () => disconnect($, c, f.feed))]
+        : [...talk, ...sp(2), ...btn(`sync-${f.feed}`, 'Sync', true, () => pull($, c, f.feed)), ...sp(2), ...muted(`disc-${f.feed}`, 'Disconnect', () => disconnect($, c, f.feed))]
     // the four phase segments share what the row has left after the name and the buttons: up to 12 cells each,
     // as few as 2 on a narrow pane, so the bar never pushes the buttons off the row
     const room = inner - width(name) - 2 - width(rt) - 1 - 2

@@ -4,6 +4,12 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.5.3
+
+- A feed that cannot be read now says why, in place of a lone "{".
+- When Google ends Gmail's sign-in, the feed offers **Sign in**.
+- A feed with a problem keeps the same buttons as the others: Discuss, then the main action, then Disconnect.
+
 ## 0.5.2
 
 - A feed that can write shows its mode after its name: **⚙︎ READ**, **⚙︎ DRAFT** or **⚙︎ SEND**, in the mode's colour. Press it to open FEED SETTINGS and change what agents may do with the feed.

@@ -24,7 +24,8 @@ export async function hwai($: Api, args: readonly string[], timeoutMs = 60_000, 
   let data: Record<string, unknown> | null = null
   try { data = JSON.parse(res.stdout) as Record<string, unknown> } catch { /* not JSON */ }
   // the CLI's own message, without its "Error:" and any "(409):" status before it
-  const raw = ((data?.error as { message?: string } | undefined)?.message ?? (res.stderr || res.stdout)).replace(/\u001b\[[0-9;]*m/g, '')
+  const e = data?.error
+  const raw = ((typeof e === 'string' ? e : (e as { message?: string } | undefined)?.message) ?? (res.stderr || res.stdout)).replace(/\u001b\[[0-9;]*m/g, '')
   const line = raw.split('\n').map(x => x.trim()).filter(x => x && !x.startsWith('›') && !/^at /.test(x))[0] ?? 'Something went wrong.'
   const error = line.replace(/^(Error|›)\s*:?\s*/, '').replace(/^[^:]*\(\d{3}\):\s*/, '').replace(/^HTTP \d{3}:\s*/, '')
   return { ok: res.exitCode === 0 && !data?.error, data, error }
