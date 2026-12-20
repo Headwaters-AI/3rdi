@@ -28,6 +28,8 @@ export type FaceFilter = { vis: ('private' | 'shared' | 'public')[]; tags: strin
 export type Source = { id: string; type: 'document' | 'thread'; title: string; from: string; kind: string; tokens: number; status: string; pct: number
   answered: 'compile' | 'delete' | null }
 // a part's installed and newest versions, with the notes of each release between them, newest first
+// the Headwaters skill on this machine: its folder, whether Claude Code installed it as a plugin, and whether it has what 3rdI's agents read
+export type SkillAt = { dir: string; plugin: boolean; ready: boolean }
 export type UpdPair = { have: string; latest: string; notes?: { version: string; headline: string; items: string[]; full: string[] }[] }
 // what 3rdI does when something becomes blocked on the person or a goal is proposed (kept across sessions)
 export type Alerts = { notify: boolean; chime: boolean }
@@ -67,7 +69,7 @@ export type App = {
   addFeed?: boolean
   // updates (hooks/update.ts): the installed and newest CLI and 3rdI, when they were last checked, the update
   // running, and the versions whose banner was put away with Later
-  upd?: { cli: UpdPair | null; mod: UpdPair | null; checked: number
+  upd?: { cli: UpdPair | null; mod: UpdPair | null; skill?: SkillAt | null; checked: number
     busy: string | null; error: string | null; restart: boolean; later: string | null; notesOpen?: boolean }
   goalTyped?: boolean                  // ADD GOAL's field holds something, so Add is live
   addMode?: string | null              // the mode picked for a feed being connected

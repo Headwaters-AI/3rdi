@@ -6,7 +6,7 @@ import type { Hook } from 'claude-code'
 import type { Alerts, App, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwPath } from './cli'
-import { behind, checkVersions, runUpdate, short, NEEDS_HWAI } from './update'
+import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF } from './update'
 import type { BlockNode } from './blocks'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
@@ -774,8 +774,14 @@ async function afterPulls($: Api, c: Ctx) {
   const found = a.feeds.reduce((n, f) => n + (f.status === 'done' ? f.found ?? 0 : 0), 0)
   for (const f of a.feeds.filter(x => x.status === 'done')) await setFeed($, f.feed, { note: found ? `Turning ${found} finding${found === 1 ? '' : 's'} into goals.` : 'Turning what was found into goals.' })
   const hw = await hwPath($)
-  // the mapping skill ships with 3rdI: the released CLI carries no skills
-  const skill = `${$.plugin.root}/skills/state-from-feeds/SKILL.md`
+  // the steps live in the Headwaters skill, one reference of it; 3rdI keeps no copy
+  const at = (await read($, app)).upd?.skill ?? await findSkill($)
+  if (!at?.ready) {
+    mapping = false; await dropLease($, a.stateId)
+    for (const f of a.feeds.filter(x => x.status === 'done')) await setFeed($, f.feed, { note: 'Install the Headwaters skill (the banner above) to turn what was found into goals.' })
+    await set($, { mapping: false, mappingId: null }); return
+  }
+  const skill = `${at.dir}/${SKILL_REF}`
   let sent: Awaited<ReturnType<typeof $.agent.spawn>>
   try { sent = await $.agent.spawn({
     description: `Map ~${await who($)} goals from feeds`,
@@ -1025,7 +1031,8 @@ export async function doUpdate($: Api) {
   const was = (await read($, app)).upd!
   // the CLI is new at once; 3rdI's new version loads when Claude Code restarts
   await set($, { upd: { ...was, busy: null, error: r.ok ? null : r.error, restart: r.ok && behind(u.mod) ? true : was.restart,
-    cli: r.ok && u.cli ? { ...u.cli, have: u.cli.latest } : u.cli, mod: r.ok && u.mod ? { ...u.mod, have: u.mod.latest } : u.mod } })
+    cli: r.ok && u.cli ? { ...u.cli, have: u.cli.latest } : u.cli, mod: r.ok && u.mod ? { ...u.mod, have: u.mod.latest } : u.mod,
+    skill: r.ok ? await findSkill($) : u.skill } })
 }
 // Home's full read (a call per face) runs one at a time, and at most every 30 seconds from the 5-second check:
 // started again before the last one ended, each restart showed every face without its state for a moment,
@@ -1334,14 +1341,16 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const u = a.upd
   // a CLI older than 3rdI needs shows on every page, with no Later: parts of 3rdI fail until it is updated
   const tooOld = !!u && short(u.cli)
-  if (u && (tooOld || ((!setupDone || a.page === 'home') && ((pending(u) && u.later !== pendingKey(u)) || u.busy === 'Updating…' || u.restart || u.error)))) {
+  const noSkill = !!u && skillShort(u.skill)
+  if (u && (tooOld || noSkill || ((!setupDone || a.page === 'home') && ((pending(u) && u.later !== pendingKey(u)) || u.busy === 'Updating…' || u.restart || u.error)))) {
     const inner = panelW(C, 'content') - 2
     const one = (name: string, p: { have: string; latest: string } | null) => behind(p) ? `A new version of ${name} is ready. You are running ${p!.have}, and ${p!.latest} is ready.` : ''
     const what = [one('the hwai CLI that 3rdI uses', u.cli), one('3rdI', u.mod)].filter(Boolean).join(' ')
     const need = tooOld ? `3rdI needs the hwai CLI ${NEEDS_HWAI} or newer, and you have ${u.cli!.have}: some of it will not work until you update.` : ''
-    const say = u.busy ? u.busy : u.error ? u.error : tooOld ? need : pending(u) ? what
+    const skillSay = u.skill === null ? '3rdI\'s agents follow the Headwaters skill, and it is not installed here.' : '3rdI\'s agents need a newer Headwaters skill than the one installed here.'
+    const say = u.busy ? u.busy : u.error ? u.error : tooOld ? need : noSkill ? skillSay : pending(u) ? what
       : 'Updated. Restart Claude Code to finish: 3rdI\'s new version loads when it starts.'
-    const btns: Row = u.busy ? [] : tooOld ? [...btn('upd-go', 'Update', true, () => doUpdate($))] : pending(u)
+    const btns: Row = u.busy ? [] : tooOld || noSkill ? [...btn('upd-go', u.skill === null && !tooOld && !pending(u) ? 'Install' : 'Update', true, () => doUpdate($))] : pending(u)
       ? [...muted('upd-later', 'Later', async () => { await set($, { upd: { ...u, later: pendingKey(u), error: null } }) }), ...sp(2), ...btn('upd-go', 'Update', true, () => doUpdate($))]
       : []
     // what is new: each release missed, newest first; a line per change, or every change in full with NOTES

@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.6.0
+
+- 3rdI's agents follow the Headwaters skill: turning feeds into goals and writing for you now come from its references, and 3rdI keeps no copy. When the skill is missing or too old, a banner offers to install or update it.
+
 ## 0.5.8
 
 Needs the hwai CLI 0.3.17.

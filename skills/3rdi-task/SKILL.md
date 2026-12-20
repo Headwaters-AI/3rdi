@@ -20,7 +20,7 @@ Read `../3rdi/rules.md` (the 3rdi skill's folder) first, then the premise with i
 2. **Do the work** the key describes, with what the person wrote under the `===`. Put what you make
    where the key says: a `#thing` that is a repository, clone it, add the file, commit and push; a
    local path, write there. Search the person's feeds when the work needs what they said or were sent.
-   When the work is a message to someone (an email, a text), follow `../3rdi-correspond/SKILL.md`.
+   When the work is a message to someone (an email, a text), follow the Headwaters skill's `references/write-for-someone.md`.
 3. **Give it back for review.** You cannot verify it yourself: a premise is verified by the person or by
    a test. Fill its value with what you did and where, and mark it as waiting on the person:
    ```sh

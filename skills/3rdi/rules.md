@@ -45,6 +45,7 @@ hwai state:add "<option>" "not yet" --or "<parent key>" --state-id <fs_...># one
 ```
 
 **To find something the person said or was sent,** search their feeds, not only their face, which
-holds a curated part: `hwai feed:search <imessage|mail|gmail> "<words>"`.
+holds a curated part: `hwai feed:search <imessage|mail|gmail|outlook|signal> "<words>"`. The Headwaters
+skill's references cover the rest: `feeds.md` for feeds, `write-for-someone.md` for a message to send.
 
 Reply in a few plain lines. When something was written, say what changed.
