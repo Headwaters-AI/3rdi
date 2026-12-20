@@ -481,13 +481,32 @@ async function feedModes($: Api): Promise<Record<string, string>> {
     return JSON.parse(r.stdout || '{}') as Record<string, string>
   } catch { return {} }
 }
+// a mode change still waiting on the browser, per feed: a newer pick stops it
+const MODE_WAIT = new Map<string, { stop: boolean }>()
+const MODE_WORD: Record<string, string> = { read: 'READ', drafts: 'DRAFT', full: 'SEND' }
 export async function setMode($: Api, c: Ctx, feed: string, mode: string) {
-  // only Gmail signs in again (in the browser); Messages and Mail are this Mac's own apps
-  await setFeed($, feed, { note: feed === 'gmail' ? 'Saving… if your browser opens, sign in to Google there.' : 'Saving…' })
-  const r = await hwai($, ['feed:mode', feed, mode, '--face', await who($)], 330_000)
+  const was = (await read($, app)).feeds.find(x => x.feed === feed)?.mode ?? 'read'
+  const before = MODE_WAIT.get(feed)
+  if (before) before.stop = true
+  const flag = { stop: false }
+  MODE_WAIT.set(feed, flag)
+  // only Gmail signs in again, and only between reading and writing; the sign-in on file keeps working
+  // until Google gives the new one, so an unfinished or timed-out sign-in leaves the feed as it was
+  const browser = feed === 'gmail' && (mode === 'read') !== (was === 'read')
+  const want = mode === 'read' ? 'reading only' : 'drafting'
+  await setFeed($, feed, { note: browser ? `In your browser, allow ${want}. Gmail stays on ${MODE_WORD[was]} until you do.` : 'Saving…' })
+  const lines: string[] = []
+  const code = await stream($, c, ['feed:mode', feed, mode, '--face', await who($), '--json'], l => { lines.push(l) }, flag)
+  if (flag.stop) return
+  MODE_WAIT.delete(feed)
   await set($, { modePick: null })
-  if (!r.ok) { await set($, { error: `${feed}: ${r.error}` }) }
   await loadFeeds($, c)
+  if (code !== 0) {
+    const err = String(json(lines.join('\n')).error ?? lines.at(-1) ?? '')
+    await setFeed($, feed, { note: browser
+      ? `Failed to get the ${MODE_WORD[mode]} sign-in${/5 minutes/.test(err) ? ' in time' : ''}: Gmail stays on ${MODE_WORD[was]}.`
+      : `Could not change the mode: ${err}` })
+  }
 }
 // a drafted message: what it says, read on this machine (from the outbox, or the channel's own drafts); never stored
 const DRAFTS = new Map<string, { to: string; subject: string; body: string } | { error: string } | 'loading'>()
@@ -626,6 +645,8 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }): 
 }
 async function pull($: Api, c: Ctx, feed: string) {
   if (running.has(feed)) return
+  // a mode being chosen or signed in waits for nothing: the read comes after, on the next check
+  if (MODE_WAIT.has(feed) || (await read($, app)).modePick === feed) return
   const flag = { stop: false }
   running.set(feed, flag)
   try {
@@ -1073,9 +1094,10 @@ export async function loadFacesFilter($: Api) {
 }
 async function setFacesFilter($: Api, v: FaceFilter) { await $.store.set(FACES_FILTER, v); await set($, { facesFilter: v }) }
 const visOf = (f: FaceInfo): FaceFilter['vis'][number] => f.published ? 'public' : f.shared.length ? 'shared' : 'private'
-// a face passes when its visibility is one of those chosen and it has any tag chosen (a group with none chosen passes all)
+// a face passes when its visibility is one of those chosen and it has any tag chosen, or with `without`, none of them
+// (a group with none chosen passes all)
 export const passes = (f: FaceInfo, ff: FaceFilter | undefined) => !ff
-  || ((!ff.vis.length || ff.vis.includes(visOf(f))) && (!ff.tags.length || (f.tags ?? []).some(t => ff.tags.includes(t))))
+  || ((!ff.vis.length || ff.vis.includes(visOf(f))) && (!ff.tags.length || (f.tags ?? []).some(t => ff.tags.includes(t)) !== !!ff.without))
 // a face's tags, all of them at once (the CLI replaces the list); shown at once, and read again if the write fails
 async function setTags($: Api, c: Ctx, alias: string, tags: string[]) {
   const a = await read($, app)
@@ -1185,7 +1207,7 @@ export async function poll($: Api, c: Ctx) {
       if (r) await set($, { goals: r.goals })
       if (r && m.mapBase && m.mappingId) {
         const ng = Math.max(0, r.goals.length - m.mapBase.goals), nq = Math.max(0, r.asks - m.mapBase.asks)
-        const said = ng || nq ? `${ng ? `${ng} goal${ng === 1 ? '' : 's'} proposed` : 'No new goals'}${nq ? `, ${nq} question${nq === 1 ? '' : 's'} for you` : ''}.` : 'No new goals this time.'
+        const said = ng || nq ? `${ng ? `${ng} goal${ng === 1 ? '' : 's'} proposed` : 'No new goal proposals'}${nq ? `, ${nq} question${nq === 1 ? '' : 's'} for you` : ''} last sync.` : 'No new goal proposals last sync.'
         for (const f of (await read($, app)).feeds.filter(x => x.status === 'done')) await setFeed($, f.feed, { note: said, found: 0 })
       }
       // evidence the mapper has not worked in yet (a sync while it ran, or a flag left over) gets its turn
@@ -1355,7 +1377,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const feedBox = (f0: FeedRow, adding = false): Row[] => {
     // the sync flows into goal-writing: the bar's last section works until the goal agent is done
     const writing = a.mapping && f0.status === 'done'
-    const f: FeedRow = writing ? { ...f0, status: 'running', phase: 3, pct: Math.min(0.9, 0.15 * Math.max(0, a.goals.length - (a.mapBase?.goals ?? a.goals.length))) } : f0
+    const f: FeedRow = writing ? { ...f0, note: 'Turning what was found into goals.', status: 'running', phase: 3, pct: Math.min(0.9, 0.15 * Math.max(0, a.goals.length - (a.mapBase?.goals ?? a.goals.length))) } : f0
     const inner = panelW(C, 'screen') - 2
     const name = g(` ${f.title.toUpperCase()}`, K.bright, true)
     if (f.status === 'new') {
@@ -1464,9 +1486,16 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const vis = (['private', 'shared', 'public'] as const).map(v => [...btn(`ff-vis-${v}`, `${ff.vis.includes(v) ? '●' : '○'} ${v[0]!.toUpperCase() + v.slice(1)}`, false,
       () => setFacesFilter($, { ...ff, vis: toggle(ff.vis, v) }), undefined, true, VIS[v].fg, VIS[v].bg), ...sp(1)])
     const tags = allTags().map(t => [...chip(`ff-tag-${t}`, t, ff.tags.includes(t), () => setFacesFilter($, { ...ff, tags: toggle(ff.tags, t) })), ...sp(1)])
-    const rows: Row[] = [[], [...sp(1), ...g('Visibility', K.bright, true)], ...flow(vis, inner - 2, 1), [],
-      [...sp(1), ...g('Tags', K.bright, true), ...g('  any of these', K.dim)], ...(tags.length ? flow(tags, inner - 2, 1) : [[...sp(1), ...g('No face has a tag yet.', K.dark)]]), []]
-    if (n) rows.push(pbtns([], [...muted('ff-clear', 'Clear', () => setFacesFilter($, { vis: [], tags: [] })), ...sp(1)], inner), [])
+    const how = ff.without ? 'None of these' : 'Any of these'
+    // Any of these / None of these: one button that opens the two, as the home menu does
+    const howRow: Row = a.tagModePop
+      ? (['Any of these', 'None of these'] as const).flatMap((t, k) => btn(`ff-how-${k}`, t, (t === 'None of these') === !!ff.without,
+          async () => { await set($, { tagModePop: false }); await setFacesFilter($, { ...ff, without: t === 'None of these' }) }))
+      : btn('ff-how', `${how} ▽`, false, async () => { await set($, { tagModePop: true }) })
+    const rows: Row[] = [[], [...sp(1), ...g('Visibility', K.bright, true)], [], ...flow(vis, inner - 2, 1), [], [],
+      [...sp(1), ...g('Tags', K.bright, true), ...sp(2), ...howRow], [],
+      ...(tags.length ? flow(tags, inner - 2, 1) : [[...sp(1), ...g('No face has a tag yet.', K.dark)]]), []]
+    if (n) rows.push(pbtns([], [...muted('ff-clear', 'Clear filters', () => setFacesFilter($, { vis: [], tags: [] })), ...sp(1)], inner), [])
     out.push([], ...panel(C, 'content', rows, K.line, g(` ${label.toUpperCase()} `, K.bright, true), xBtn('ff-close', async () => { await set($, { filterPop: false }) })))
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
