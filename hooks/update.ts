@@ -8,7 +8,8 @@ type Api = Parameters<Hook<'ui.focus'>>[0]
 /** one release's notes: its headline, the first sentence of each change, and each change in full */
 export type Notes = { version: string; headline: string; items: string[]; full: string[] }
 export type Pair = { have: string; latest: string; notes?: Notes[] }
-export type SkillAt = { dir: string; plugin: boolean; ready: boolean }
+// have: the installed plugin's version; latest: the newest published, when it could be read
+export type SkillAt = { dir: string; plugin: boolean; ready: boolean; have?: string; latest?: string }
 // skill: null when it is not on this machine; undefined when it was not looked for
 export type Versions = { cli: Pair | null; mod: Pair | null; skill?: SkillAt | null }
 /** the reference 3rdI's goal writer follows: a skill without it is too old */
@@ -92,7 +93,13 @@ export async function checkVersions($: Api): Promise<Versions> {
     const secs = log.split(/^## /m).slice(1).map(s => { const nl = s.indexOf('\n'); return notesOf(s.slice(0, nl).trim(), s.slice(nl + 1)) })
     mod.notes = between(secs, mod)
   }
-  return { cli, mod, skill: await findSkill($) }
+  const skill = await findSkill($)
+  // the newest published skill's version, from its public repo
+  if (skill?.plugin) {
+    const pj = await $.process.run(['curl', '-sf', '--max-time', '15', 'https://raw.githubusercontent.com/Headwaters-AI/skill/main/.claude-plugin/plugin.json'], { timeoutMs: 20_000 }).catch(() => null)
+    try { const v = String(JSON.parse(pj?.stdout ?? '{}').version ?? ''); if (v) skill.latest = v } catch { /* unread: no update offered */ }
+  }
+  return { cli, mod, skill }
 }
 
 /** Where the Headwaters skill is: installed by Claude Code as a plugin (preferred: it can be updated from here),
@@ -102,10 +109,10 @@ export async function findSkill($: Api): Promise<SkillAt | null> {
   const [json = '', rest = ''] = (r?.stdout ?? '').split('\n---\n')
   let at: { dir: string; plugin: boolean } | null = null
   try {
-    const all = (JSON.parse(json) as { plugins?: Record<string, { installPath?: string }[]> }).plugins ?? {}
+    const all = (JSON.parse(json) as { plugins?: Record<string, { installPath?: string; version?: string }[]> }).plugins ?? {}
     const k = Object.keys(all).find(x => x.startsWith('headwaters-ai@'))
     const p = k ? all[k]?.[0]?.installPath : undefined
-    if (p) at = { dir: `${p}/skills/headwaters-ai`, plugin: k === SKILL_PLUGIN }
+    if (p) at = { dir: `${p}/skills/headwaters-ai`, plugin: k === SKILL_PLUGIN, ...(all[k!]?.[0]?.version ? { have: all[k!]![0]!.version } : {}) }
   } catch { /* none installed as a plugin */ }
   if (!at) { const d = rest.split('\n').map(l => l.trim()).find(Boolean); if (d) at = { dir: d, plugin: false } }
   if (!at) return null
@@ -113,7 +120,9 @@ export async function findSkill($: Api): Promise<SkillAt | null> {
   return { ...at, ready: t?.exitCode === 0 }
 }
 /** the skill wants installing or updating */
-export const skillShort = (s: SkillAt | null | undefined) => s === null || (!!s && !s.ready)
+export const skillShort = (s: SkillAt | null | undefined) => s === null || (!!s && (!s.ready || skillBehind(s)))
+/** an installed plugin older than the newest published: its fixes reach 3rdI's agents only once updated */
+export const skillBehind = (s: SkillAt) => !!s.have && !!s.latest && later(s.latest, s.have)
 
 /** Update what is behind: the CLI first, then 3rdI. 3rdI's new version loads when Claude Code restarts. */
 export async function runUpdate($: Api, v: Versions): Promise<{ ok: boolean; error: string }> {
@@ -122,7 +131,7 @@ export async function runUpdate($: Api, v: Versions): Promise<{ ok: boolean; err
   if (behind(v.mod)) steps.push('claude plugin update 3rdi@3rdi >/dev/null 2>&1 || { echo "Could not update 3rdI: run claude plugin update 3rdi@3rdi"; exit 1; }')
   // the Headwaters skill: installed as a plugin when missing, updated when it lacks what 3rdI's agents read
   if (v.skill === null) steps.push(`{ claude plugin marketplace add Headwaters-AI/skill >/dev/null 2>&1; claude plugin install ${SKILL_PLUGIN} >/dev/null 2>&1; } || { echo "Could not install the Headwaters skill: run claude plugin install ${SKILL_PLUGIN}"; exit 1; }`)
-  else if (v.skill && !v.skill.ready) steps.push(v.skill.plugin
+  else if (v.skill && (!v.skill.ready || skillBehind(v.skill))) steps.push(v.skill.plugin
     ? `{ claude plugin marketplace update headwaters-skill >/dev/null 2>&1; claude plugin update ${SKILL_PLUGIN} >/dev/null 2>&1; } || { echo "Could not update the Headwaters skill: run claude plugin update ${SKILL_PLUGIN}"; exit 1; }`
     : 'npx -y skills add headwaters-ai/skill >/dev/null 2>&1 || { echo "Could not update the Headwaters skill: run npx skills add headwaters-ai/skill"; exit 1; }')
   if (!steps.length) return { ok: true, error: '' }

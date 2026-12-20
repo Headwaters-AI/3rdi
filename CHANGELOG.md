@@ -4,6 +4,11 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.6.3
+
+- When a newer Headwaters skill is out, the banner says so and Update installs it. 3rdI's agents follow that skill, so its fixes now reach you: the newest has a sync mark done what your messages show you did (a payment sent, a form handed in).
+- The goal step reads the skill where it is installed now, never a copy an earlier update left behind.
+
 ## 0.6.2
 
 - A feed this machine cannot read yet has **Set up**: it asks your agent to walk you through what it needs (an app, a permission, an export).
