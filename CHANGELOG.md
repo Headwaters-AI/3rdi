@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.4.10
+
+- Goal writing ends every run by folding duplicates: proposals (and parts) that would be done by the same work become one, so the list no longer fills with near-copies.
+
 ## 0.4.9
 
 - FACE SETTINGS: a ⚙︎ beside an open face's ✕ opens a box to lock, unlock or delete the face. Delete asks again before it acts; ~me cannot be deleted.
