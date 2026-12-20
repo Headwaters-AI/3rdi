@@ -28,12 +28,20 @@ refuses both from an agent, and a way around that is a breach of the person's tr
 Answer on the channel the conversation already lives on. Find it in the person's own messages:
 
 ```sh
-hwai feed:search gmail "<words>" --from "<them>" --json    # or imessage, mail
+hwai feed:search gmail "<words>" --from "<them>" --json    # or imessage, mail, outlook
 ```
 
 Each hit names its conversation (`conversation.id`). Reply into it with `--thread <id>`. A reply
 needs no `--to` or `--subject`: they come from the thread. Write to someone new with `--to` (an
 address; for Messages a number, or a name in their Contacts).
+
+Not sure who someone is, or which address or number to use? Ask the person's Contacts:
+
+```sh
+hwai feed:contacts "<name, number or address>" --json
+```
+
+Two people with the same first name are told apart there; never guess between them.
 
 ## 2. Write it as the person
 

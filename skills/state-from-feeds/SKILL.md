@@ -27,6 +27,10 @@ so a later run skips what is already worked in. Each piece has a
 kind (commitment, plan, booking, open_loop_on_self, open_loop_on_other, deadline, fact), the people, the
 dates, the source ids, and sometimes the person's exact words.
 
+A person named only by a number or an address, or a first name two people share: look them up with
+`hwai feed:contacts "<name, number or address>" --json` and write the name Contacts gives. Never guess
+which of two people is meant.
+
 ## 2. Group into candidate goals
 
 **Goals are big outcomes with many parts, never a to-do list.** First read every goal and proposal

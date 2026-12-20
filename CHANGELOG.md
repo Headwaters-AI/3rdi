@@ -4,6 +4,13 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.5.7
+
+Needs the hwai CLI 0.3.16.
+
+- **Outlook** is a feed: Outlook.com, Hotmail or Microsoft 365 mail, read like Gmail, with the same READ, DRAFT and SEND modes.
+- Agents name people by your Contacts, and look someone up there before guessing between two people with the same name.
+
 ## 0.5.6
 
 - A long thread opens a page of 40 messages at a time, with Back and Next above and below. Each message shows its place under the speaker, as 12 / 200.
