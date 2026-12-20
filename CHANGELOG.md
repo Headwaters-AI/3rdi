@@ -4,6 +4,12 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.6.2
+
+- A feed this machine cannot read yet has **Set up**: it asks your agent to walk you through what it needs (an app, a permission, an export).
+- FILTER keeps None of these after 3rdI reloads.
+- The Headwaters skill banner appears on the first check after an update, without waiting an hour.
+
 ## 0.6.1
 
 - 3rdI installs the hwai CLI when it is missing: Login and Create account install it first (with npm), or say to install Node.js when there is none.

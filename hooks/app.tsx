@@ -1012,9 +1012,10 @@ async function shareAct($: Api, c: Ctx, args: string[], busy: string) {
 const HOUR = 3_600_000
 export async function checkUpdates($: Api, force = false) {
   const u = (await read($, app)).upd
-  if (!force && u && Date.now() - u.checked < HOUR) return
+  // within the hour nothing is looked up again, unless the skill was never looked for (a check from before 0.6.0)
+  if (!force && u && Date.now() - u.checked < HOUR && u.skill !== undefined) return
   if (u?.busy) return
-  await set($, { upd: { cli: u?.cli ?? null, mod: u?.mod ?? null, later: u?.later ?? null, restart: u?.restart ?? false, error: null, busy: force ? 'Checking…' : null, checked: Date.now() } })
+  await set($, { upd: { cli: u?.cli ?? null, mod: u?.mod ?? null, skill: u?.skill, later: u?.later ?? null, restart: u?.restart ?? false, error: null, busy: force ? 'Checking…' : null, checked: Date.now() } })
   const v = await checkVersions($)
   const now = (await read($, app)).upd!
   await set($, { upd: { ...now, ...v, busy: null } })
@@ -1126,7 +1127,7 @@ const ALERTS = 'alerts'
 const FACES_FILTER = 'faces-filter'
 export async function loadFacesFilter($: Api) {
   const v = (await $.store.get(FACES_FILTER)) as FaceFilter | undefined
-  await set($, { facesFilter: { vis: v?.vis ?? [], tags: v?.tags ?? [] } })
+  await set($, { facesFilter: { vis: v?.vis ?? [], tags: v?.tags ?? [], without: v?.without === true } })
 }
 async function setFacesFilter($: Api, v: FaceFilter) { await $.store.set(FACES_FILTER, v); await set($, { facesFilter: v }) }
 const visOf = (f: FaceInfo): FaceFilter['vis'][number] => f.published ? 'public' : f.shared.length ? 'shared' : 'private'
@@ -1423,7 +1424,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         if ((f.modes ?? []).length > 1 && !a.addMode) await set($, { addMode: 'drafts' })
         await set($, { addFeed: false, addPick: null }); await connect($, c, f.feed)
       })
-      const bs = f.problem ? g(' not readable here ', K.dark) : adding ? [...muted(`unpick-${f.feed}`, 'Cancel', async () => { await set($, { addPick: null }) }), ...sp(2), ...conn] : [...btn(`skip-${f.feed}`, 'Skip', false, async () => { await setFeed($, f.feed, { status: 'skipped' }); void afterPulls($, c) }), ...sp(2), ...conn]
+      // a feed this machine cannot read yet: SET UP asks the agent to walk the person through what it needs
+      const setup = () => fillChat($, { text: `Help me set up the ${f.title} feed on this machine. hwai says: ${f.problem} Follow the Headwaters skill's references/feeds.md (Setting a feed up).` })
+      const bs = f.problem ? [...g(' not readable here ', K.dark), ...sp(2), ...btn(`setup-${f.feed}`, 'Set up', true, setup)] : adding ? [...muted(`unpick-${f.feed}`, 'Cancel', async () => { await set($, { addPick: null }) }), ...sp(2), ...conn] : [...btn(`skip-${f.feed}`, 'Skip', false, async () => { await setFeed($, f.feed, { status: 'skipped' }); void afterPulls($, c) }), ...sp(2), ...conn]
       const choose = adding && !f.problem && (f.modes ?? []).length > 1
         ? [[], ...modeChoices(f, inner, async (m: string) => { await set($, { addMode: m }) }, a.addMode ?? 'drafts')] : []
       return panel(C, 'screen', [pbtns(name, bs, inner), ...ptext(f.problem ?? f.blurb, inner, K.dim), ...choose], K.feedLine)
