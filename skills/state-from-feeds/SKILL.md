@@ -4,7 +4,7 @@ license: MIT
 description: >
   Turn the evidence a face's feeds wrote to its state's log into that state's premises: goals,
   responsibilities, commitments, open loops, deadlines and facts, each citing its sources, with at most
-  five questions to the person. Use when "the state reflects the feeds" is open on a face's state, or
+  five parts blocked on the person. Use when "the state reflects the feeds" is open on a face's state, or
   when the me-onboarding skill sends you here. Uses the `hwai` CLI.
 ---
 
@@ -67,12 +67,12 @@ A weak one is not written.
   server answers that a premise with this key already exists, add to the one it names.
 - **A proposal carries its parts.** Add each part under it with `--and <proposal>` (or `--or` for an
   alternative): its sub-goals (`--role goal`), its commitments and open loops as conditions, the facts
-  it rests on, and its questions (`--await authority`). Leave out `--status`: a part is proposed with
+  it rests on, and what only the person can settle (`--await authority`). Leave out `--status`: a part is proposed with
   its goal, spawned with it when the person accepts it, and dismissed with it. A proposal with no parts
   is a small goal: fold it into a bigger one, or leave it out.
 - A dismissed proposal is deleted; do not propose it again unless new evidence changes it.
 
-- Every key is a statement that can be true or false, a question included (see 4). Never a question or a command.
+- Every key is a statement that can be true or false, one blocked on the person included (see 4). Never a question or a command.
 - Cite every proposal's evidence: the log ids in `--context`, a paraphrase in
   `--note`. Use `--said` only for the person's exact words.
 - Under an accepted goal or a proposal: its sub-goals; its commitments as conditions; its open loops; the facts it rests on.
@@ -89,17 +89,17 @@ A weak one is not written.
 - A goal with no activity for 30 days is flagged as possibly dropped; a finished one becomes recently
   finished for 90 days, then is removed.
 
-## 4. Ask only what the evidence could not settle
+## 4. Block on the person only for what the evidence could not settle
 
-Questions are conditions with `--await authority`, under the goal or proposal each bears on, never
+What only the person can settle is a condition with `--await authority`, under the goal or proposal each bears on, never
 loose in the state. **Write each one as a statement, never a question:** the key is what would be true,
 and the person's answer verifies or refutes it. Key "the signed lease is back", not "Has the signed
 lease come back?". Its value is the plain answer still missing ("not yet"); why it
-matters goes in `--note` or `--description`, not the value. Before asking, read the questions already there: one already asked is not asked again. Proposals need
-no confirmation question: accepting or dismissing them is the confirmation. Rank open questions by
+matters goes in `--note` or `--description`, not the value. Before adding one, read those already blocked on the person: one already there is not added again. Proposals need
+no confirmation: accepting or dismissing them is the confirmation. Rank these by
 value: how much the goal matters (deadlines, own effort, recency) times how unsure you are times how much
-of the state hangs on the answer. Ask the most valuable, update, rerank, and stop when the next would
-change little: five at most. Ask now only what changes the next week; record the rest as waiting on the
+of the state hangs on the answer. Block on the most valuable, update, rerank, and stop when the next would
+change little: five at most. Block on the person now only for what changes the next week; record the rest as waiting on the
 person and raise it when that goal comes up. Record each answer with `--said`.
 
 ## 5. Fold duplicates
@@ -121,7 +121,7 @@ When every evidence message is worked in and no duplicate is left:
 
 ```sh
 hwai state:edit "the state reflects the feeds" --status verified \
-  --evidence "<n> evidence messages through <date>: <goals added>, <updated>, <duplicates folded>, <questions deferred>" --state-id <id>
+  --evidence "<n> evidence messages through <date>: <goals added>, <updated>, <duplicates folded>, <left blocked on the person>" --state-id <id>
 ```
 
 A note that some premise is due a challenge may follow a write: it is not this work's, so leave it.

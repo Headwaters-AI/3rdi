@@ -443,7 +443,12 @@ export const register: Register = on => {
     if (!(await read($, me))) return next(e)
     const a = await read($, appAtom)
     const { Box, Text, Button } = $.ui.resolve(e)
-    const show = () => $.ui.open({ id: PANE, title: '3rdI', focus: true, backgroundColor: PAL.ground })
+    // ∴ 3rdI opens the pane fresh: an open source text or field is put away, so a page that could not be drawn
+    // never keeps the pane black
+    const show = async () => {
+      await update($, appAtom, x => ({ ...x, openSource: null, editing: null, confirmLeave: false, sourceDirty: false }))
+      return $.ui.open({ id: PANE, title: '3rdI', focus: true, backgroundColor: PAL.ground })
+    }
     // what waits on the person: the inbox, one read across every face
     const blocked = a.inbox?.blocked ?? []
     const proposals = a.inbox?.proposed.length ?? 0
