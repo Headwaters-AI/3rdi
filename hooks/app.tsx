@@ -357,7 +357,11 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
     const tasked = under.filter(x => x.tasked_to && x.truth !== 'proved')
     const colorOf = new Map<string, string>()
     tasked.forEach((x, i) => { for (const y of under) if (y.number === x.number || y.number.startsWith(`${x.number}.`)) colorOf.set(y.number, TASKS[i % TASKS.length]!) })
+    // a premise whose value points at a draft (hwai feed:send) holds a message waiting to be sent
+    const draftOf = (v: unknown) => v && typeof v === 'object' && typeof (v as { draft?: unknown }).draft === 'string'
+      ? { draft: (v as { draft: string }).draft, ...((v as { approved?: unknown }).approved === true ? { approved: true } : {}) } : {}
     const nodes: BlockNode[] = under.map(x => ({
+      ...draftOf(x.value),
       number: x.number, key: x.key, fill: 0, op: (x.op === 'and' || x.op === 'or') ? x.op : null, goal: x.number === top.number,
       truth: x.truth === 'proved' ? 'proved' : x.await ? 'waits' : colorOf.has(x.number) ? 'working' : 'open',
       color: colorOf.get(x.number),
@@ -450,22 +454,75 @@ export async function loadFeeds($: Api, c: Ctx) {
   const [l, s] = await Promise.all([hwai($, ['feed:list']), hwai($, ['feed:status', '--face', await who($)])])
   if (!l.ok) { await set($, { error: l.error }); return }
   await set($, { feedsLoaded: true })
-  const list = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null }[] | undefined) ?? []
+  const list = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[] }[] | undefined) ?? []
+  const modes = await feedModes($)
   const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean }[] | undefined) ?? [])
   const was = (await read($, app)).feeds
   const feeds: FeedRow[] = list.map(f => {
     const old = was.find(x => x.feed === f.feed)
     const conn = on.find(x => x.feed === f.feed)
     // the server says which feeds are connected: only a pull still running here, or a skip, outlives it
-    if (old && (old.status === 'running' || old.status === 'skipped' || (old.status === 'paused' && conn))) return { ...old, problem: f.problem }
+    const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'] }
+    if (old && (old.status === 'running' || old.status === 'skipped' || (old.status === 'paused' && conn))) return { ...old, ...m, problem: f.problem }
     return {
-      feed: f.feed, title: f.title, blurb: BLURB[f.feed] ?? f.from ?? '', problem: f.problem,
+      feed: f.feed, title: f.title, blurb: BLURB[f.feed] ?? f.from ?? '', problem: f.problem, ...m,
       status: conn ? (conn.disabled ? 'disabled' : conn.last_pull ? 'done' : 'connected') : 'new', phase: conn?.last_pull ? 3 : 0, pct: 0,
       note: conn?.disabled ? DISABLED_NOTE : conn?.last_pull ? nextSync(conn.verified_until ?? null, conn.status) : '',
       due: !!conn && !conn.disabled && !!conn.last_pull && nextSync(conn.verified_until ?? null, conn.status) === 'Sync due.',
     }
   })
   await set($, { feeds })
+}
+// what agents may do with each feed, as this machine keeps it (the CLI's modes file; read when absent)
+async function feedModes($: Api): Promise<Record<string, string>> {
+  try {
+    const r = await $.process.run(['sh', '-c', 'cat "$HOME/.headwaters/modes.json" 2>/dev/null || echo {}'], { timeoutMs: 5000 })
+    return JSON.parse(r.stdout || '{}') as Record<string, string>
+  } catch { return {} }
+}
+export async function setMode($: Api, c: Ctx, feed: string, mode: string) {
+  await setFeed($, feed, { note: mode === 'read' ? 'Setting read only…' : 'Setting… if your browser opens, sign in there.' })
+  const r = await hwai($, ['feed:mode', feed, mode, '--face', await who($)], 330_000)
+  await set($, { modePick: null })
+  if (!r.ok) { await set($, { error: `${feed}: ${r.error}` }) }
+  await loadFeeds($, c)
+}
+// a drafted message: what it says, read on this machine (from the outbox, or the channel's own drafts); never stored
+const DRAFTS = new Map<string, { to: string; subject: string; body: string } | { error: string } | 'loading'>()
+export function draftText($: Api, ref: string) {
+  const d = DRAFTS.get(ref)
+  if (d) return d
+  DRAFTS.set(ref, 'loading')
+  void hwai($, ['feed:outbox', ref]).then(async r => {
+    DRAFTS.set(ref, r.ok ? { to: String(r.data?.to ?? r.data?.thread ?? ''), subject: String(r.data?.subject ?? ''), body: String(r.data?.body ?? '') } : { error: r.error })
+    await set($, {})
+  })
+  return 'loading' as const
+}
+// SEND: the person approves a draft. Held here, or in the channel's drafts, it goes now and the premise is
+// done; held on another machine, the premise is marked approved and that machine sends it on its next check
+export async function sendDraft($: Api, c: Ctx, sid: string, key: string, ref: string) {
+  await set($, { busy: 'Sending…' })
+  const r = await hwai($, ['feed:release', ref], 120_000)
+  if (r.ok) {
+    DRAFTS.delete(ref)
+    await hwai($, ['state:edit', key, '--state-id', sid, '--value', JSON.stringify({ sent: ref }), '--status', 'verified', '--await', 'none', '--said', 'I sent it.'])
+    $.ui.toast('Sent.')
+  } else if (/held on (\S+), not on this machine/.exec(r.error)) {
+    const on = /held on (\S+),/.exec(r.error)![1]
+    await hwai($, ['state:edit', key, '--state-id', sid, '--value', JSON.stringify({ draft: ref, approved: true }), '--said', 'Send it.'])
+    $.ui.toast(`Approved: ${on} sends it on its next check.`)
+  } else await set($, { error: `Send: ${r.error}` })
+  await set($, { busy: null })
+  await reloadGoals($, c, sid)
+}
+// the background check: drafts approved on another machine and held on this one are sent
+export async function sendApproved($: Api, c: Ctx) {
+  const ns = (await read($, app)).goals.flatMap(x => x.nodes.filter(n => n.draft && n.approved).map(n => ({ sid: x.state, key: n.key, ref: n.draft! })))
+  if (!ns.length) return
+  const here = await hwai($, ['feed:outbox'])
+  const held = new Set(((here.data?.drafts as { ref: string }[] | undefined) ?? []).map(d => d.ref))
+  for (const n of ns.filter(n => held.has(n.ref))) await sendDraft($, c, n.sid, n.key, n.ref)
 }
 // one pull at a time per feed; pausing ends its loop, which stops the CLI
 const running = new Map<string, { stop: boolean }>()
@@ -606,7 +663,9 @@ async function connect($: Api, c: Ctx, feed: string) {
   if (!id) return
   // a feed with a sign-in (Gmail) opens the browser and waits for it, up to the CLI's 5 minutes
   await setFeed($, feed, { status: 'running', phase: 0, pct: 0, note: 'Connecting… if your browser opens, sign in there.' })
-  const r = await hwai($, ['feed:connect', feed, '--face', await who($), '--window', '30d'], 330_000)
+  const mode = (await read($, app)).addMode
+  await set($, { addMode: null })
+  const r = await hwai($, ['feed:connect', feed, '--face', await who($), '--window', '30d', ...(mode ? ['--mode', mode] : [])], 330_000)
   if (!r.ok && !/already connected/i.test(r.error)) { await setFeed($, feed, { status: 'error', note: r.error }); return }
   void pull($, c, feed)
   // in set-up, the first feed connected moves on to the goals step: its goals arrive there as proposals, and
@@ -988,6 +1047,8 @@ export async function background($: Api, c: Ctx, paneShown: boolean) {
     await loadFeeds($, c)
     for (const f of (await read($, app)).feeds) if (f.due && f.status === 'done' && !running.has(f.feed)) void pull($, c, f.feed)
   }
+  // drafts approved on another machine and held here go out
+  await sendApproved($, c).catch(() => undefined)
   // with the pane closed only what waits on the person is read: the inbox, in one call
   if (!paneShown) await loadInbox($)
 }
@@ -1262,6 +1323,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     wrap(`ERROR: ${a.error}`, C - 8).forEach((l, i) => out.push([...sp(3), ...(i ? sp(2) : [...link('clear-error', '✕', K.alert, async () => { await set($, { error: null }) }, true), ...sp(1)]), ...(i ? g(l, K.alert) : [...g('ERROR:', K.alert, true), ...g(l.slice(6), K.alert)])]))
   }
 
+  // what agents may do with a feed: each mode, the one in force lit, and what full means
+  const MODE_HINT: Record<string, string> = { read: 'Agents only read it.', drafts: 'Agents write drafts; you send them.', full: 'Agents send for you. Meant for an account of the agent\'s own.' }
+  const modeChoices = (f: FeedRow, inner: number, pick: (m: string) => unknown, now = f.mode ?? 'read'): Row[] => [
+    [...g('Agents may: ', K.dim), ...(f.modes ?? ['read']).flatMap(m => [...btn(`m-${f.feed}-${m}`, m === 'full' ? 'Send' : m === 'drafts' ? 'Draft' : 'Read', m === now, async () => { await pick(m) }), ...sp(1)])],
+    ...ptext(MODE_HINT[now] ?? '', inner, now === 'full' ? K.alert : K.dim),
+  ]
   // a feed: not connected (connect / skip), being read (bar, pause), paused (disconnect, sync), done (next sync)
   const feedBox = (f0: FeedRow, adding = false): Row[] => {
     // the sync flows into goal-writing: the bar's last section works until the goal agent is done
@@ -1270,9 +1337,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const inner = panelW(C, 'screen') - 2
     const name = g(` ${f.title.toUpperCase()}`, K.bright, true)
     if (f.status === 'new') {
-      const conn = btn(`connect-${f.feed}`, 'Connect', true, async () => { await set($, { addFeed: false, addPick: null }); await connect($, c, f.feed) })
+      const conn = btn(`connect-${f.feed}`, 'Connect', true, async () => {
+        if ((f.modes ?? []).length > 1 && !a.addMode) await set($, { addMode: 'drafts' })
+        await set($, { addFeed: false, addPick: null }); await connect($, c, f.feed)
+      })
       const bs = f.problem ? g(' not readable here ', K.dark) : adding ? [...muted(`unpick-${f.feed}`, 'Cancel', async () => { await set($, { addPick: null }) }), ...sp(2), ...conn] : [...btn(`skip-${f.feed}`, 'Skip', false, async () => { await setFeed($, f.feed, { status: 'skipped' }); void afterPulls($, c) }), ...sp(2), ...conn]
-      return panel(C, 'screen', [pbtns(name, bs, inner), ...ptext(f.problem ?? f.blurb, inner, K.dim)], K.feedLine)
+      const choose = adding && !f.problem && (f.modes ?? []).length > 1
+        ? [[], ...modeChoices(f, inner, async (m: string) => { await set($, { addMode: m }) }, a.addMode ?? 'drafts')] : []
+      return panel(C, 'screen', [pbtns(name, bs, inner), ...ptext(f.problem ?? f.blurb, inner, K.dim), ...choose], K.feedLine)
     }
     // DISCUSS puts a starting message about this feed in the chat box, for the person to send
     const talk = btn(`discuss-${f.feed}`, 'Discuss', false, async () => {
@@ -1295,12 +1367,16 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       return [...progress(S, f.phase > i ? 1 : f.phase === i ? f.pct : 0, tick, f.status === 'running' && f.phase === i, f.status === 'paused' ? K.dark : K.prog), ...sp(1)]
     }
     const bar = room >= 12 ? [0, 1, 2, 3].flatMap(seg) : []
-    const head = f.status === 'running' || f.status === 'paused' ? [...name, ...sp(2), ...bar] : name
+    // what agents may do with it: a badge, pressed to choose (only for a feed that can write)
+    const can = (f.modes ?? []).length > 1
+    const badge: Row = can ? [...sp(2), ...link(`mode-${f.feed}`, ` ${f.mode === 'full' ? 'SEND' : (f.mode ?? 'read').toUpperCase()} `, f.mode === 'full' ? K.alert : f.mode === 'drafts' ? K.wait : K.dim, async () => { await set($, { modePick: a.modePick === f.feed ? null : f.feed }) })] : []
+    const head = f.status === 'running' || f.status === 'paused' ? [...name, ...sp(2), ...bar] : [...name, ...badge]
     // the mark before the note says what the feed is doing: a spinner while it reads, never the pen (the pen edits)
     // the note wraps onto as many lines as it needs, and the box grows with it
     const idle = f.status === 'done' || f.status === 'disabled' || f.status === 'connected'
     const noteRows = ptext(f.status === 'paused' ? `Paused. ${f.note}` : idle && f.note ? `◷ ${f.note}` : f.note || ' ', inner, f.status === 'error' ? K.alert : K.dim)
-    return panel(C, 'screen', [pbtns(head, rt, inner), ...noteRows], K.feedLine)
+    const modeRows: Row[] = a.modePick === f.feed ? modeChoices(f, inner, (m: string) => setMode($, c, f.feed, m)) : []
+    return panel(C, 'screen', [pbtns(head, rt, inner), ...modeRows, ...noteRows], K.feedLine)
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
@@ -1658,7 +1734,18 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         }
         rows.push([])
         const discuss = () => unblockDraft($, x, x.waits.filter(w => w.on === p.number))
-        if (waits) {
+        // a message an agent drafted for it: who it goes to, what it says (read on this machine), and SEND
+        if (p.draft && p.truth !== 'proved') {
+          const d = draftText($, p.draft)
+          const held = /^outbox:\/\/([^/]+)\//.exec(p.draft)?.[1]
+          rows.push([...sp(1), ...g('DRAFT', K.wait, true), ...g(typeof d === 'object' && 'to' in d && d.to ? `  to ${d.to}${d.subject ? `, "${d.subject}"` : ''}` : '', K.dim)])
+          const body = d === 'loading' ? 'Reading the draft…' : 'error' in d ? (held ? `Held on ${held}: its text is read there.` : d.error) : d.body
+          for (const l of body.split('\n').flatMap(l => wrap(l, IW - 4)).slice(0, 12)) rows.push([...sp(3), ...g(l, K.text)])
+          rows.push([])
+          if (p.approved) rows.push(right([], [...g(`Approved: ${held ?? 'its machine'} sends it on its next check  `, K.dim), ...btn('discuss-draft', 'Discuss', false, discuss), ...sp(1)], VW - 4))
+          else rows.push(right([], [...g('Ready for you  ', K.wait), ...btn('send-draft', 'Send', false, () => sendDraft($, c, x.state, p.key, p.draft!), undefined, false, K.ink, K.wait), ...sp(2), ...btn('discuss-draft', 'Discuss', false, discuss), ...sp(1)], VW - 4))
+        }
+        else if (waits) {
           rows.push(right([], [...g(`Blocked on ${kind}  `, K.wait), ...btn('unblock-premise', 'Unblock', false, discuss, undefined, false, K.ink, K.wait), ...sp(1)], VW - 4))  // the box's full inside: the button ends one cell from its line
         }
         else {

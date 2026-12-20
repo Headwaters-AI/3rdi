@@ -1,12 +1,16 @@
 // a premise as the map draws it (hooks/blocks.ts BlockNode)
 export type BlockNode = { number: string; key: string; truth: 'proved' | 'working' | 'open' | 'predicted' | 'waits' | 'refuted'; fill: number
-  sprite?: { glyph: string; color: string }; op?: 'and' | 'or' | null; value?: string; color?: string; goal?: boolean }
+  sprite?: { glyph: string; color: string }; op?: 'and' | 'or' | null; value?: string; color?: string; goal?: boolean
+  /** a message an agent drafted for it (hwai feed:send): its pointer, never its text; approved when SEND was pressed on another machine */
+  draft?: string; approved?: boolean }
 export type FeedRow = { feed: string; title: string; blurb: string; problem: string | null
   status: 'new' | 'skipped' | 'connected' | 'running' | 'paused' | 'done' | 'disabled' | 'error'; phase: number; pct: number; note: string
   /** findings the last sync wrote to the state, for the goal step's note */
   found?: number
   /** connected, and its sync is due: the background check pulls it */
-  due?: boolean }
+  due?: boolean
+  /** what agents may do with it on this machine (read, drafts, full), and what it can be */
+  mode?: string; modes?: string[] }
 /** a #thing a state's premises name: where it lives (a URL or a path on this machine) */
 export type Thing = { handle: string; uri: string | null; label: string | null; keys: string[] }
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
@@ -62,6 +66,8 @@ export type App = {
   upd?: { cli: UpdPair | null; mod: UpdPair | null; checked: number
     busy: string | null; error: string | null; restart: boolean; later: string | null; notesOpen?: boolean }
   goalTyped?: boolean                  // ADD GOAL's field holds something, so Add is live
+  addMode?: string | null              // the mode picked for a feed being connected
+  modePick?: string | null             // the feed whose mode choices are open
   addPick?: string | null              // the feed picked from + ADD FEED, shown first with Connect
   /** the face item being edited in place (name, age, gender, speciality, description, attr-<key>) */
   editing?: string | null

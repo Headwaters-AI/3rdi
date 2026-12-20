@@ -2,6 +2,16 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+
+## 0.5.0
+
+Feeds can write as well as read. Needs the hwai CLI 0.3.13.
+
+- Each feed that can write (Gmail, Mail, Messages) shows what agents may do with it: READ, DRAFTS or SEND. Press it to change it. Connecting one asks first, with drafts as the default.
+- When an agent drafts a message for a premise, that premise shows the draft and a SEND button. Pressing SEND sends it and marks the premise done. The draft's text stays in your Gmail drafts or on this machine, never on Headwaters.
+- If you press SEND on another machine, the machine that holds the draft sends it on its next check.
+- Agents can't send a draft or change a feed's mode themselves: 3rdI refuses.
+- A new skill, 3rdi-correspond, tells the agent how to write as you, in the thread the conversation already lives in.
 ## 0.4.10
 
 - Goal writing ends every run by folding duplicates: proposals (and parts) that would be done by the same work become one, so the list no longer fills with near-copies.
