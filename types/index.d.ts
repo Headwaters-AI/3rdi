@@ -27,7 +27,9 @@ export type App = {
   page: 'about' | 'feeds' | 'goals' | 'face' | 'home' | 'account'
   stage: number
   about: { name: string; age: string; gender: string }
-  face: { specialty: string; description: string; attributes: Record<string, string> } | null
+  face: { specialty: string; description: string; attributes: Record<string, string>; locked?: boolean } | null
+  /** the open face's settings box (the gear): lock, delete (asked twice) */
+  faceSettings?: { alias: string; confirmDelete?: boolean } | null
   feeds: FeedRow[]
   /** the feed list has been read at least once */
   feedsLoaded?: boolean
