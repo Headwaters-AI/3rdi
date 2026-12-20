@@ -468,7 +468,8 @@ export async function loadFeeds($: Api, c: Ctx) {
       feed: f.feed, title: f.title, blurb: BLURB[f.feed] ?? f.from ?? '', problem: f.problem, ...m,
       status: conn ? (conn.disabled ? 'disabled' : conn.last_pull ? 'done' : 'connected') : 'new', phase: conn?.last_pull ? 3 : 0, pct: 0,
       note: conn?.disabled ? DISABLED_NOTE : conn?.last_pull ? nextSync(conn.verified_until ?? null, conn.status) : '',
-      due: !!conn && !conn.disabled && !!conn.last_pull && nextSync(conn.verified_until ?? null, conn.status) === 'Sync due.',
+      // due: its sync has lapsed, or it was connected and never read
+      due: !!conn && !conn.disabled && (!conn.last_pull || nextSync(conn.verified_until ?? null, conn.status) === 'Sync due.'),
     }
   })
   await set($, { feeds })
@@ -481,7 +482,8 @@ async function feedModes($: Api): Promise<Record<string, string>> {
   } catch { return {} }
 }
 export async function setMode($: Api, c: Ctx, feed: string, mode: string) {
-  await setFeed($, feed, { note: mode === 'read' ? 'Setting read only…' : 'Setting… if your browser opens, sign in there.' })
+  // only Gmail signs in again (in the browser); Messages and Mail are this Mac's own apps
+  await setFeed($, feed, { note: feed === 'gmail' ? 'Saving… if your browser opens, sign in to Google there.' : 'Saving…' })
   const r = await hwai($, ['feed:mode', feed, mode, '--face', await who($)], 330_000)
   await set($, { modePick: null })
   if (!r.ok) { await set($, { error: `${feed}: ${r.error}` }) }
@@ -1046,7 +1048,7 @@ export async function background($: Api, c: Ctx, paneShown: boolean) {
   if (a.stage < STAGES) return
   if ((a.openFace ?? 'me') === 'me') {
     await loadFeeds($, c)
-    for (const f of (await read($, app)).feeds) if (f.due && f.status === 'done' && !running.has(f.feed)) void pull($, c, f.feed)
+    for (const f of (await read($, app)).feeds) if (f.due && (f.status === 'done' || f.status === 'connected') && !running.has(f.feed)) void pull($, c, f.feed)
   }
   // drafts approved on another machine and held here go out
   await sendApproved($, c).catch(() => undefined)
@@ -1346,8 +1348,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // what agents may do with a feed: each mode, the one in force lit, and what full means
   const MODE_HINT: Record<string, string> = { read: 'Agents only read it.', drafts: 'Agents write drafts; you send them.', full: 'Agents send for you. Meant for an account of the agent\'s own.' }
   const modeChoices = (f: FeedRow, inner: number, pick: (m: string) => unknown, now = f.mode ?? 'read'): Row[] => [
-    [...g('Agents may: ', K.dim), ...(f.modes ?? ['read']).flatMap(m => [...btn(`m-${f.feed}-${m}`, m === 'full' ? 'Send' : m === 'drafts' ? 'Draft' : 'Read', m === now, async () => { await pick(m) }), ...sp(1)])],
-    ...ptext(MODE_HINT[now] ?? '', inner, now === 'full' ? K.alert : K.dim),
+    [...sp(1), ...g('Agents may: ', K.dim), ...(f.modes ?? ['read']).flatMap(m => [...btn(`m-${f.feed}-${m}`, m === 'full' ? 'Send' : m === 'drafts' ? 'Draft' : 'Read', m === now, async () => { await pick(m) }), ...sp(1)])],
+    ...ptext(MODE_HINT[now] ?? '', inner, now === 'full' ? K.wait : K.dim),
   ]
   // a feed: not connected (connect / skip), being read (bar, pause), paused (disconnect, sync), done (next sync)
   const feedBox = (f0: FeedRow, adding = false): Row[] => {
@@ -1371,6 +1373,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const r = await fillChat($, { text: `I want to discuss my ${f.title} feed (${f.note.replace(/^◷ /, '').trim() || f.status}).` })
       if (!r.isFilled) $.ui.toast('Could not reach the chat box')
     })
+    const can = (f.modes ?? []).length > 1
     const rt: Row = writing ? g('GOALS', K.dim)
       : f.status === 'running'
       ? btn(`pause-${f.feed}`, 'Pause', false, async () => { const r = running.get(f.feed); if (r) r.stop = true })
@@ -1387,15 +1390,18 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       return [...progress(S, f.phase > i ? 1 : f.phase === i ? f.pct : 0, tick, f.status === 'running' && f.phase === i, f.status === 'paused' ? K.dark : K.prog), ...sp(1)]
     }
     const bar = room >= 12 ? [0, 1, 2, 3].flatMap(seg) : []
-    // what agents may do with it: a badge, pressed to choose (only for a feed that can write)
-    const can = (f.modes ?? []).length > 1
-    const badge: Row = can ? [...sp(2), ...link(`mode-${f.feed}`, ` ${f.mode === 'full' ? 'SEND' : (f.mode ?? 'read').toUpperCase()} `, f.mode === 'full' ? K.alert : f.mode === 'drafts' ? K.wait : K.dim, async () => { await set($, { modePick: a.modePick === f.feed ? null : f.feed }) })] : []
+    // what agents may do with it: a badge (only for a feed that can write)
+    // what agents may do with it, after its name: ⚙︎ and the mode, one button in the mode's colour, opening FEED SETTINGS
+    const modeFg = f.mode === 'full' ? K.wait : f.mode === 'drafts' ? K.text : K.dim
+    const badge: Row = can && f.status !== 'running' && f.status !== 'paused'
+      ? [...sp(2), ...link(`feed-set-${f.feed}`, ` ⚙︎ ${f.mode === 'full' ? 'SEND' : f.mode === 'drafts' ? 'DRAFT' : 'READ'} `, modeFg, async () => { await set($, { modePick: a.modePick === f.feed ? null : f.feed }) }, true)] : []
     const head = f.status === 'running' || f.status === 'paused' ? [...name, ...sp(2), ...bar] : [...name, ...badge]
     // the mark before the note says what the feed is doing: a spinner while it reads, never the pen (the pen edits)
     // the note wraps onto as many lines as it needs, and the box grows with it
     const idle = f.status === 'done' || f.status === 'disabled' || f.status === 'connected'
     const noteRows = ptext(f.status === 'paused' ? `Paused. ${f.note}` : idle && f.note ? `◷ ${f.note}` : f.note || ' ', inner, f.status === 'error' ? K.alert : K.dim)
-    const modeRows: Row[] = a.modePick === f.feed ? modeChoices(f, inner, (m: string) => setMode($, c, f.feed, m)) : []
+    const modeRows: Row[] = a.modePick === f.feed
+      ? [[], [...sp(1), ...g('FEED SETTINGS', K.bright, true)], ...modeChoices(f, inner, (m: string) => setMode($, c, f.feed, m)), []] : []
     return panel(C, 'screen', [pbtns(head, rt, inner), ...modeRows, ...noteRows], K.feedLine)
   }
   // every tag on any face, sorted

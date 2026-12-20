@@ -404,13 +404,16 @@ export const register: Register = on => {
     if ((await $.env.get('HWAI_3RDI')) === '1') await setDedicated($, true).catch(() => undefined)
     // in the background, every five minutes, signed in: pull the feeds whose sync is due, and (with the pane
     // closed) read Home again, so the line above the chat is current and alerts go out
-    $.clock.every(5 * 60_000, () => {
+    const tick = () => {
       void (async () => {
         if (!(await read($, me))) return
         const shown = (await $.ui.panes()).some(p => p.id === PANE && p.isShown)
         await background($, ctxOf(), shown)
       })().catch(() => undefined)
-    })
+    }
+    // once a minute after it starts too: a session that restarts often (an update, a reload) would otherwise never reach the five
+    $.clock.after(60_000, tick)
+    $.clock.every(5 * 60_000, tick)
     // the virtual models slide's clock; it only moves while that slide is the newest
     $.clock.every(ANIM_MS, () => { if (animOn) void update($, anim, n => n + 1) })
     // while checkout shows and is unpaid, ask the account every few seconds whether it went through
@@ -427,7 +430,7 @@ export const register: Register = on => {
   // sending a draft and choosing what agents may do with a feed are the person's: an agent's own call is refused
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const cmd = e.command ?? ''
-    if (/\bhwai\s+feed:(release|mode)\b|\bhwai\s+feed:connect\b[^\n|;&]*--mode/.test(cmd))
+    if (/\bhwai\s+feed:release\b|\bhwai\s+feed:mode\b[^\n|;&]*\b(read|drafts|full)\b|\bhwai\s+feed:connect\b[^\n|;&]*--mode/.test(cmd))
       return { deny: 'Only the person sends a draft or changes what agents may do with a feed. Leave the draft on its premise (blocked on them) and tell them it is ready: they press SEND in 3rdI.' }
     return next(e)
   })
