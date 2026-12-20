@@ -2,6 +2,12 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.4.9
+
+- FACE SETTINGS: a ⚙︎ beside an open face's ✕ opens a box to lock, unlock or delete the face. Delete asks again before it acts; ~me cannot be deleted.
+- A locked face shows LOCKED in the gear's place, has no ✎ and no + DETAIL, and its ADD SOURCE is dim with a note to unlock it.
+- ADD GOAL: new wording, and its field runs the full width.
+
 ## 0.4.8
 
 - MERGE notices when the proposal is already there: it says which premise already says it, and offers to dismiss the proposal. You can still place it yourself.

@@ -127,7 +127,8 @@ export type Sg = {
   reveals?: { scope: string; w: number; rows: Row[] }[]
 }
 export type Row = Sg[]
-const len = (s: string) => [...s].length
+// cells: a variation selector (U+FE0E, U+FE0F) only says how the mark before it is drawn, and takes none
+const len = (s: string) => [...s].filter(ch => ch !== '\uFE0E' && ch !== '\uFE0F').length
 export const width = (r: Row) => r.reduce((n, s) => n + (s.input ? s.input.w : s.block ? s.block.w : len(s.t)), 0)
 // how many terminal lines a row takes: one, or its tallest field or block
 export const rowH = (r: Row): number => Math.max(1, ...r.map(s => s.input ? (s.input.rows ?? 1) : s.block ? s.block.rows.reduce((n, x) => n + rowH(x), 0) : 1))
@@ -401,7 +402,7 @@ export async function loadAbout($: Api, c: Ctx) {
   for (const k of ['name', 'age', 'gender']) GEN.set(k, (GEN.get(k) ?? 0) + 1)
   await set($, {
     about: { name: String(f.data.name ?? ''), age: String(a.age ?? ''), gender: String(a.gender ?? '') },
-    face: { specialty: String(f.data.specialty ?? ''), description: String(f.data.description ?? ''), attributes: attrs },
+    face: { specialty: String(f.data.specialty ?? ''), description: String(f.data.description ?? ''), attributes: attrs, locked: !!f.data.read_only },
     stateId: (typeof st === 'string' ? st : st?.id) ?? null,
   })
 }
@@ -723,6 +724,15 @@ async function suggestPlace($: Api, y: GoalInfo, goal: GoalInfo) {
   if (pick && !goal.nodes.some(n => n.number === pick!.number)) pick = { number: goal.number, why: pick.why, same: false }
   const m = (await read($, app)).merge
   if (m?.step === 'suggest' && m.goal === goal.key) await set($, { merge: { ...m, thinking: false, suggestion: pick } })
+}
+// ⚙︎ settings: lock or unlock a face (it still reads and chats, but nothing in it changes), or delete it
+async function faceAct($: Api, c: Ctx, alias: string, act: 'lock' | 'unlock' | 'delete') {
+  await set($, { busy: act === 'delete' ? 'Deleting…' : act === 'lock' ? 'Locking…' : 'Unlocking…', error: null })
+  const r = await hwai($, act === 'delete' ? ['face:delete', alias, '--yes'] : [`face:${act}`, alias])
+  await set($, { busy: null, error: r.ok ? null : r.error })
+  if (!r.ok) return
+  if (act === 'delete') { await set($, { faceSettings: null }); await openFaceAt($, c, null); await loadHome($, c) }
+  else await loadAbout($, c)
 }
 async function reloadGoals($: Api, c: Ctx, sid: string) {
   const g2 = await loadGoals($, c, sid)
@@ -1725,7 +1735,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // the face: its card, then name, age and gender beside it; under it, the description, then every other
   // detail found, key beside value. Each editable item has a faint ✎ by its key: pressed, its value becomes
   // a field and the pen a ↵ that saves it, as Return does; Escape, or pressing anything else, drops it
-  const pen = (k: string, save: (v: string) => Promise<boolean>): Row => a.editing === k
+  // a locked face cannot change, so it has no pens
+  const pen = (k: string, save: (v: string) => Promise<boolean>): Row => a.face?.locked ? [] : a.editing === k
     ? link(`ed-ok-${k}`, ' ↵', K.dim, async () => { const v = DRAFT.get(k); if (v === undefined || await save(v)) { GROWN.clear(); await set($, { editing: null, editRows: null }) } }).map(x => ({ ...x, name: 'Save' }))
     : link(`ed-pen-${k}`, ' ✎', K.dark, async () => { await openEdit(k) }).map(x => ({ ...x, name: `Edit ${k}` }))
   // a field holds the value where it was drawn, at the same width; a multi-line one is as tall as its text
@@ -1982,7 +1993,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       lastLines = ls.length
       ls.forEach((l, i) => out.push([...sp(3), ...(i ? sp(KW) : pad(head, KW)), ...g(l, K.text)]))
     }
-    if (unset.length) {
+    if (unset.length && !a.face?.locked) {
       if (lastLines === 1) out.push([])
       out.push([...sp(3), ...link('add-detail', a.addDetail ? '- DETAIL' : '+ DETAIL', K.dim, async () => { await set($, { addDetail: !a.addDetail }) }, true)])
       if (a.addDetail) for (const k of unset) out.push([...sp(5), ...link(`add-detail-${k}`, k.charAt(0).toUpperCase() + k.slice(1), K.text, async () => {
@@ -2006,7 +2017,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const all = open.length
       ? [...muted('delete-all', '✕ Delete all', async () => { await set($, { confirmDeleteAll: true }) }), ...sp(2), ...btn('compile-all', '↑ Compile all', true, async () => { for (const s of open) await compile($, c, s) })]
       : []
-    const add = withAdd && !a.addSource ? btn('add-source', 'Add source', false, async () => { await set($, { addSource: { step: 1, medium: null, type: null, perspective: null, title: '', path: '', from: null, content: null, msgs: [], compile: null, busy: null } }); await loadMedia($); await set($, {}) }) : []
+    // a locked face shows ADD SOURCE drawn dim, pressing nothing, and says why
+    const add = withAdd && !a.addSource && a.face?.locked ? [...g(' ADD SOURCE ', K.dark, true, K.field), ...g('  Unlock this face to add sources', K.dim)]
+      : withAdd && !a.addSource ? btn('add-source', 'Add source', false, async () => { await set($, { addSource: { step: 1, medium: null, type: null, perspective: null, title: '', path: '', from: null, content: null, msgs: [], compile: null, busy: null } }); await loadMedia($); await set($, {}) }) : []
     // while ADD SOURCE is open its box takes this row's place, so it opens where + Add source was
     if ((open.length || withAdd) && !(withAdd && a.addSource)) out.push([], right([...sp(3), ...add], all.length ? [...all, ...sp(3)] : [], C))
     if (withAdd && a.addSource) {
@@ -2493,8 +2506,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             await set($, { addGoal: false, goalTyped: false }); await loadHome($, c)
             return true
           }
-          const rows: Row[] = [[], ...ptext('What do you want to achieve? Say it as the outcome, in a line.', inner - 2, K.text).map(r => [...sp(1), ...r]), [],
-            [...g(' Goal  ', K.dim), ...field(gk, '', inner - 9, async v => { DRAFT.set(gk, v); return add() }, 'the goal', true, undefined, 120)], [],
+          const rows: Row[] = [[], ...ptext('What do you want to achieve? Write the outcome you want to be true in a single line below.', inner - 2, K.text).map(r => [...sp(1), ...r]), [],
+            [...sp(2), ...field(gk, '', inner - 4, async v => { DRAFT.set(gk, v); return add() }, 'the goal', true, undefined, 120)], [],
             pbtns(a.busy ? g(` ${a.busy}`, K.dim) : [], a.busy ? [] : a.goalTyped ? btn('goal-add', 'Add', true, add) : g(' ADD ', K.dark, true, K.field), inner)]
           out.push([], ...panel(C, 'content', rows, K.line, g(' ADD GOAL ', K.bright, true), xBtn('goal-close', async () => { DRAFT.delete(gk); await set($, { addGoal: false, goalTyped: false }) })))
           if (filtRow.length) out.push([], right([], filtRow, C))
@@ -2525,7 +2538,33 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       inner.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C - 4, 1))  // one cell in from the line, one cell clear of the right line
       inner.push([])
     }
-    out.push([], ...panel(C, 'screen', inner, K.face, title, faceOpen && !isOpen && !a.openSource ? xBtn(`close-face-${f.alias}`, openFace, K.faceText, K.face)
+    // ⚙︎ beside the X: the face's settings, in a box above everything else on the board
+    if (faceOpen && !isOpen && !a.openSource && a.faceSettings?.alias === f.alias) {
+      // drawn like ADD GOAL: the same panel, a blank row above and below, text one cell in from the title
+      // sized as the face's contents are: two columns wider, nested, then moved back one
+      const wide = C; C = wide - 2; NESTED = true
+      const fs = a.faceSettings, locked = !!a.face?.locked, iw = panelW(C, 'content') - 2
+      const txt = (t: string, fg: string) => ptext(t, iw - 2, fg).map(r => [...sp(1), ...r])
+      const head = (t: string, fg = K.bright) => g(`  ${t}`, fg, true)
+      const rows: Row[] = [[],
+        pbtns(head('Lock'), btn(`face-lock-${f.alias}`, locked ? 'Unlock' : 'Lock', false, () => faceAct($, c, f.alias, locked ? 'unlock' : 'lock')), iw),
+        ...txt(locked ? `~${f.alias} is locked: it still reads and chats, but nothing in it can change until you unlock it.`
+          : `Locking ~${f.alias} keeps it as it is: it still reads and chats, but its sources, goals and details cannot change until you unlock it.`, K.dim), []]
+      if (f.alias === 'me') rows.push(head('Delete'), ...txt('~me is your default face, it cannot be deleted.', K.dim))
+      else if (fs.confirmDelete) rows.push(head('Delete', K.alert), ...txt(`Delete ~${f.alias} for good? Its sources, goals and feeds go with it, and this cannot be undone.`, K.text), [],
+        pbtns([], [...muted(`face-del-no-${f.alias}`, 'Cancel', async () => { await set($, { faceSettings: { alias: f.alias } }) }), ...sp(2),
+          ...btn(`face-del-yes-${f.alias}`, a.busy ?? 'Confirm delete', false, () => faceAct($, c, f.alias, 'delete'), undefined, false, K.ink, K.alert)], iw))
+      else rows.push(pbtns(head('Delete'), muted(`face-del-${f.alias}`, 'Delete', async () => { await set($, { faceSettings: { alias: f.alias, confirmDelete: true } }) }), iw),
+        ...txt(`Deletes ~${f.alias} and everything in it, for good.`, K.dim))
+      rows.push([])
+      const sbox = panel(C, 'content', rows, K.line, g(' FACE SETTINGS ', K.bright, true), xBtn(`face-set-close-${f.alias}`, async () => { await set($, { faceSettings: null }) })).map(unindent)
+      C = wide; NESTED = false
+      inner.unshift([], ...sbox)
+    }
+    // a locked face shows LOCKED in the gear's place; pressed, it opens the same settings
+    const gear: Row = [{ t: a.face?.locked ? ' LOCKED ' : ' ⚙︎ ', fg: K.faceText, bg: K.face, b: true, k: `face-set-${f.alias}`, name: 'Settings',
+      on: async () => { await set($, { faceSettings: a.faceSettings?.alias === f.alias ? null : { alias: f.alias } }) } }]
+    out.push([], ...panel(C, 'screen', inner, K.face, title, faceOpen && !isOpen && !a.openSource ? [...gear, ...sp(1), ...xBtn(`close-face-${f.alias}`, async () => { await set($, { faceSettings: null }); await openFace() }, K.faceText, K.face)]
       : !faceOpen && !isOpen ? [{ t: ' + ', fg: K.faceText, bg: K.face, b: true, k: `face-${f.alias}`, name: `Open ~${f.alias}`, on: openFace }] : undefined))
   }
   if (view === 'faces' && !focus && a.faces.length) out.push([], ...grid(a.faces.map(f => card(f, 25, true)), C, 3))
