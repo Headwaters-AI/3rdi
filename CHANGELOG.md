@@ -4,6 +4,17 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.5.4
+
+Needs the hwai CLI 0.3.15.
+
+- Changing Gmail between READ and DRAFT or SEND keeps your sign-in until Google gives the new one. While 3rdI waits, the feed says so; if you do not finish in the browser, Gmail stays where it was and the feed tells you.
+- Picking another mode while one is waiting goes with your newer pick.
+- A feed does not start syncing while its FEED SETTINGS are open or a mode change is waiting; it syncs on the next check after.
+- FILTER's tags can be **Any of these** or **None of these**: choose tags to show, or tags to leave out.
+- FILTER's spacing is roomier, and its clear button reads **Clear filters**.
+- While a feed's findings are being turned into goals, it says so; after, it says how many goals were proposed last sync.
+
 ## 0.5.3
 
 - A feed that cannot be read now says why, in place of a lone "{".
