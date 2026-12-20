@@ -77,6 +77,8 @@ test('sign up: the form asks for a username, an email and a password, and back r
     const argv = [...(e as unknown as { argv: readonly string[] }).argv]
     calls.push(argv)
     if (argv[0] === 'open') { browsed = true; return ran(0, '') }
+    // the CLI is installed (3rdI installs it only when it is missing)
+    if (argv[0] === 'sh' && String(argv[2] ?? '').includes('command -v hwai')) return ran(0, '/usr/local/bin/hwai\n')
     if (argv[1] === 'account:register') return argv.includes('taken')
       ? ran(2, '', 'Error: Registration failed (409): That username is taken.')
       : out({ status: 'registered', user_id: 'u1', checkout_url: 'https://pay.example/act', plan: 'free' })
