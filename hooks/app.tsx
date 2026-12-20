@@ -591,7 +591,12 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }): 
     await setFeed($, feed, { status: 'error', note: /feed:connect/.test(p.error) ? 'Google has ended this sign-in. Sign in again to keep reading.' : p.error }); return 'failed'
   }
   const plan = p.data as unknown as Plan
-  if (!plan.batches?.length) { await setFeed($, feed, { status: 'done', phase: 3, pct: 1, note: 'Nothing new since the last read.' }); return 'ok' }
+  if (!plan.batches?.length) {
+    // nothing to sort: applying no answers still records the read, or the feed stays due and is read again at every check
+    const e = await hwai($, ['feed:pull', feed, '--face', await who($), '--apply', '-', '--stage'], 120_000, JSON.stringify({ plan: plan.plan, batches: [] }))
+    if (!e.ok) { await setFeed($, feed, { status: 'error', note: e.error }); return 'failed' }
+    await setFeed($, feed, { status: 'done', phase: 3, pct: 1, found: 0, note: 'Nothing new since the last read.' }); return 'ok'
+  }
   const B = plan.batches.length
   await setFeed($, feed, { phase: 1, pct: 0, note: `${plural(plan.conversations, 'conversation')} to sort, in ${plural(B, 'batch', 'batches')}, by your own model.` })
   const ask = async (system: string, prompt: string) => {
@@ -737,6 +742,8 @@ async function afterPulls($: Api, c: Ctx) {
   // wait only for feeds still reading; a feed never connected (Notes left alone) must not hold the goals back
   if (a.feeds.some(f => f.status === 'running')) { await unmark(); return }
   if (!a.feeds.some(f => f.status === 'done')) { await unmark(); return }
+  // nothing found by any feed: no goal writer to start
+  if (!a.feeds.some(f => f.status === 'done' && (f.found ?? 1) > 0)) { await unmark(); return }
   mapping = true
   // another session or tab is writing this state's goals: its run reads the evidence this one would have
   if (!await takeLease($, a.stateId).catch(() => false)) { mapping = false; await unmark(); return }

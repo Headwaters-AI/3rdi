@@ -1,6 +1,6 @@
 {
   "name": "3rdi",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "3rdi: your goals as a map that grows, on Headwaters",
   "types": "./types/index.d.ts"
 }
