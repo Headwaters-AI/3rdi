@@ -4,6 +4,11 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.5.5
+
+- A feed read that finds nothing new is still recorded, so the feed is not read again at every check.
+- The agent that turns findings into goals starts only when a feed found something.
+
 ## 0.5.4
 
 Needs the hwai CLI 0.3.15.
