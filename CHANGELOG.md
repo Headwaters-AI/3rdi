@@ -7,6 +7,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.6.2
 
 - A feed this machine cannot read yet has **Set up**: it asks your agent to walk you through what it needs (an app, a permission, an export).
+- Style material (everyday messages a feed sync keeps so your face learns how you write) shows **style** in Sources, with no Compile or Delete; Compile all and Delete all leave it out. A compile the server refuses now says why.
 - FILTER keeps None of these after 3rdI reloads.
 - The Headwaters skill banner appears on the first check after an update, without waiting an hour.
 

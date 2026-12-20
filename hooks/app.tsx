@@ -936,6 +936,7 @@ export async function loadSources($: Api, c: Ctx) {
       id, type: x.type === 'thread' ? 'thread' : 'document', title: String(x.label ?? x.title ?? id).replace(/\.txt$/, ''),
       from: String(x.feed ?? (x.medium ? 'Upload' : 'Upload')), kind: KIND[String(x.type)] ?? String(x.type ?? ''),
       tokens: Number(x.token_count ?? 0), status: String(x.compile_status ?? x.status ?? ''), pct: Number(x.progress ?? 0), answered: old?.answered ?? null,
+      style: x.compile_blocked_reason === 'corpus_thread',
     }
   })
   await set($, { sources })
@@ -977,7 +978,11 @@ async function saveSource($: Api, c: Ctx, text: string) {
 }
 async function compile($: Api, c: Ctx, s: Source) {
   await update($, app, a => ({ ...a, sources: a.sources.map(x => (x.id === s.id ? { ...x, answered: 'compile' as const, status: 'queued' } : x)) }))
-  void hwai($, [`face:${s.type === 'thread' ? 'thread' : 'doc'}:make`, s.id], 600_000).then(() => loadSources($, c))
+  void hwai($, [`face:${s.type === 'thread' ? 'thread' : 'doc'}:make`, s.id], 600_000).then(async r => {
+    if (!r.ok) await set($, { error: `Could not compile ${s.title}: ${r.error}` })
+    await update($, app, a => ({ ...a, sources: a.sources.map(x => (x.id === s.id && !r.ok ? { ...x, answered: null } : x)) }))
+    await loadSources($, c)
+  })
 }
 async function remove($: Api, c: Ctx, s: Source) {
   const r = await hwai($, [`face:${s.type === 'thread' ? 'thread' : 'doc'}:delete`, s.id, '--yes'])
@@ -2309,7 +2314,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   }
   // SOURCE TEXT: what will be compiled; ↑ compiles an item, the bin deletes it
   const sourcesSect = (withAdd = false) => {
-    const open = a.sources.filter(s => !s.answered && s.status === 'not_compiled')
+    const open = a.sources.filter(s => !s.answered && !s.style && s.status === 'not_compiled')
     // Delete all asks first, in a panel like UNSAVED CHANGES; while it shows, only its two buttons can be pressed
     if (a.confirmDeleteAll && open.length) {
       const inner = panelW(C, 'content') - 2, n = open.length
@@ -2416,7 +2421,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const t = len(s.title) <= tw - 2 ? s.title : `${[...s.title].slice(0, tw - 3).join('')}…`
       const left = [...sp(3), ...g(t.padEnd(tw), K.text), ...g(s.kind.padEnd(8), K.dim), ...g(`${(s.tokens / 1000).toFixed(1)}k`.padStart(8), K.dim)]
       let rt: Row
-      if (s.status === 'not_compiled' && !s.answered) rt = [...muted(`d-${s.id}`, '✕', () => remove($, c, s)).map(x => ({ ...x, name: 'Delete' })), ...btn(`c-${s.id}`, '↑', true, () => compile($, c, s), 'Compile')]
+      // style material: kept for how the face writes, never compiled on its own, so no buttons
+      if (s.style) rt = g((' style').padEnd(BW), K.dark)
+      else if (s.status === 'not_compiled' && !s.answered) rt = [...muted(`d-${s.id}`, '✕', () => remove($, c, s)).map(x => ({ ...x, name: 'Delete' })), ...btn(`c-${s.id}`, '↑', true, () => compile($, c, s), 'Compile')]
       else if (s.status === 'compiled') rt = g((' done').padEnd(BW), K.dark)
       else rt = progress(BW, s.pct, tick)
       // ' ✎ ': its hover lights a cell either side of the pen
@@ -2505,7 +2512,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     return out
   }
   if (a.page === 'face') {
-    const answered = a.sources.every(s => s.answered || s.status !== 'not_compiled')
+    const answered = a.sources.every(s => s.answered || s.style || s.status !== 'not_compiled')
     out.push([]); note(answered && a.sources.length ? SETUP.faceDone! : SETUP.face!,
       answered ? btn('finish', 'Finish', true, go('home', { stage: STAGES, open: null, selected: null })) : g(' FINISH ', K.dark, true, K.field))
     // the last thing set-up asks: how 3rdI tells you something needs you (both off until you choose)
@@ -2523,7 +2530,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     proposalsSect(a.goals)
     sect('MY FEEDS', g(`${a.feeds.filter(f => f.status === 'done' || f.status === 'running').length} connected`, K.dim))
     feedsList(a.feeds)
-    return a.confirmDeleteAll && a.sources.some(s => !s.answered && s.status === 'not_compiled') ? lockBut(out, 'dall-') : out
+    return a.confirmDeleteAll && a.sources.some(s => !s.answered && !s.style && s.status === 'not_compiled') ? lockBut(out, 'dall-') : out
   }
 
   // ---------------- after set-up

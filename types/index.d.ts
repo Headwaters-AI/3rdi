@@ -26,7 +26,8 @@ export type FaceInfo = { alias: string; name: string; specialty: string; stateId
 /** the FACES home's filter: any of these visibilities, and any of these tags (each group empty: no condition) */
 export type FaceFilter = { vis: ('private' | 'shared' | 'public')[]; tags: string[]; without?: boolean }  // without: the tags chosen are left out
 export type Source = { id: string; type: 'document' | 'thread'; title: string; from: string; kind: string; tokens: number; status: string; pct: number
-  answered: 'compile' | 'delete' | null }
+  answered: 'compile' | 'delete' | null
+  style?: boolean }  // style material a feed sync stored: it shapes how the face writes and is never compiled on its own
 // a part's installed and newest versions, with the notes of each release between them, newest first
 // the Headwaters skill on this machine: its folder, whether Claude Code installed it as a plugin, and whether it has what 3rdI's agents read
 export type SkillAt = { dir: string; plugin: boolean; ready: boolean }
