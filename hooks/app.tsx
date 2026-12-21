@@ -813,8 +813,10 @@ const json = (t: string): Record<string, unknown> => {
   const a = t.indexOf('{'), b = t.lastIndexOf('}')
   try { return JSON.parse(a >= 0 && b > a ? t.slice(a, b + 1) : t) as Record<string, unknown> } catch { return {} }
 }
-type Plan = { plan: string; conversations: number; system: Record<'route' | 'separate' | 'extract', string>
-  batches: { route: string; separate: { key: string; text: string }[]; extract: { key: string; text: string }[] }[] }
+type Plan = { plan: string; conversations: number; system: Record<'route' | 'separate' | 'extract', string> & { summarize?: string }
+  batches: { route: string; separate: { key: string; text: string }[]; extract: { key: string; text: string }[] }[]
+  // conversations uploaded before: each needs a summary that opens its next part
+  summarize?: { key: string; text: string }[] }
 // the CLI reads the feed and says what to ask (--plan); this session's model answers, on the person's own plan;
 // the CLI then checks the answers and does the rest (--apply). Nothing goes through Headwaters to sort.
 async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }, again = true): Promise<'ok' | 'failed' | 'unsupported'> {
@@ -872,9 +874,23 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }, a
   await Promise.all(Array.from({ length: Math.min(3, B) }, worker))
   if (flag.stop) return 'failed'
   if (failed) { await setFeed($, feed, { status: 'error', note: `Sorting stopped: ${failed}. Sync to try again.` }); return 'failed' }
+  // a conversation that continues one uploaded before opens its next part with a summary of what came before
+  const summaries: Record<string, { summary: string }> = {}
+  const todo = plan.system.summarize ? plan.summarize ?? [] : []
+  if (todo.length) await setFeed($, feed, { note: `Summing up ${plural(todo.length, 'conversation')} that went on.` })
+  try {
+    await Promise.all(todo.map(async x => {
+      const r = await $.model.complete({ model: 'haiku', system: plan.system.summarize!, prompt: x.text, maxTokens: 2000 })
+      if (!r.isAnswered) throw new Error(`no summary (${r.reason})`)
+      let sum = r.text.trim()
+      try { const j = json(r.text); if (typeof j.summary === 'string') sum = j.summary } catch { /* the plain text is the summary */ }
+      summaries[x.key] = { summary: sum }
+    }))
+  } catch (e) { await setFeed($, feed, { status: 'error', note: `Sorting stopped: ${(e as Error).message}. Sync to try again.` }); return 'failed' }
+  if (flag.stop) return 'failed'
   await setFeed($, feed, { phase: 2, pct: 0.5, note: 'Sending what was found to your state and face.' })
   // the answers go by standard input: nothing taken from the person's messages is written to disk
-  const body = JSON.stringify({ plan: plan.plan, batches: answers })
+  const body = JSON.stringify({ plan: plan.plan, batches: answers, summaries })
   let a = await hwai($, ['feed:pull', feed, '--face', await who($), '--apply', '-', '--stage'], 300_000, body)
   if (!a.ok && /--stage/.test(a.error)) a = await hwai($, ['feed:pull', feed, '--face', await who($), '--apply', '-'], 300_000, body)
   // the feed moved while it was being sorted (a message came in): read and sort it again, once
