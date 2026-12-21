@@ -817,7 +817,7 @@ type Plan = { plan: string; conversations: number; system: Record<'route' | 'sep
   batches: { route: string; separate: { key: string; text: string }[]; extract: { key: string; text: string }[] }[] }
 // the CLI reads the feed and says what to ask (--plan); this session's model answers, on the person's own plan;
 // the CLI then checks the answers and does the rest (--apply). Nothing goes through Headwaters to sort.
-async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }): Promise<'ok' | 'failed' | 'unsupported'> {
+async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }, again = true): Promise<'ok' | 'failed' | 'unsupported'> {
   await setFeed($, feed, { status: 'running', phase: 0, pct: 0, note: 'Reading on this computer.' })
   const p = await hwai($, ['feed:pull', feed, '--face', await who($), '--plan'], 180_000)
   if (!p.ok) {
@@ -877,6 +877,8 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }): 
   const body = JSON.stringify({ plan: plan.plan, batches: answers })
   let a = await hwai($, ['feed:pull', feed, '--face', await who($), '--apply', '-', '--stage'], 300_000, body)
   if (!a.ok && /--stage/.test(a.error)) a = await hwai($, ['feed:pull', feed, '--face', await who($), '--apply', '-'], 300_000, body)
+  // the feed moved while it was being sorted (a message came in): read and sort it again, once
+  if (!a.ok && again && /moved since --plan/.test(a.error)) return sortHere($, c, feed, flag, false)
   if (!a.ok) { await setFeed($, feed, { status: 'error', note: a.error }); return 'failed' }
   const f = ((a.data?.feeds as Record<string, unknown>[] | undefined)?.[0] ?? a.data ?? {}) as Record<string, unknown>
   await setFeed($, feed, { found: Number((f.counts as Record<string, number> | undefined)?.evidence ?? 0), note: String(f.summary ?? 'Sorted by your own model.').replace(/(\d{4}-\d\d-\d\d)T(\d\d:\d\d)[0-9:.]*Z/g, '$1 $2') })

@@ -48,8 +48,10 @@ async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdi
     const i = res.stdout.indexOf('{'), j = res.stdout.lastIndexOf('}')
     if (i >= 0 && j > i) try { data = JSON.parse(res.stdout.slice(i, j + 1)) as Record<string, unknown> } catch { /* not JSON */ }
   }
-  // the CLI's own message, without its "Error:" and any "(409):" status before it
-  const e = data?.error
+  // the CLI's own message, without its "Error:" and any "(409):" status before it. A pull reports each feed in
+  // feeds[]: one that stopped says why in its summary, and the command's own JSON has no error of its own
+  const stopped = (data?.feeds as { ok?: boolean; summary?: string; error?: string }[] | undefined)?.find(f => f.ok === false)
+  const e = data?.error ?? stopped?.summary ?? stopped?.error
   const raw = ((typeof e === 'string' ? e : (e as { message?: string } | undefined)?.message) ?? (res.stderr || res.stdout)).replace(/\u001b\[[0-9;]*m/g, '')
   // oclif puts its own errors on a line that starts with › ("› Error: Command x not found."): keep that one,
   // drop the › hint lines after it ("› See more help with --help") and stack frames
@@ -57,5 +59,5 @@ async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdi
   const lines = raw.split('\n').map(x => x.trim()).filter(x => x && !/^at /.test(x) && !/^[{}\[\],]+$|^"[a-z_]+":/.test(x))
   const line = lines.find(x => !x.startsWith('›')) ?? lines.find(x => /^›\s*Error:/.test(x))?.replace(/^›\s*/, '') ?? 'Something went wrong.'
   const error = line.replace(/^(Error|›)\s*:?\s*/, '').replace(/^[^:]*\(\d{3}\):\s*/, '').replace(/^HTTP \d{3}:\s*/, '')
-  return { ok: res.exitCode === 0 && !data?.error, data, error }
+  return { ok: res.exitCode === 0 && !data?.error && !stopped, data, error }
 }
