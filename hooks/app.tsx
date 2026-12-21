@@ -2019,14 +2019,16 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const hit = (s: string) => !q || s.toLowerCase().includes(q)
       const ours = choices.filter(f => hit(f.title))
       const theirs = conns.filter(x => hit(x.name) && !a.feeds.some(f => f.feed === `connector:${x.server}` && f.status !== 'new'))
+      // a connector being added: the box holds only it, its trust and Cancel / Connect
+      const one = a.trustPick?.startsWith('connector:') ? conns.find(x => `connector:${x.server}` === a.trustPick) : undefined
       const rows: Row[] = [[]]
-      if (choices.length + conns.length > 25) rows.push([...sp(1), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Filter', w: inner - 2,
+      if (!one && choices.length + conns.length > 25) rows.push([...sp(1), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Filter', w: inner - 2,
         change: async (v: string) => { await set($, { addFilter: v }) }, submit: () => undefined } }], [])
-      rows.push([...sp(1), ...g('ON THIS MAC', K.bright, true)])
-      for (const f of ours) rows.push([...sp(1), ...link(`pick-${f.feed}`, ` ${f.title.toUpperCase()} `, K.dim, async () => { await set($, { addPick: f.feed, addFeed: false, addFilter: '' }) })])
-      if (!ours.length) rows.push([...sp(2), ...g(q ? 'None match.' : 'Every feed here is connected.', K.dark)])
-      rows.push([], [...sp(1), ...g('YOUR CONNECTORS', K.bright, true)])
-      for (const x of theirs) {
+      if (!one) rows.push([...sp(1), ...g('ON THIS MAC', K.bright, true)])
+      if (!one) for (const f of ours) rows.push([...sp(1), ...link(`pick-${f.feed}`, ` ${f.title.toUpperCase()} `, K.dim, async () => { await set($, { addPick: f.feed, addFeed: false, addFilter: '' }) })])
+      if (!one && !ours.length) rows.push([...sp(2), ...g(q ? 'None match.' : 'Every feed here is connected.', K.dark)])
+      if (!one) rows.push([], [...sp(1), ...g('YOUR CONNECTORS', K.bright, true)])
+      for (const x of one ? [one] : theirs) {
         const choosing = a.trustPick === `connector:${x.server}`
         const act = !x.signedIn
           ? btn(`conn-in-${x.server}`, 'Sign in', false, async () => { await $.command.run({ command: 'mcp' }) })
@@ -2034,10 +2036,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
               ...btn(`conn-go-${x.server}`, 'Connect', true, () => useConnector($, c, x.server))]
           : btn(`conn-use-${x.server}`, 'Use', false, async () => { await set($, { trustPick: `connector:${x.server}`, addTrust: 'some' }) })
         rows.push(pbtns([...sp(1), ...g(` ${x.name.toUpperCase()} `, K.dim, true), ...g(` ${x.source}`, K.dark)], act, inner))
-        if (choosing) rows.push(...trustLines(`conn-${x.server}`, a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }), [])
+        if (choosing) rows.push([], ...trustLines(`conn-${x.server}`, a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }))
       }
-      if (!theirs.length) rows.push([...sp(2), ...g(q ? 'None match.' : 'No connectors in this session yet.', K.dark)])
-      rows.push([], [...sp(1), ...g('MORE', K.bright, true)],
+      if (!one && !theirs.length) rows.push([...sp(2), ...g(q ? 'None match.' : 'No connectors in this session yet.', K.dark)])
+      if (one) rows.push([])
+      else rows.push([], [...sp(1), ...g('MORE', K.bright, true)],
         [...sp(1), ...link('browse-connectors', ' BROWSE CONNECTORS ', K.dim, async () => {
           try { await $.process.run(['open', 'https://claude.ai/settings/connectors'], { timeoutMs: 10_000 }) } catch { $.ui.toast('Could not open a browser') }
         }), ...sp(2), ...link('browse-plugins', ' BROWSE PLUGINS ', K.dim, async () => { await $.command.run({ command: 'plugin' }) })], [])
@@ -2943,7 +2946,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // while signing in, 3rdI asks the account which step it is on: until it answers, no step is drawn (a step that
   // shows for a second and then gives way to Home is the wrong page)
   const opening = !!a.entering && SETUP_PAGES.includes(a.page)
-  if (opening) out.push([], [...sp(3), ...g(`Opening ${tick % 2 ? '◐' : '◓'}`, K.dim)])
+  if (opening) out.push([], [...sp(3), ...g('Loading ∴ 3rdI', K.dim)])
   if (!opening && a.page === 'about') {
     out.push([]); note(SETUP.about!); sect('ABOUT YOU')
     // Enter clears the field it leaves and then sends an empty change: a new key draws the field

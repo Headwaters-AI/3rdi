@@ -425,7 +425,10 @@ async function connectorGuard($: Api, e: unknown): Promise<{ deny: string } | nu
 }
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    // a second copy of 3rdI in the same session (a working copy beside the installed one) finds the name taken:
+    // the other copy answers /3rdI, and this one still keeps its timers and band
     await $.command.register({ name: '3rdI', argumentHint: '[focus]', description: 'Open 3rdI: your map of goals (focus: make this a 3rdI session)' })
+      .catch(() => undefined)
     await clearStale($).catch(() => undefined)
     await loadAlerts($).catch(() => undefined)
     await loadFacesFilter($).catch(() => undefined)
