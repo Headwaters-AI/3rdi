@@ -2986,9 +2986,18 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       // FEEDS and FOLDERS carry no count: a yellow dot when proposals from them wait on the person
       const waiting = propsOf(f)
       const dot = (t: string) => (t === 'feeds' || t === 'files') && waiting.some(p => p.tab === t)
+      // the dot leads the tab's name, in its button: one hover group, lit as the selected tab is drawn
+      const tabBtn = (t: string): Row => {
+        const go = async () => { await set($, { faceTab: t as NonNullable<App['faceTab']>, editing: null, addDetail: false }) }
+        const name = ` ${tabName(t).toUpperCase()} `
+        if (!dot(t)) return link(`tab-${t}`, name, K.dim, go)
+        const sc = `tab-${t}`
+        return [{ t: ' ●', fg: K.wait, b: true, k: `${sc}-dot`, on: go, name: tabName(t), scope: sc, lit: { fg: K.wait, bg: K.dim } },
+          { t: name, fg: K.dim, k: sc, on: go, name: tabName(t), scope: sc, lit: { fg: K.bg, bg: K.dim } }]
+      }
       out.push([], [...sp(3), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === tab
-        ? [...g(` ${tabName(t).toUpperCase()} `, K.bg, false, K.dim), ...(dot(t) ? g('● ', K.wait, true, K.dim) : [])]
-        : [...link(`tab-${t}`, ` ${tabName(t).toUpperCase()} `, K.dim, async () => { await set($, { faceTab: t, editing: null, addDetail: false }) }), ...(dot(t) ? g('● ', K.wait, true) : [])])])],
+        ? [...(dot(t) ? g(' ●', K.wait, true, K.dim) : []), ...g(` ${tabName(t).toUpperCase()} `, K.bg, false, K.dim)]
+        : tabBtn(t))])],
         [...sp(3), ...g(rp('─', Math.max(0, C - 6)), K.rule)])
       if (tab === 'goals') {
         // ADD GOAL on the left; the filter on the right (only once there are goals): the one shown and ▽, opening to all, open, done
