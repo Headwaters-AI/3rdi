@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.9.5
+
+- A connector's trust level now bounds only the agents 3rdI starts on its own (feed readers, goal writers). Work you ask for, in the chat or by an agent you start, is yours to direct: a Notion page you asked for is no longer refused as "sending".
+
 ## 0.9.4
 
 - Hovering a tasked, blocked step on the map lights all of it: light diamonds on a darker shade of its task's colour. The ghost keeps its empty ground.

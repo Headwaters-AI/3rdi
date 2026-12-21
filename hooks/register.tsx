@@ -419,6 +419,12 @@ async function connectorGuard($: Api, e: unknown): Promise<{ deny: string } | nu
   const writes = !reads && /send|reply|forward|post|create|update|delete|remove|modify|move|archive|trash|label|invite|accept|decline|write|edit|upload|share|draft/.test(t)
   if (!writes) return null
   if (drafts && trust === 'some') return null
+  // trust bounds what agents do on their own with what a feed shows: the readers and goal writers 3rdI starts.
+  // Work the person asks for (this chat, or an agent it starts) is theirs to direct
+  const by = (e as { agentId?: string }).agentId
+  if (!by) return null
+  const agent = (await $.agent.list().catch(() => [])).find(x => x.id === by)
+  if (!agent || agent.spawnedBy !== '3rdi') return null
   return { deny: trust === 'none'
     ? `The person trusts agents only to read ${m[1]} (TRUST NONE): propose what you would do, as a premise blocked on them.`
     : `The person trusts agents with ${m[1]} for drafts only (TRUST SOME): write a draft and leave it for them to send.` }
