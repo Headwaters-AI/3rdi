@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.9.1
+
+- The bar stays steady while your goals are written after a sync, instead of flickering off and on, and a second goal writer no longer starts on the same goals.
+
 ## 0.9.0
 
 One TRUST LEVEL for each feed and folder, how often each one syncs, your connectors as feeds, and proposals that say what they do.
