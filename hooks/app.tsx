@@ -494,7 +494,35 @@ export async function loadFeeds($: Api, c: Ctx) {
     }
   })
   await set($, { feeds })
+  if (on.some(x => x.feed === 'files')) void loadFilePaths($)
 }
+// the folders and files the Files feed reads
+async function loadFilePaths($: Api) {
+  const r = await hwai($, ['feed:paths', 'files', '--face', await who($)])
+  if (r.ok) await set($, { filePaths: (r.data?.paths as string[] | undefined) ?? [] })
+}
+// FILES: the Mac's folder picker, then the folder is added (Files connects with it the first time) and read
+async function addFolder($: Api, c: Ctx) {
+  const r = await $.process.run(['osascript', '-e', 'POSIX path of (choose folder with prompt "A folder for 3rdI to read")'], { timeoutMs: 600_000 }).catch(() => null)
+  const p = r?.exitCode === 0 ? r.stdout.trim().replace(/\/$/, '') : ''
+  if (!p) return  // cancelled
+  await set($, { fileBusy: `Adding ${tilde(p)}…`, error: null })
+  const a = await read($, app)
+  const on = a.feeds.some(f => f.feed === 'files' && f.status !== 'new' && f.status !== 'skipped')
+  const res = await hwai($, on ? ['feed:paths', 'files', '--add', p, '--face', await who($)] : ['feed:connect', 'files', '--path', p, '--face', await who($)])
+  await set($, { fileBusy: null, ...(res.ok ? {} : { error: res.error }) })
+  if (!res.ok) return
+  await loadFeeds($, c)
+  void pull($, c, 'files')
+}
+async function removeFolder($: Api, c: Ctx, p: string) {
+  await set($, { fileBusy: `Removing ${tilde(p)}…`, error: null })
+  const res = await hwai($, ['feed:paths', 'files', '--remove', p, '--face', await who($)])
+  await set($, { fileBusy: null, ...(res.ok ? {} : { error: res.error }) })
+  if (res.ok) await loadFilePaths($)
+}
+// a path under the home folder, shown from ~
+const tilde = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, '~')
 // what agents may do with each feed, as this machine keeps it (the CLI's modes file; read when absent)
 async function feedModes($: Api): Promise<Record<string, string>> {
   try {
@@ -1547,9 +1575,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
-    const live = a.feeds.filter(f => f.status !== 'new' && f.status !== 'skipped')
+    const live = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
     const off = live.filter(f => f.status === 'disabled').length
-    const more = a.feeds.filter(f => (f.status === 'new' || f.status === 'skipped') && !f.problem)
+    const more = a.feeds.filter(f => f.feed !== 'files' && (f.status === 'new' || f.status === 'skipped') && !f.problem)
     // Add feed on the left, where Add source is on SOURCES; the count stays on the right
     // N connected, or N/M syncing while some are being read now
     const busy = live.filter(f => f.status === 'running').length
@@ -1570,6 +1598,23 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (pick) out.push(...feedBox({ ...pick, status: 'new' }, true))
     if (!live.length && !pick) out.push([...sp(4), ...g('No feeds connected.', K.dark)])
     for (const f of live) out.push(...feedBox(f))
+  }
+  // FILES: folders and files on this machine, read like a feed: + ADD FOLDER (the Mac's picker), each path with its ✕,
+  // and the Files feed's own box (its sync, last read and Disconnect) once it is connected
+  const filesSect = () => {
+    const ff = a.feeds.find(f => f.feed === 'files')
+    const on = !!ff && ff.status !== 'new' && ff.status !== 'skipped'
+    const paths = on ? a.filePaths ?? [] : []
+    const busy = a.fileBusy ?? null
+    out.push([], [...sp(3), ...(busy ? g(busy, K.dim) : btn('add-folder', '+ Add folder', false, () => addFolder($, c)))])
+    out.push([])
+    if (!paths.length && !busy) out.push([...sp(4), ...g('No folders yet. 3rdI reads the folders you add, and keeps up with what changes in them.', K.dark)])
+    for (const p of paths) {
+      const room = Math.max(10, C - 12)
+      const shown = tilde(p)
+      out.push([...sp(4), ...g(shown.length > room ? `…${shown.slice(-(room - 1))}` : shown, K.ink), ...sp(2), ...link(`rm-folder-${p}`, '✕', K.dark, () => removeFolder($, c, p))])
+    }
+    if (on && ff) out.push([], ...feedBox(ff))
   }
   // SHARE: the face, then its state; each published or not, and the people it is shared with
   const shareSect = (sh: NonNullable<App['share']>) => {
@@ -1620,7 +1665,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (sh.busy && !sh.adding) rows.push([...sp(2), ...g(sh.busy, K.dim)], [])
     out.push([], ...panel(C, 'screen', rows, K.share, g(' SHARE ', K.share, true), xBtn('close-share', async () => { await set($, { share: { ...sh, open: false } }) }, K.ink, K.share)))
   }
-  const feedsList = (fs: FeedRow[]) => {
+  const feedsList = (fs0: FeedRow[]) => {
+    const fs = fs0.filter(f => f.feed !== 'files')  // Files has its own tab on the face
     const order = [...fs.filter(f => f.status === 'new'), ...fs.filter(f => f.status !== 'new' && f.status !== 'skipped')]
     for (const f of order) out.push(...feedBox(f))
     for (const f of fs.filter(x => x.status === 'skipped' && !x.problem)) out.push(...feedBox({ ...f, status: 'new' }, true))
@@ -2780,16 +2826,18 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       // ~me's Share sits in its card, by ~me; its box opens under the card
       faceSect(() => { if (sh) shareSect(sh) }, 'card', shareBtn)
       // the rest in tabs: GOALS, SOURCES, DETAILS, FEEDS (sources, details and feeds are ~me's alone for now)
-      const tabs = ['goals', 'sources', 'feeds', 'details', 'tags'] as NonNullable<App['faceTab']>[]
+      const tabs = ['goals', 'sources', 'feeds', 'files', 'details', 'tags'] as NonNullable<App['faceTab']>[]
       const tab = tabs.includes(a.faceTab ?? 'goals') ? a.faceTab ?? 'goals' : 'goals'
       // the GOALS tab filters by the face's own filter, apart from the one in the top row
       const ff = a.faceFilter?.[f.alias] ?? 'all'
       const gs = f.goals.filter(y => !y.proposed).filter(y => ff === 'all' || (ff === 'achieved' ? y.achieved : ff === 'blocked' ? !y.achieved && y.waits.length > 0 : !y.achieved))
       // the selected tab is drawn as a hovered one is (inverted); GOALS carries its count
-      const nf = a.feeds.filter(x => x.status !== 'new' && x.status !== 'skipped').length
+      const nf = a.feeds.filter(x => x.feed !== 'files' && x.status !== 'new' && x.status !== 'skipped').length
+      const filesOn = a.feeds.some(x => x.feed === 'files' && x.status !== 'new' && x.status !== 'skipped')
+      const nfiles = filesOn ? (a.filePaths ?? []).length : 0
       const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
       const tabName = (t: string) => t === 'goals' ? counted(f.goals.filter(y => !y.proposed).length, 'goal', 'goals')  // every goal, whatever the filter
-        : t === 'sources' ? counted(a.sources.length, 'source', 'sources') : t === 'feeds' ? counted(nf, 'feed', 'feeds') : t === 'tags' ? counted((f.tags ?? []).length, 'tag', 'tags') : t
+        : t === 'sources' ? counted(a.sources.length, 'source', 'sources') : t === 'feeds' ? counted(nf, 'feed', 'feeds') : t === 'files' ? counted(nfiles, 'folder', 'folders') : t === 'tags' ? counted((f.tags ?? []).length, 'tag', 'tags') : t
       out.push([], [...sp(3), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === tab
         ? g(` ${tabName(t).toUpperCase()} `, K.bg, false, K.dim)
         : link(`tab-${t}`, ` ${tabName(t).toUpperCase()} `, K.dim, async () => { await set($, { faceTab: t, editing: null, addDetail: false }) }))])],
@@ -2833,6 +2881,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (tab === 'sources') sourcesSect(true)
       if (tab === 'details') { out.push([]); faceSect(undefined, 'details') }
       if (tab === 'feeds') feedsSect()
+      if (tab === 'files') filesSect()
       if (tab === 'tags') tagsSect(f)
       }
       out.push([])
