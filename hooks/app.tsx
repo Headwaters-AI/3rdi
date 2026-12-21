@@ -1369,10 +1369,11 @@ export async function enterApp($: Api, c: Ctx) {
   // the step comes from the account, so every computer signed in to it opens on the same one
   const st = await setupStage($, c)
   if (st !== null) { const s2 = Math.max(a.stage, st); await set($, { stage: s2, ...(s2 >= STAGES ? { page: 'home' } : {}) }) }
-  const b = await read($, app)
-  if (b.page === 'home') void loadHome($, c)
-  if (b.page === 'feeds' || b.page === 'goals' || b.page === 'face') void loadFeeds($, c)
-  if (b.page === 'face') void loadSources($, c)
+  // the page as drawn: a set-up page follows the step (pageFor), so load for that one
+  const b0 = await read($, app), page = pageFor(b0)
+  if (page === 'home') void loadHome($, c)
+  if (page === 'feeds' || page === 'goals' || page === 'face') void loadFeeds($, c)
+  if (page === 'face') void loadSources($, c)
 }
 // a slow look every few seconds while a page that changes on its own shows
 export async function poll($: Api, c: Ctx) {
@@ -1380,7 +1381,10 @@ export async function poll($: Api, c: Ctx) {
     const x = await read($, app), want = pageFor(x)
     if (x.page !== want) {
       await set($, { page: want })
-      if (want === 'face') { void loadAbout($, c); void loadSources($, c); void loadFeeds($, c) }
+      if (want === 'face') { void loadAbout($, c); void loadSources($, c) }
+      // every page that lists feeds reads them on arriving, set-up's included (reopened mid set-up, the
+      // step comes from the account, and nothing else would read them)
+      if (want === 'face' || want === 'feeds' || want === 'goals') void loadFeeds($, c)
       if (want === 'home') void loadHome($, c)
     }
   }
