@@ -548,8 +548,9 @@ async function feedModes($: Api): Promise<Record<string, string>> {
 // what agents may do to the goals with what a feed (or one folder) shows: ask, settle or edit
 export async function setGoals($: Api, c: Ctx, feed: string, goals: string, path?: string) {
   await set($, { busy: 'Saving…', error: null })
-  const r = await hwai($, ['feed:goals', feed, goals, '--face', await who($), ...(path ? ['--path', path] : [])])
-  await set($, { busy: null, error: r.ok ? null : /Nonexistent|not found|command feed:goals/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to choose this.' : r.error })
+  // kept on this machine, per feed or folder: the command takes no face
+  const r = await hwai($, ['feed:goals', feed, goals, ...(path ? ['--path', path] : [])])
+  await set($, { busy: null, error: r.ok ? null : /command feed:goals not found/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to choose this.' : r.error })
   await loadFeeds($, c)
 }
 // what agents may do in one folder: read it, write copies beside its files, or edit them
