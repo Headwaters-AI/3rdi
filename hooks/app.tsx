@@ -3028,7 +3028,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           : link('goal-filter', ` ${FNAME[ff].toUpperCase()} ▽ `, K.dim, async () => { await set($, { filterOpen: true }) })
         const total = f.goals.filter(y => !y.proposed).length
         const howMany = ff === 'all' ? `${total} goal${total === 1 ? '' : 's'}` : `${gs.length}/${total} goals`
-        const filtRow: Row = total ? [...g(howMany, K.dim), ...sp(2), ...filt, ...sp(3)] : []
+        // while the choices are open the count gives them its room
+        const filtRow: Row = total ? [...(a.filterOpen ? [] : [...g(howMany, K.dim), ...sp(2)]), ...filt, ...sp(3)] : []
         // while ADD GOAL is open its box takes this row's place, and the filter moves below it
         if (!a.addGoal) out.push([], right([...sp(3), ...btn('add-goal', 'Add goal', false, async () => { await set($, { addGoal: true }) })], filtRow, C))
         if (a.addGoal) {
