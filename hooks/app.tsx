@@ -3050,9 +3050,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const nProps = props.length + chs.length
       const shown = (a.propsOpen ?? []).includes(f.alias)
       // on the cards' left edge, a blank row under it
-      if (nProps) inner.push([], [...sp(2), ...btn(`props-${f.alias}`, `${nProps} proposal${nProps === 1 ? '' : 's'} ${shown ? '−' : '+'}`, false, async () => {
+      if (nProps) inner.push([], [...sp(2), ...btn(`props-${f.alias}`, `${nProps} new ${shown ? '−' : '+'}`, false, async () => {
         const o = new Set((await read($, app)).propsOpen ?? []); if (shown) o.delete(f.alias); else o.add(f.alias); await set($, { propsOpen: [...o] })
-      }, undefined, false, K.ink, K.wait)], [])
+      }, undefined, false, K.wait, K.btn)], [])
       if (shown) for (const y of props) inner.push(...proposalBox(y, C - 6).map(r => [...sp(1), ...r]), [])
       if (shown) for (const ch of chs) inner.push(...changeBox(ch, C - 6).map(r => [...sp(1), ...r]), [])
       const gs = f.goals.filter(y => !y.proposed)
