@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.9.3
+
+- The map now shows a tasked, blocked step's task colour behind its diamonds (0.9.2 left it out).
+
 ## 0.9.2
 
 - On the map, a blocked step that is also tasked keeps its diamonds on the task's colour, so you see where the task works.
