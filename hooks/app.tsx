@@ -2788,8 +2788,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const bal = Number(d.bal?.balance_usd ?? 0)
     sect('API CREDITS')
     const card = (d.cards ?? [])[0]
-    out.push(right([...sp(3), ...g('Balance  ', K.dim), ...g(`$${bal.toFixed(2)}`, K.bright, true), ...(card ? g(`   ${String(card.brand ?? 'card')} ·· ${String(card.last4 ?? '')}`, K.dark) : g('   no card yet', K.dark))],
-      [...(card ? btn('topup', d.topup ? 'Close' : 'Top up', false, async () => { await set($, { account: { ...d, topup: !d.topup } }) }) : []), ...sp(2),
+    out.push(right([...sp(3), ...g('Balance  ', K.dim), ...g(`$${bal.toFixed(2)}`, K.bright, true), ...(card ? g(`   ${String(card.brand ?? 'card')} ·· ${String(card.last4 ?? '')}`, K.dark) : [])],
+      [...(card ? [] : [...g('no card yet', K.dark), ...sp(2)]), ...(card ? [...btn('topup', d.topup ? 'Close' : 'Top up', false, async () => { await set($, { account: { ...d, topup: !d.topup } }) }), ...sp(2)] : []),
         ...btn('cards', card ? 'Cards' : 'Add a card', false, async () => {
           const r = await accountAct($, c, ['account:card-add'], 'Opening a secure page…')
           const url = String(r.data?.checkout_url ?? '')
