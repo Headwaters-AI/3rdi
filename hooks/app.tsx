@@ -2814,7 +2814,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       await openFaceAt($, c, f.alias)
       await set($, { faceTab: waiting.some(p => p.tab === 'feeds') ? 'feeds' : 'files' })
     }
-    const dotBtn: Row = waiting.length ? [{ t: ` ${waiting.length} NEW `, fg: K.ink, bg: K.wait, b: true, k: `props-new-${f.alias}`, on: toProps, name: `Proposals for ~${f.alias}` }, ...g('▄', K.face)] : []
+    const dotBtn: Row = waiting.length ? [{ t: ` ${waiting.length} NEW `, fg: K.wait, bg: K.btn, b: true, k: `props-new-${f.alias}`, on: toProps, name: `Proposals for ~${f.alias}` }, ...g('▄', K.face)] : []
     const rows: Row[] = plus
       ? [[...g('▄', K.face), ...dotBtn, { ...badge, k: `lone-plus-${f.alias}`, on: toggle, name: `Open ~${f.alias}` }, ...g(rp('▄', Math.max(1, CW - 3 - badge.t.length - width(dotBtn))), K.face), ...g('▖ ', K.face)]]
       : [[...g(rp(' ', CW - 2), K.faceText, false, K.face), ...g('▙▖', K.face)]]
