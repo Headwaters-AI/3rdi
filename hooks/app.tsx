@@ -2831,7 +2831,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             right([], [...muted('chat-cancel', 'Cancel', () => cancelLink($)), ...sp(2), ...muted('chat-copy', 'Copy', copyUrl), ...sp(2), ...btn('chat-open', 'Open browser', true, openUrl), ...sp(3)], C))
         }
       } else if (chatgpt) {
-        out.push(right([...sp(3), ...g(`Linked${chatgpt.chatgpt_plan_type ? ` · ${String(chatgpt.chatgpt_plan_type)} plan` : ''}`, K.text)],
+        out.push(right([...sp(3), ...g(`Linked${chatgpt.chatgpt_plan_type ? ` · ${String(chatgpt.chatgpt_plan_type)} plan` : ''}${chatgpt.account_email ? ` (${String(chatgpt.account_email)})` : ''}`, K.text)],
           [...muted('chat-unlink', 'Unlink', () => accountAct($, c, ['account:disconnect', 'openai'], 'Unlinking…')), ...sp(3)], C),
           [...sp(3), ...g('OpenAI decoders run on your ChatGPT plan, at no extra cost.', K.dim)])
       } else {
