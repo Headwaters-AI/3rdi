@@ -2807,7 +2807,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // drops to the middle of the first row (lower half blocks) and the chamfer steps down over two rows
     // a face with blocked goals shows how many in neon yellow in place of the +; it opens the face just the same
     const nb = f.goals.filter(y => !y.proposed && !y.achieved && y.waits.length).length
-    const badge = nb ? { t: ` ${nb} BLOCKED `, fg: K.ink, bg: K.wait, b: true } : { t: ' + ', fg: K.bright, bg: K.btn, b: true }
+    const badge = nb ? { t: ` ${nb} BLOCKS `, fg: K.ink, bg: K.wait, b: true } : { t: ' + ', fg: K.bright, bg: K.btn, b: true }
     // proposals waiting: a grey button as the +, with a yellow dot, before it; it opens FEEDS (FOLDERS when only folders have them)
     const waiting = propsOf(f)
     const toProps = async () => {
