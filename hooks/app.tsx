@@ -1692,8 +1692,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const bs: Row = [...(ch.applies ? [...btn(`acc-${ch.id}`, '✓', false, () => changeAct($, c, ch, 'accept'), 'Accept'), ...sp(1)] : []),
       ...muted(`dis-${ch.id}`, '✕', () => changeAct($, c, ch, 'dismiss'))]
     const rows: Row[] = [pbtns([...g(` ${(KIND_WORD[ch.kind] ?? ch.kind).toUpperCase()}`, K.dim, true), ...(from ? g(`  from ${from}`, K.dark) : [])], bs, inner)]
+    rows.push([])
     if (ch.goal && ch.kind !== 'new_goal') rows.push(...ptext(`in "${ch.goal}"`, inner, K.dim))
-    rows.push(...ptext(ch.what, inner, K.text))
+    rows.push(...ptext(ch.what, inner, K.bright, true))
     if (ch.note) rows.push(...ptext(ch.note, inner, K.dim))
     if (ch.refs.length) rows.push(...ptext(ch.refs.map(u => refPath(u).split('/').pop() ?? u).join(', '), inner, K.dark))
     if (!ch.applies) rows.push(...ptext(`No longer fits the goals as they are${ch.whyNot ? `: ${ch.whyNot}` : ''}.`, inner, K.alert))
@@ -1910,7 +1911,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...btn(`spawn-${y.state}-${y.key}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)]
     // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
     const tl = wrap(y.key, Math.max(10, inner - 3))
-    const rows: Row[] = [pbtns([...g(' NEW GOAL', K.dim, true), ...(from ? g(`  from ${from}`, K.dark) : [])], bs, inner), ...tl.map(l => g(` ${l}`, K.bright, true))]
+    const rows: Row[] = [pbtns([...g(' NEW GOAL', K.dim, true), ...(from ? g(`  from ${from}`, K.dark) : [])], bs, inner), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
     if (y.description) rows.push(...ptext(y.description, inner, K.dim))
     // its parts, waiting with it, each under what holds it: the goal's shape. Its questions are left out
     // (nothing can answer them before it is spawned); they come in with it, blocked, for UNBLOCK
