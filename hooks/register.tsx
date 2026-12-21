@@ -450,7 +450,10 @@ export const register: Register = on => {
     }
     // once a minute after it starts too: a session that restarts often (an update, a reload) would otherwise never reach the five
     $.clock.after(60_000, tick)
-    $.clock.every(5 * 60_000, tick)
+    // then on the clock's five-minute marks (a few seconds past :00, :05, ...), where the feeds' syncs fall due
+    // together (onTheClock)
+    const FIVE = 5 * 60_000
+    $.clock.after(FIVE - (Date.now() % FIVE) + 5_000, () => { tick(); $.clock.every(FIVE, tick) })
     // the virtual models slide's clock; it only moves while that slide is the newest
     $.clock.every(ANIM_MS, () => { if (animOn) void update($, anim, n => n + 1) })
     // while checkout shows and is unpaid, ask the account every few seconds whether it went through
