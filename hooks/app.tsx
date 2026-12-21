@@ -2350,6 +2350,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       out.push([...sp(3), ...line.map((s): Sg => {
         const faded = !inSel(s.node)
         const fg = faded ? K.rule : s.color
+        // a ground of its own (a blocked step's task colour behind its diamonds), faded like the ink
+        const bg = s.bg && !faded ? s.bg : undefined
         // a premise is a button: pressing it selects it
         if (!s.node || !s.text.trim() || s.node.startsWith('#')) return { t: s.text, fg, b: s.bold }
         // lit, a cell changes colour and keeps its shape: a solid cell takes the colour as its ground too, a
@@ -2358,7 +2360,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const lit = /^█+$/.test(s.text) ? { fg: L, bg: L } : /[◆ᗧᗣ]/.test(s.text) ? { fg: fg ?? L, bg: L } : { fg: L }
         // a half cell is no button: the terminal inverts the button under the pointer, which would flip its halves
         if (/^[▀▄]+$/.test(s.text)) return { t: s.text, fg, b: s.bold, follow: [groupOf(s.node), ...above(s.node)], lit }
-        return { t: s.text, fg, b: s.bold, k: `n-${s.node}-${out.length}-${s.text.length}`, name: `Premise ${s.node}`, on: async () => { await set($, { selected: s.node === sel ? null : s.node! }) },
+        return { t: s.text, fg, ...(bg ? { bg } : {}), b: s.bold, k: `n-${s.node}-${out.length}-${s.text.length}`, name: `Premise ${s.node}`, on: async () => { await set($, { selected: s.node === sel ? null : s.node! }) },
           scope: groupOf(s.node), follow: above(s.node), lit }
       })])
     }
