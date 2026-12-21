@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.9.6
+
+- Feeds and folders sync on the marks of your local clock: 5m at :00, :05 and so on, 1h on the hour, 4h at 0:00, 4:00, 8:00, 1d at midnight. Feeds whose marks meet sync together, so their findings come to one goal writer and you get fewer, merged proposals. SYNC still syncs at once.
+
 ## 0.9.5
 
 - A connector's trust level now bounds only the agents 3rdI starts on its own (feed readers, goal writers). Work you ask for, in the chat or by an agent you start, is yours to direct: a Notion page you asked for is no longer refused as "sending".

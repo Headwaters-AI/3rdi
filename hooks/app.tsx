@@ -491,7 +491,14 @@ const nextAt = (feed: string, c: { last_pull?: string | null; every_seconds?: nu
   // a feed from before #2578 keeps its interval as its TTL: the default 4 hours from its last read
   const every = typeof c.every_seconds === 'number' && c.every_seconds > 0 ? c.every_seconds : 4 * 3600
   const last = Math.max(c.last_pull ? Date.parse(c.last_pull) || 0 : 0, CHECKED.get(feed) ?? 0)
-  return last ? last + every * 1000 : null
+  return last ? onTheClock(last, every) : null
+}
+// the first mark of the local clock after a read, for its interval: 5m at :00 :05 :10, 1h on the hour, 4h at
+// 0:00 4:00 8:00, 1d at midnight. Feeds whose marks meet (every one on the hour) are read together, and one goal
+// writer then reads all they found: fewer, merged proposals
+export const onTheClock = (last: number, every: number): number => {
+  const E = every * 1000, off = new Date(last).getTimezoneOffset() * 60_000
+  return (Math.floor((last - off) / E) + 1) * E + off
 }
 const nextSync = (at: number | null) => {
   if (!at) return 'Sync due.'
