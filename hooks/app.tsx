@@ -1450,11 +1450,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         // ' ∴ ' lights with whichever of GOALS and FACES is under the pointer (GOALS takes no space of its own before it)
         // both drawn dim; the one under the pointer and the ∴ light dark on bright. The terminal inverts the button
         // under the pointer, so its lit colours are given inverted (bright on dark) to show as dark on bright
-        ? [{ t: ' ∴  ', fg: K.dim, follow: ['hv-goals', 'hv-faces'], litBy: { 'hv-goals': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright } } },
+        ? [{ t: ' ∴ ', fg: K.dim, follow: ['hv-goals', 'hv-faces'], litBy: { 'hv-goals': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright } } },
           ...(['goals', 'faces'] as const).flatMap(f => [
           ...link(`f-${f}`, f === 'goals' ? 'GOALS ' : ' FACES ', K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
             .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
-        : link('top-filter', ` ∴  ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
+        : link('top-filter', ` ∴ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
       [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...btn('new-face', 'New face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) { DRAFT.delete(k); GROWN.delete(k); EDGEN.set(k, (EDGEN.get(k) ?? 0) + 1) }; await set($, { newFace: true, page: 'home', open: null, openFace: null, error: null }) }, undefined, false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
     : right([], [...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
