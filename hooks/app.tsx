@@ -479,7 +479,10 @@ export async function loadFeeds($: Api, c: Ctx) {
   const [l, s] = await Promise.all([hwai($, ['feed:list']), hwai($, ['feed:status', '--face', await who($)])])
   if (!l.ok) { await set($, { error: l.error }); return }
   await set($, { feedsLoaded: true })
-  const list = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[] }[] | undefined) ?? []
+  // a feed whose only lack is its sign-in ("run hwai feed:connect <feed>") is what CONNECT does: offer it,
+  // never "not readable here"
+  const list = ((l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[] }[] | undefined) ?? [])
+    .map(f => f.problem && /run hwai feed:connect\b/.test(f.problem) ? { ...f, problem: null } : f)
   const modes = await feedModes($)
   const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; folders?: Folder[] }[] | undefined) ?? [])
   const was = (await read($, app)).feeds
