@@ -476,11 +476,10 @@ const CHECKED = new Map<string, number>()
 // a feed's next sync: its last read (the state's, or a later one here) plus its interval. A feed with no interval
 // (a CLI from before #2578) goes by its premise's expiry
 const nextAt = (feed: string, c: { last_pull?: string | null; every_seconds?: number | null; verified_until?: string | null; status?: string }): number | null => {
-  if (typeof c.every_seconds === 'number' && c.every_seconds > 0) {
-    const last = Math.max(c.last_pull ? Date.parse(c.last_pull) || 0 : 0, CHECKED.get(feed) ?? 0)
-    return last ? last + c.every_seconds * 1000 : null
-  }
-  return c.status === 'expired' || !c.verified_until ? null : Date.parse(c.verified_until)
+  // a feed from before #2578 keeps its interval as its TTL: the default 4 hours from its last read
+  const every = typeof c.every_seconds === 'number' && c.every_seconds > 0 ? c.every_seconds : 4 * 3600
+  const last = Math.max(c.last_pull ? Date.parse(c.last_pull) || 0 : 0, CHECKED.get(feed) ?? 0)
+  return last ? last + every * 1000 : null
 }
 const nextSync = (at: number | null) => {
   if (!at) return 'Sync due.'
@@ -1617,7 +1616,8 @@ export async function poll($: Api, c: Ctx) {
   // that finished meanwhile gets its own mapping (the flag was never cleared, so only the first sync ever mapped)
   const m = await read($, app)
   if (m.mapping && m.stateId) { const r = await loadGoals($, c, m.stateId); if (r) await set($, { goals: r.goals }) }
-  if (m.mapping) {
+  // while the goal agent is being started it has no id yet: that is not an agent that ended
+  if (m.mapping && !mapping) {
     const live = m.mappingId ? (await $.agent.list().catch(() => [])).find(x => x.id === m.mappingId) : undefined
     if (!live || !['pending', 'running', 'waiting'].includes(live.status)) {
       await set($, { mapping: false, mappingId: null, mapBase: null })
