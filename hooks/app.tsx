@@ -2777,7 +2777,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([], ...panel(C, 'content', pr, K.line))
     // allowances: a bar each, with what is left and when it resets
     const bar = (used: number, limit: number) => { const n = Math.round(W * Math.min(1, used / Math.max(1, limit))); return [...sp(3), ...g(rp('━', n), K.accent), ...g(rp('─', W - n), K.rule)] }
-    sect('ALLOWANCES', g(`included with ${String(sub.plan ?? '').replace(/^./, x => x.toUpperCase())}`, K.dim))
+    sect('ALLOWANCES')
     for (const [k, label, unit] of [['upstream_5h', 'Maestro · 5 hours', 'tokens'], ['upstream_week', 'Maestro · week', 'tokens'], ['upstream_month', 'Maestro · month', 'tokens'], ['compile_month', 'Compile · month', 'source tokens']] as const) {
       const x = al[k]; if (!x) continue
       out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} of ${tok(x.limit)} ${unit}${x.resets_at ? ` · resets ${k === 'upstream_5h' ? new Date(x.resets_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : day(x.resets_at)}` : ' · rolling'}   `, K.dim), C), bar(x.used, x.limit), [])
@@ -2785,7 +2785,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (plan) out.push(right([...sp(3), ...g('Requests', K.text)], g(`up to ${plan.rpm} a minute   `, K.dim), C))
     // credits: the balance, top up from the default card, cards
     const bal = Number(d.bal?.balance_usd ?? 0)
-    sect('CREDITS', g('for anything past your allowances', K.dim))
+    sect('API CREDITS')
     const card = (d.cards ?? [])[0]
     out.push(right([...sp(3), ...g('Balance  ', K.dim), ...g(`$${bal.toFixed(2)}`, K.bright, true), ...(card ? g(`   ${String(card.brand ?? 'card')} ·· ${String(card.last4 ?? '')}`, K.dark) : g('   no card yet', K.dark))],
       [...(card ? btn('topup', d.topup ? 'Close' : 'Top up', false, async () => { await set($, { account: { ...d, topup: !d.topup } }) }) : []), ...sp(2),
