@@ -1618,10 +1618,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // every tag on any face, sorted
   const allTags = () => [...new Set(a.faces.flatMap(x => x.tags ?? []))].sort()
   // a tag in a cloud: pressed, the FACES home shows the faces with it
-  const tagChip = (t: string, k: string) => link(k, ` ${t} `, K.text, async () => {
+  // a button in the colours EDIT TAGS gives a tag not on the face
+  const tagChip = (t: string, k: string): Row => [{ t: ` ${t} `, fg: K.dim, bg: K.field, b: true, k, name: `Faces tagged ${t}`, on: async () => {
     await setFacesFilter($, { vis: [], tags: [t] })
     await set($, { filter: 'faces', page: 'home', open: null, openFace: null, selected: null, filterPop: false, tagsEdit: null })
-  })
+  } }]
   // chips laid out in rows no wider than w
   const flow = (chips: Row[], w: number, lead = 3): Row[] => {
     const rows: Row[] = []; let r: Row = [...sp(lead)]
@@ -1649,12 +1650,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       }
       const rows: Row[] = [[], ...ptext(mine.length ? `On ~${f.alias}: press one to take it off.` : `~${f.alias} has no tags yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
         ...(on.length ? flow(on, inner - 2, 1) : []), []]
-      if (others.length) rows.push(...ptext('Your other tags: press one to add it.', inner - 2, K.dim).map(r => [...sp(1), ...r]), ...flow(off, inner - 2, 1), [])
+      if (others.length) rows.push(...ptext('Your other tags, press one to add it.', inner - 2, K.dim).map(r => [...sp(1), ...r]), ...flow(off, inner - 2, 1), [])
       rows.push([...sp(1), ...g('New tag  ', K.dim), ...field(tk, '', Math.min(30, inner - 12), async v => { DRAFT.set(tk, v); return add() }, 'a tag, then Enter')], [])
       out.push([], ...panel(C, 'content', rows, K.line, g(' EDIT TAGS ', K.bright, true), xBtn(`tags-close-${f.alias}`, async () => { DRAFT.delete(tk); await set($, { tagsEdit: null }) })))
     }
     out.push([])
-    if (mine.length) out.push(...flow(mine.map(t => tagChip(t, `chip-${f.alias}-${t}`)), C - 3))
+    if (mine.length) out.push([...sp(3), ...g('Press a tag to see every face that has it.', K.dim)], [], ...flow(mine.map(t => tagChip(t, `chip-${f.alias}-${t}`)), C - 3))
     else if (!editing) out.push([...sp(4), ...g('No tags.', K.dark)])
   }
   // the FACES home's FILTER: on the left under the top row; its box lists visibility, then every tag
