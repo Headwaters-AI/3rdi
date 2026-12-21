@@ -2990,8 +2990,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const name = ` ${tabName(t).toUpperCase()} `
         if (!dot(t)) return link(`tab-${t}`, name, K.dim, go)
         const sc = `tab-${t}`
-        return [{ t: ' ●', fg: K.wait, b: true, k: `${sc}-dot`, on: go, name: tabName(t), scope: sc, lit: { fg: K.wait, bg: K.dim } },
-          { t: name, fg: K.dim, k: sc, on: go, name: tabName(t), scope: sc, lit: { fg: K.bg, bg: K.dim } }]
+        // the word is the button, which the terminal inverts under the pointer (grey ground); the dot lights
+        // with it, yellow on the same grey (a button of its own would invert to a yellow ground)
+        return [{ t: ' ●', fg: K.wait, b: true, follow: [sc], lit: { fg: K.wait, bg: K.dim } },
+          { t: name, fg: K.dim, k: sc, on: go, name: tabName(t), scope: sc }]
       }
       out.push([], [...sp(3), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === tab
         ? [...(dot(t) ? g(' ●', K.wait, true, K.dim) : []), ...g(` ${tabName(t).toUpperCase()} `, K.bg, false, K.dim)]
