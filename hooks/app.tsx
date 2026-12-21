@@ -2005,8 +2005,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const status: Row = live.length ? [...g(`${count}${off ? ` · ${off} disabled` : ''}`, K.dim), ...sp(3)] : []
     const listing = !!a.addFeed
     // while the list is open the count moves below it, with the feeds
-    out.push([], right([...sp(3), ...(true ? btn('add-feed', a.addFeed ? '- Add feed' : '+ Add feed', false, async () => { if (!a.addFeed) void loadConnectors($); await set($, { addFeed: !a.addFeed }) }) : [])],
-      listing ? [] : status, C))
+    // the ADD FEED box takes the button's place while it is open; its ✕ closes it
+    if (a.addFeed) out.push([])
+    else out.push([], right([...sp(3), ...btn('add-feed', '+ Add feed', false, async () => { void loadConnectors($); await set($, { addFeed: true }) })],
+      status, C))
     if (a.addFeed) {
       const inner = panelW(C, 'content') - 2
       const conns = a.connectors ?? []
