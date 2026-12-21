@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.9.7
+
+- The FOLDERS tab is now FILES: the folders on this machine you connect with + ADD FOLDER. Connectors, Google Drive included, stay under FEEDS.
+
 ## 0.9.6
 
 - Feeds and folders sync on the marks of your local clock: 5m at :00, :05 and so on, 1h on the hour, 4h at 0:00, 4:00, 8:00, 1d at midnight. Feeds whose marks meet sync together, so their findings come to one goal writer and you get fewer, merged proposals. SYNC still syncs at once.
