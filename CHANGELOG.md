@@ -14,6 +14,7 @@ One TRUST LEVEL for each feed and folder, how often each one syncs, your connect
 - **+ ADD FEED** lists the feeds this Mac reads, the connectors in your Claude session (sign in to one, or use it as a feed), and links to find more.
 - **A connector used as a feed** is read by your agent on its schedule, and its trust bounds what any agent may do through it.
 - **Proposals say what they do:** DONE, UNBLOCK, REWORD, MOVE and the rest, a line for each change, and the reason. ACCEPT and DISMISS replace ✓ and ✕. A TASK proposal is ready work: START hands it to your agent.
+- **Fixes:** a Signal or other sync that stopped now says why, a conversation that went on since its last sync no longer stops the sync, and new messages arriving mid-sort no longer do either. The bar stays while your goals are written, and a feed's next sync counts from its last read. Signing in shows "Loading ∴ 3rdI" instead of a set-up step that then disappears.
 
 ## 0.8.4
 
