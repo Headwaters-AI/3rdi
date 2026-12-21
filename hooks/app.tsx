@@ -1648,7 +1648,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         if (!mine.includes(v)) await setTags($, c, f.alias, [...mine, v])
         return true
       }
-      const rows: Row[] = [[], ...ptext(mine.length ? `On ~${f.alias}: press one to take it off.` : `~${f.alias} has no tags yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
+      const rows: Row[] = [[], ...ptext(mine.length ? `On ~${f.alias}, press one to take it off.` : `~${f.alias} has no tags yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
         ...(on.length ? flow(on, inner - 2, 1) : []), []]
       if (others.length) rows.push(...ptext('Your other tags, press one to add it.', inner - 2, K.dim).map(r => [...sp(1), ...r]), ...flow(off, inner - 2, 1), [])
       rows.push([...sp(1), ...g('New tag  ', K.dim), ...field(tk, '', Math.min(30, inner - 12), async v => { DRAFT.set(tk, v); return add() }, 'a tag, then Enter')], [])
