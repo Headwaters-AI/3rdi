@@ -92,6 +92,7 @@ async function syncLine($: Api) {
 // a feed finished reading. If it was the last one reading, goal-writing is marked in the same write: marked
 // after it, the bar showed full for a moment and then fell back to the start of goal-writing
 async function feedDone($: Api, feed: string) {
+  CHECKED.set(feed, Date.now())
   await update($, app, a => {
     const last = !!a.stateId && !mapping && !a.mapping && !a.feeds.some(x => x.feed !== feed && x.status === 'running')
     if (last) PREMAPPED = true
@@ -468,9 +469,22 @@ async function setEnabled($: Api, c: Ctx, feed: string, on: boolean) {
   if (!r.ok) { await setFeed($, feed, { note: `Could not ${on ? 'enable' : 'disable'}: ${r.error}` }); return }
   await loadFeeds($, c)
 }
-const nextSync = (until: string | null, status?: string) => {
-  if (status === 'expired' || !until) return 'Sync due.'
-  const ms = Date.parse(until) - Date.now()
+// when this machine last read each feed (#2581): a read that finds nothing new writes nothing to the state until
+// its read is half gone, so the state's last read can be hours old while a feed is checked every 5 minutes. This
+// only says when to look again; whether a feed is up to date is the state's
+const CHECKED = new Map<string, number>()
+// a feed's next sync: its last read (the state's, or a later one here) plus its interval. A feed with no interval
+// (a CLI from before #2578) goes by its premise's expiry
+const nextAt = (feed: string, c: { last_pull?: string | null; every_seconds?: number | null; verified_until?: string | null; status?: string }): number | null => {
+  if (typeof c.every_seconds === 'number' && c.every_seconds > 0) {
+    const last = Math.max(c.last_pull ? Date.parse(c.last_pull) || 0 : 0, CHECKED.get(feed) ?? 0)
+    return last ? last + c.every_seconds * 1000 : null
+  }
+  return c.status === 'expired' || !c.verified_until ? null : Date.parse(c.verified_until)
+}
+const nextSync = (at: number | null) => {
+  if (!at) return 'Sync due.'
+  const ms = at - Date.now()
   if (!(ms > 0)) return 'Sync due.'
   const m = Math.round(ms / 60000), h = Math.floor(m / 60)
   return `Next sync in ${h ? `${h}h ` : ''}${m % 60}m.`
@@ -498,7 +512,7 @@ export async function loadFeeds($: Api, c: Ctx) {
     const old = was.find(x => x.feed === f.feed)
     const conn = on.find(x => x.feed === f.feed)
     // the server says which feeds are connected: only a pull still running here, or a skip, outlives it
-    const next = conn && !conn.disabled && conn.last_pull ? nextSync(conn.verified_until ?? null, conn.status) : undefined
+    const next = conn && !conn.disabled && conn.last_pull ? nextSync(nextAt(f.feed, conn)) : undefined
     const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'], goals: goalsOf(f.feed), next,
       ...(typeof conn?.every_seconds === 'number' ? { every: conn.every_seconds } : {}) }
     if (old && (old.status === 'running' || old.status === 'skipped' || (old.status === 'paused' && conn))) return { ...old, ...m, problem: f.problem }
@@ -509,7 +523,7 @@ export async function loadFeeds($: Api, c: Ctx) {
       summary: old?.summary,
       note: conn?.disabled ? DISABLED_NOTE : old?.summary ?? '',
       // due: its sync has lapsed, or it was connected and never read
-      due: !!conn && !conn.disabled && (!conn.last_pull || nextSync(conn.verified_until ?? null, conn.status) === 'Sync due.'),
+      due: !!conn && !conn.disabled && (!conn.last_pull || nextSync(nextAt(f.feed, conn)) === 'Sync due.'),
     }
   })
   await set($, { feeds })
