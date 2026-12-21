@@ -2597,7 +2597,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // no source texts: no table, only Add source above and a line saying so
     if (!a.sources.length && withAdd && !a.addSource) out.push([], [...sp(4), ...g('No source texts yet.', K.dark)])
     if (a.sources.length) {
-      out.push([], [...sp(3), ...g('SOURCE TEXT'.padEnd(tw), K.dim), ...g('KIND'.padEnd(8), K.dim), ...g('TOKENS'.padStart(8), K.dim)])
+      out.push([], [...sp(3), ...g(`${a.sources.length} SOURCE TEXT${a.sources.length === 1 ? '' : 'S'}`.padEnd(tw), K.dim), ...g('KIND'.padEnd(8), K.dim), ...g('TOKENS'.padStart(8), K.dim)])
       out.push([...sp(3), ...g(rp('─', C - 6), K.rule)])
     }
     for (const s of a.sources) {
@@ -2814,7 +2814,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       await openFaceAt($, c, f.alias)
       await set($, { faceTab: waiting.some(p => p.tab === 'feeds') ? 'feeds' : 'files' })
     }
-    const dotBtn: Row = waiting.length ? [{ t: ' ● ', fg: K.wait, bg: K.btn, b: true, k: `props-dot-${f.alias}`, on: toProps, name: `Proposals for ~${f.alias}` }, ...g('▄', K.face)] : []
+    const dotBtn: Row = waiting.length ? [{ t: ` ${waiting.length} NEW `, fg: K.ink, bg: K.wait, b: true, k: `props-new-${f.alias}`, on: toProps, name: `Proposals for ~${f.alias}` }, ...g('▄', K.face)] : []
     const rows: Row[] = plus
       ? [[...g('▄▄', K.face), ...dotBtn, { ...badge, k: `lone-plus-${f.alias}`, on: toggle, name: `Open ~${f.alias}` }, ...g(rp('▄', Math.max(1, CW - 4 - badge.t.length - width(dotBtn))), K.face), ...g('▖ ', K.face)]]
       : [[...g(rp(' ', CW - 2), K.faceText, false, K.face), ...g('▙▖', K.face)]]
@@ -2979,24 +2979,16 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const filesOn = a.feeds.some(x => x.feed === 'files' && x.status !== 'new' && x.status !== 'skipped')
       const nfiles = filesOn ? (a.filePaths ?? []).length : 0
       const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-      const tabName = (t: string) => t === 'goals' ? counted(f.goals.filter(y => !y.proposed).length, 'goal', 'goals')  // every goal, whatever the filter
-        : t === 'sources' ? counted(a.sources.length, 'source', 'sources') : t === 'files' ? 'folders' : t
-      // FEEDS and FOLDERS carry no count: a yellow dot when proposals from them wait on the person
+      const tabName = (t: string) => t === 'files' ? 'folders' : t
+      // a tab's name is yellow when something in it needs the person: GOALS a goal blocked on them,
+      // FEEDS and FOLDERS proposals waiting. Under the pointer it inverts (dark letters on yellow)
       const waiting = propsOf(f)
-      const dot = (t: string) => (t === 'feeds' || t === 'files') && waiting.some(p => p.tab === t)
-      // the dot leads the tab's name, in its button: one hover group, lit as the selected tab is drawn
-      const tabBtn = (t: string): Row => {
-        const go = async () => { await set($, { faceTab: t as NonNullable<App['faceTab']>, editing: null, addDetail: false }) }
-        const name = ` ${tabName(t).toUpperCase()} `
-        if (!dot(t)) return link(`tab-${t}`, name, K.dim, go)
-        const sc = `tab-${t}`
-        // the word is the button, which the terminal inverts under the pointer (grey ground); the dot lights
-        // with it, yellow on the same grey (a button of its own would invert to a yellow ground)
-        return [{ t: ' ●', fg: K.wait, b: true, follow: [sc], lit: { fg: K.wait, bg: K.dim } },
-          { t: name, fg: K.dim, k: sc, on: go, name: tabName(t), scope: sc }]
-      }
+      const needs = (t: string) => t === 'goals' ? f.goals.some(y => !y.proposed && !y.achieved && y.waits.some(w => w.kind === 'you'))
+        : (t === 'feeds' || t === 'files') && waiting.some(p => p.tab === t)
+      const tabBtn = (t: string): Row => link(`tab-${t}`, ` ${tabName(t).toUpperCase()} `, needs(t) ? K.wait : K.dim,
+        async () => { await set($, { faceTab: t as NonNullable<App['faceTab']>, editing: null, addDetail: false }) }, needs(t))
       out.push([], [...sp(3), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === tab
-        ? [...(dot(t) ? g(' ●', K.wait, true, K.dim) : []), ...g(` ${tabName(t).toUpperCase()} `, K.bg, false, K.dim)]
+        ? g(` ${tabName(t).toUpperCase()} `, K.bg, needs(t), needs(t) ? K.wait : K.dim)
         : tabBtn(t))])],
         [...sp(3), ...g(rp('─', Math.max(0, C - 6)), K.rule)])
       if (tab === 'goals') {
@@ -3007,7 +2999,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             ? btn(`gf-${v}`, FNAME[v], true, async () => { await set($, { filterOpen: false }) })
             : link(`gf-${v}`, ` ${FNAME[v].toUpperCase()} `, K.dim, async () => { await set($, { faceFilter: { ...(a.faceFilter ?? {}), [f.alias]: v }, filterOpen: false }) }))])
           : link('goal-filter', ` ${FNAME[ff].toUpperCase()} ▽ `, K.dim, async () => { await set($, { filterOpen: true }) })
-        const filtRow: Row = f.goals.some(y => !y.proposed) ? [...filt, ...sp(3)] : []
+        const total = f.goals.filter(y => !y.proposed).length
+        const howMany = ff === 'all' ? `${total} goal${total === 1 ? '' : 's'}` : `${gs.length}/${total} goals`
+        const filtRow: Row = total ? [...g(howMany, K.dim), ...sp(2), ...filt, ...sp(3)] : []
         // while ADD GOAL is open its box takes this row's place, and the filter moves below it
         if (!a.addGoal) out.push([], right([...sp(3), ...btn('add-goal', 'Add goal', false, async () => { await set($, { addGoal: true }) })], filtRow, C))
         if (a.addGoal) {
