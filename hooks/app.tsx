@@ -1687,11 +1687,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...(face.stateId ? a.changes?.[face.stateId] ?? [] : []).map(ch => ({ change: ch, ...place(ch.author, ch.refs) }))]
   }
   // a proposed change: what kind, the goal it is in, what it says, why, where it was read; ✓ writes it, ✕ drops it
-  const changeBox = (ch: Change, w: number): Row[] => {
+  const changeBox = (ch: Change, w: number, from = ''): Row[] => {
     const inner = w - 2
     const bs: Row = [...(ch.applies ? [...btn(`acc-${ch.id}`, '✓', false, () => changeAct($, c, ch, 'accept'), 'Accept'), ...sp(1)] : []),
       ...muted(`dis-${ch.id}`, '✕', () => changeAct($, c, ch, 'dismiss'))]
-    const rows: Row[] = [pbtns(g(` ${(KIND_WORD[ch.kind] ?? ch.kind).toUpperCase()}`, K.bright, true), bs, inner)]
+    const rows: Row[] = [pbtns([...g(` ${(KIND_WORD[ch.kind] ?? ch.kind).toUpperCase()}`, K.dim, true), ...(from ? g(`  from ${from}`, K.dark) : [])], bs, inner)]
     if (ch.goal && ch.kind !== 'new_goal') rows.push(...ptext(`in "${ch.goal}"`, inner, K.dim))
     rows.push(...ptext(ch.what, inner, K.text))
     if (ch.note) rows.push(...ptext(ch.note, inner, K.dim))
@@ -1699,15 +1699,18 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (!ch.applies) rows.push(...ptext(`No longer fits the goals as they are${ch.whyNot ? `: ${ch.whyNot}` : ''}.`, inner, K.alert))
     return box(rows, w, K.wait)
   }
-  const propsUnder = (ps: Prop[], from: string) => {
+  // the tab's proposals first, as one module: N PROPOSALS in yellow, each box saying where it came from
+  const propsTop = (ps: Prop[], fromOf: (p: Prop) => string) => {
     if (!ps.length) return
-    out.push([], [...sp(5), ...g(from ? `PROPOSED FROM ${from}` : 'PROPOSED', K.bright, true), ...sp(1), ...g('●', K.wait)])
+    out.push([], [...sp(3), ...g(`${ps.length} PROPOSAL${ps.length === 1 ? '' : 'S'}`, K.wait, true)])
     const w = panelW(C, 'content')
-    for (const p of ps) out.push([], ...(p.goal ? proposalBox(p.goal, w) : changeBox(p.change!, w)).map(r => [...sp(PANEL_IN.content), ...r]))
+    for (const p of ps) out.push([], ...(p.goal ? proposalBox(p.goal, w, fromOf(p)) : changeBox(p.change!, w, fromOf(p))).map(r => [...sp(PANEL_IN.content), ...r]))
     out.push([])
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
+    const titleOf = (id: string) => a.feeds.find(f => f.feed === id)?.title ?? ''
+    propsTop(propsOf(openF()).filter(p => p.tab === 'feeds'), p => titleOf(p.at))
     const live = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
     const off = live.filter(f => f.status === 'disabled').length
     const more = a.feeds.filter(f => f.feed !== 'files' && (f.status === 'new' || f.status === 'skipped') && !f.problem)
@@ -1730,10 +1733,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([])  // a blank line between the header and the first feed
     if (pick) out.push(...feedBox({ ...pick, status: 'new' }, true))
     if (!live.length && !pick) out.push([...sp(4), ...g('No feeds connected.', K.dark)])
-    const props = propsOf(openF()).filter(p => p.tab === 'feeds')
-    for (const f of live) { out.push(...feedBox(f)); propsUnder(props.filter(p => p.at === f.feed), f.title.toUpperCase()) }
-    // proposed by no feed connected here (or before feeds signed what they proposed)
-    propsUnder(props.filter(p => !live.some(f => f.feed === p.at)), '')
+    for (const f of live) out.push(...feedBox(f))
   }
   // FOLDERS: the folders on this machine the Files feed reads, each a box of its own with its own settings
   // (its sync is the Files feed's), its proposals under it; + ADD FOLDER opens the Mac's picker
@@ -1742,16 +1742,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const on = !!ff && ff.status !== 'new' && ff.status !== 'skipped'
     const paths = on ? a.filePaths ?? [] : []
     const busy = a.fileBusy ?? null
+    propsTop(propsOf(openF()).filter(p => p.tab === 'files'), p => p.at ? folderName(p.at) : '')
     out.push([], [...sp(3), ...(busy ? g(busy, K.dim) : btn('add-folder', '+ Add folder', false, () => addFolder($, c)))])
     out.push([])
     if (!paths.length && !busy) out.push([...sp(4), ...g('No folders yet. 3rdI reads the folders you add, and keeps up with what changes in them.', K.dark)])
-    const props = propsOf(openF()).filter(p => p.tab === 'files')
     for (const p of paths) {
       const fo = a.folders?.find(x => x.path === p) ?? { path: p, mode: ff?.mode ?? 'read', goals: ff?.goals ?? 'ask' }
       if (on && ff) out.push(...feedBox(ff, false, fo))
-      propsUnder(props.filter(x => x.at === p), folderName(p))
     }
-    propsUnder(props.filter(x => !paths.includes(x.at)), '')
   }
   // SHARE: the face, then its state; each published or not, and the people it is shared with
   const shareSect = (sh: NonNullable<App['share']>) => {
@@ -1809,7 +1807,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     for (const f of fs.filter(x => x.status === 'skipped' && !x.problem)) out.push(...feedBox({ ...f, status: 'new' }, true))
   }
   // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or DISMISS (it is deleted)
-  const proposalBox = (y: GoalInfo, w: number): Row[] => {
+  const proposalBox = (y: GoalInfo, w: number, from = ''): Row[] => {
     const inner = w - 2
     // ✎ opens its name and description to edit, in place; SAVE writes them, CANCEL leaves them
     const ek = `prop-${y.state}-${y.key}`, dk = `${ek}-d`
@@ -1912,7 +1910,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...btn(`spawn-${y.state}-${y.key}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)]
     // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
     const tl = wrap(y.key, Math.max(10, inner - 3))
-    const rows: Row[] = [pbtns(g(' NEW GOAL', K.dim, true), bs, inner), ...tl.map(l => g(` ${l}`, K.bright, true))]
+    const rows: Row[] = [pbtns([...g(' NEW GOAL', K.dim, true), ...(from ? g(`  from ${from}`, K.dark) : [])], bs, inner), ...tl.map(l => g(` ${l}`, K.bright, true))]
     if (y.description) rows.push(...ptext(y.description, inner, K.dim))
     // its parts, waiting with it, each under what holds it: the goal's shape. Its questions are left out
     // (nothing can answer them before it is spawned); they come in with it, blocked, for UNBLOCK
