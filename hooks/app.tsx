@@ -528,8 +528,12 @@ async function addFolder($: Api, c: Ctx) {
 }
 async function removeFolder($: Api, c: Ctx, p: string) {
   await set($, { fileBusy: `Removing ${tilde(p)}…`, error: null })
-  const res = await hwai($, ['feed:paths', 'files', '--remove', p, '--face', await who($)])
-  await set($, { fileBusy: null, ...(res.ok ? {} : { error: res.error }) })
+  // the last folder cannot be removed from the list (Files reads at least one): stopping Files is what it means
+  const last = ((await read($, app)).folders ?? []).length <= 1
+  const res = last ? await hwai($, ['feed:disconnect', 'files', '--face', await who($)])
+    : await hwai($, ['feed:paths', 'files', '--remove', p, '--face', await who($)])
+  if (last && res.ok) await setFeed($, 'files', { status: 'new', phase: 0, pct: 0, note: '' })
+  await set($, { fileBusy: null, ...(res.ok ? {} : { error: res.error }), ...(last && res.ok ? { folders: [] } : {}) })
   if (res.ok) await loadFilePaths($)
 }
 // a path under the home folder, shown from ~
