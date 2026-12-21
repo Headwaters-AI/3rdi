@@ -1839,7 +1839,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const setOpen = a.modePick === key
     const trustNow = trustOf(goalsNow, modeNow, modesAll)
     const trustKind = fo || f.feed === 'files' ? 'files' : modesAll.length > 1 ? 'send' : 'read'
-    const gearTxt = ` ${setOpen ? '✕' : '⚙︎'} TRUST LEVEL ${TRUST_WORD[trustNow]} `
+    const gearTxt = ` ${setOpen ? '✕' : '⚙︎'} TRUST ${TRUST_WORD[trustNow]} `
     const gearGo = async () => { await set($, { modePick: setOpen ? null : key }) }
     const gear: Row = busyNow ? [] : [...sp(2), ...(setOpen
       ? [{ t: gearTxt, fg: K.bg, bg: K.text, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
