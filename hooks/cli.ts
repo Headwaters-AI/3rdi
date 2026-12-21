@@ -47,7 +47,10 @@ async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdi
   // the CLI's own message, without its "Error:" and any "(409):" status before it
   const e = data?.error
   const raw = ((typeof e === 'string' ? e : (e as { message?: string } | undefined)?.message) ?? (res.stderr || res.stdout)).replace(/\u001b\[[0-9;]*m/g, '')
-  const line = raw.split('\n').map(x => x.trim()).filter(x => x && !x.startsWith('›') && !/^at /.test(x))[0] ?? 'Something went wrong.'
+  // oclif puts its own errors on a line that starts with › ("› Error: Command x not found."): keep that one,
+  // drop the › hint lines after it ("› See more help with --help") and stack frames
+  const lines = raw.split('\n').map(x => x.trim()).filter(x => x && !/^at /.test(x))
+  const line = lines.find(x => !x.startsWith('›')) ?? lines.find(x => /^›\s*Error:/.test(x))?.replace(/^›\s*/, '') ?? 'Something went wrong.'
   const error = line.replace(/^(Error|›)\s*:?\s*/, '').replace(/^[^:]*\(\d{3}\):\s*/, '').replace(/^HTTP \d{3}:\s*/, '')
   return { ok: res.exitCode === 0 && !data?.error, data, error }
 }
