@@ -2783,7 +2783,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} of ${tok(x.limit)} ${unit}${x.resets_at ? ` · resets ${k === 'upstream_5h' ? new Date(x.resets_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : day(x.resets_at)}` : ' · rolling'}   `, K.dim), C), bar(x.used, x.limit), [])
     }
     if (plan) out.push(right([...sp(3), ...g('Requests', K.text)], g(`up to ${plan.rpm} a minute   `, K.dim), C))
-    out.push([], [...sp(3), ...g('* choices/decisions only for inference', K.dark)])
+    out.push([], [...sp(3), ...g('* choices/decisions only', K.dark)])
     // credits: the balance, top up from the default card, cards
     const bal = Number(d.bal?.balance_usd ?? 0)
     sect('API CREDITS')
