@@ -43,13 +43,18 @@ async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdi
   try { res = await $.process.run([await hwPath($), ...args, '--json'], stdin === undefined ? { timeoutMs } : { timeoutMs, stdin }) }
   catch { return { ok: false, data: null, error: 'The hwai CLI could not be run. Install it with: npm i -g @headwaters-ai/cli' } }
   let data: Record<string, unknown> | null = null
-  try { data = JSON.parse(res.stdout) as Record<string, unknown> } catch { /* not JSON */ }
+  try { data = JSON.parse(res.stdout) as Record<string, unknown> } catch {
+    // JSON with a line of something else around it (a warning, a progress line): the object from its first { to its last }
+    const i = res.stdout.indexOf('{'), j = res.stdout.lastIndexOf('}')
+    if (i >= 0 && j > i) try { data = JSON.parse(res.stdout.slice(i, j + 1)) as Record<string, unknown> } catch { /* not JSON */ }
+  }
   // the CLI's own message, without its "Error:" and any "(409):" status before it
   const e = data?.error
   const raw = ((typeof e === 'string' ? e : (e as { message?: string } | undefined)?.message) ?? (res.stderr || res.stdout)).replace(/\u001b\[[0-9;]*m/g, '')
   // oclif puts its own errors on a line that starts with › ("› Error: Command x not found."): keep that one,
   // drop the › hint lines after it ("› See more help with --help") and stack frames
-  const lines = raw.split('\n').map(x => x.trim()).filter(x => x && !/^at /.test(x))
+  // never a bare piece of JSON ("{", "}", "\"ok\": false,") as the reason
+  const lines = raw.split('\n').map(x => x.trim()).filter(x => x && !/^at /.test(x) && !/^[{}\[\],]+$|^"[a-z_]+":/.test(x))
   const line = lines.find(x => !x.startsWith('›')) ?? lines.find(x => /^›\s*Error:/.test(x))?.replace(/^›\s*/, '') ?? 'Something went wrong.'
   const error = line.replace(/^(Error|›)\s*:?\s*/, '').replace(/^[^:]*\(\d{3}\):\s*/, '').replace(/^HTTP \d{3}:\s*/, '')
   return { ok: res.exitCode === 0 && !data?.error, data, error }
