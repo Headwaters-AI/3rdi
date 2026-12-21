@@ -1080,8 +1080,10 @@ function saysOf(o: { op?: string; key?: string; item?: { key?: string; kind?: st
 // the label a proposed change is shown under: what it does, most decisive first
 function changeLabel(ch: Change): string {
   if (ch.kind === 'new_goal' || ch.kind === 'new_step' || ch.kind === 'task') return KIND_WORD[ch.kind]!
-  if (ch.says.length !== 1) return 'Several changes'
-  const ws = ch.says[0]!.changes
+  const said = ch.says ?? []
+  if (said.length > 1) return 'Several changes'
+  if (!said.length) return ch.kind === 'task' ? 'Task' : 'Change'
+  const ws = said[0]!.changes ?? []
   const has = (w: string) => ws.some(c => c.what === w)
   if (has('delete')) return 'Delete'
   if (has('done')) return ws.some(c => c.text === 'mark it false') ? 'Will not happen' : 'Done'
@@ -1954,9 +1956,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     rows.push([])
     if (ch.goal && ch.kind !== 'new_goal') rows.push(...ptext(`in "${ch.goal}"`, inner, K.dim))
     // each premise it touches, then what it does to it, one line a change
-    for (const s of ch.says.length ? ch.says : [{ key: ch.what, changes: [] }]) {
+    for (const s of ch.says?.length ? ch.says : [{ key: ch.what, changes: [] }]) {
       if (s.key) rows.push(...ptext(s.key, inner, K.bright, true))
-      for (const x of s.changes) if (x.what !== 'add') rows.push(...ptext(`→ ${x.text}`, inner, K.text))
+      for (const x of s.changes ?? []) if (x.what !== 'add') rows.push(...ptext(`→ ${x.text}`, inner, K.text))
     }
     if (ch.task?.prompt) rows.push(...ptext(`→ ${ch.task.prompt}`, inner, K.text))
     if (ch.note) rows.push(...ptext(`because: ${ch.note}`, inner, K.dim))
