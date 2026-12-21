@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.8.1
+
+- Disconnecting your last folder stops Files, instead of an error.
+
 ## 0.8.0
 
 A sync proposes changes to your goals, and you choose how much it may do alone.
