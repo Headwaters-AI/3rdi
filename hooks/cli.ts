@@ -29,7 +29,16 @@ export async function ensureCli($: Api): Promise<string | null> {
   if (!r || r.exitCode !== 0 || !(await hwPath($)).startsWith('/')) return 'The hwai CLI could not be installed. Run: npm i -g @headwaters-ai/cli'
   return null
 }
+// The server refuses a request at sign-in, before doing anything, while its database is
+// briefly out; that is safe to send again once, so a blip never reaches the person.
 export async function hwai($: Api, args: readonly string[], timeoutMs = 60_000, stdin?: string): Promise<Hw> {
+  const first = await hwaiOnce($, args, timeoutMs, stdin)
+  if (first.ok || !/temporarily unavailable/i.test(first.error)) return first
+  await $.clock.sleep(2000)
+  return hwaiOnce($, args, timeoutMs, stdin)
+}
+
+async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdin?: string): Promise<Hw> {
   let res: { exitCode: number | null; stdout: string; stderr: string }
   try { res = await $.process.run([await hwPath($), ...args, '--json'], stdin === undefined ? { timeoutMs } : { timeoutMs, stdin }) }
   catch { return { ok: false, data: null, error: 'The hwai CLI could not be run. Install it with: npm i -g @headwaters-ai/cli' } }

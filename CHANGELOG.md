@@ -9,6 +9,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - A FILES tab on your face, beside FEEDS. **+ ADD FOLDER** opens your Mac's folder picker; 3rdI reads the folder, then keeps up with what changes in it. Each folder has its ✕ to stop reading it, and Files syncs like any feed.
 - A file that has not changed is not read again. When one changes, only its new paragraphs go to your face and goals, and any goal step that rested on that file opens again to be checked.
 - Needs the hwai CLI 0.3.19.
+- When the server is briefly unavailable, 3rdI asks once more before showing an error.
 
 ## 0.6.3
 
