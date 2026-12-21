@@ -3012,7 +3012,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const needs = (t: string) => t === 'goals' ? f.goals.some(y => !y.proposed && !y.achieved && y.waits.some(w => w.kind === 'you'))
         : (t === 'feeds' || t === 'files') && waiting.some(p => p.tab === t)
       const tabBtn = (t: string): Row => link(`tab-${t}`, ` ${tabName(t).toUpperCase()} `, needs(t) ? K.wait : K.dim,
-        async () => { await set($, { faceTab: t as NonNullable<App['faceTab']>, editing: null, addDetail: false }) }, needs(t))
+        async () => { await set($, { faceTab: t as NonNullable<App['faceTab']>, editing: null, addDetail: false, modePick: null }) }, needs(t))
       out.push([], [...sp(3), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === tab
         // selected: the grey ground every tab has; yellow letters when there is work in it
         ? g(` ${tabName(t).toUpperCase()} `, needs(t) ? K.wait : K.bg, needs(t), K.dim)
