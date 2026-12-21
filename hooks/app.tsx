@@ -3008,7 +3008,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const tabBtn = (t: string): Row => link(`tab-${t}`, ` ${tabName(t).toUpperCase()} `, needs(t) ? K.wait : K.dim,
         async () => { await set($, { faceTab: t as NonNullable<App['faceTab']>, editing: null, addDetail: false }) }, needs(t))
       out.push([], [...sp(3), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === tab
-        ? g(` ${tabName(t).toUpperCase()} `, K.bg, needs(t), needs(t) ? K.wait : K.dim)
+        // selected: the grey ground every tab has; yellow letters when there is work in it
+        ? g(` ${tabName(t).toUpperCase()} `, needs(t) ? K.wait : K.bg, needs(t), K.dim)
         : tabBtn(t))])],
         [...sp(3), ...g(rp('─', Math.max(0, C - 6)), K.rule)])
       if (tab === 'goals') {
