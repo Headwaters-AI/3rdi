@@ -1331,6 +1331,29 @@ async function accountAct($: Api, c: Ctx, args: string[], busy: string) {
   if (r.ok) await loadAccount($, c)
   return r
 }
+// LINK CHATGPT on the account page: the CLI's device code (a page and a code), as in set-up; the page is
+// shown with Copy and Open browser, and Cancel stops waiting. Linked, the account is read again
+let LINKING: { stop: boolean } | null = null
+type ChatLink = { url: string; code: string; error?: string } | null
+async function setLink($: Api, link: ChatLink) { await set($, { account: { ...((await read($, app)).account ?? {}), chatLink: link } }) }
+async function linkChatGPT($: Api, c: Ctx) {
+  if (LINKING) LINKING.stop = true
+  const flag = { stop: false }; LINKING = flag
+  await setLink($, { url: '', code: '' })
+  let url = '', code = '', said = ''
+  const exit = await stream($, c, ['account:connect', 'openai'], async l => {
+    if (/error|refused|requires|failed/i.test(l)) said = l.replace(/^\s*(›\s*)?(Error:\s*)?/i, '').trim()
+    const u = l.match(/https:\/\/\S+/); if (u && !url) url = u[0]
+    const m = l.match(/Enter this code:\s*(\S+)/); if (m) code = m[1]!
+    if (url && code && !flag.stop) await setLink($, { url, code })
+  }, flag)
+  if (flag.stop) return
+  LINKING = null
+  if (exit === 0) { await setLink($, null); await loadAccount($, c); return }
+  await setLink($, { url: '', code: '', error: /connect plan|connect_plan/i.test(said)
+    ? 'Linking ChatGPT needs the Connect or Pro plan.' : `ChatGPT was not linked${said ? `: ${said}` : '.'}` })
+}
+async function cancelLink($: Api) { if (LINKING) LINKING.stop = true; LINKING = null; await setLink($, null) }
 // entering the app: a face with goals already goes Home; otherwise set-up starts (or goes on)
 export async function enterApp($: Api, c: Ctx) {
   await loadAbout($, c)
@@ -2740,7 +2763,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
 
   // ---------------- after set-up
   if (a.page === 'account') {
-    const d = (a.account ?? {}) as { sub?: Record<string, any>; bal?: Record<string, any>; conn?: Record<string, any>[]; cards?: Record<string, any>[]; usage?: Record<string, any>; from?: string; picking?: boolean; topup?: boolean; cardUrl?: string }
+    const d = (a.account ?? {}) as { sub?: Record<string, any>; bal?: Record<string, any>; conn?: Record<string, any>[]; cards?: Record<string, any>[]; usage?: Record<string, any>; from?: string; picking?: boolean; topup?: boolean; cardUrl?: string; chatLink?: ChatLink }
     const sub = d.sub ?? {}, al = (sub.allowances ?? {}) as Record<string, { limit: number; used: number; resets_at: string | null }>
     const day = (iso?: string | null) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
     const tok = (n: number) => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n)
@@ -2759,22 +2782,24 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (!d.sub) { out.push([], [...sp(3), ...g(a.busy ?? 'Loading your account…', K.dark)]); err(); return out }
     // the plan, in a box: name, price and state; what it gives; when it renews; change plan
     const chatgpt = (d.conn ?? []).find(x => x.provider === 'openai')
+    // the plan's box takes the full width, as the other double-line boxes on a page do
+    const PW = panelW(C, 'screen') - 2
     const pr: Row[] = [
       right([...g(` ${String(sub.plan ?? '').toUpperCase()}`, K.bright, true), ...g(`   ${plan ? `${plan.price} / month · ` : ''}${sub.cancel_at_period_end ? 'ends' : String(sub.status ?? '')}`, K.dim)],
-        g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), W),
+        g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), PW),
       right(g(` ${chatgpt ? `OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run OpenAI decoders on your own plan'}`, K.dim),
-        [...btn('change-plan', d.picking ? 'Close' : 'Change plan', false, async () => { await set($, { account: { ...d, picking: !d.picking } }) }), ...sp(1)], W),
+        [...btn('change-plan', d.picking ? 'Close' : 'Change plan', false, async () => { await set($, { account: { ...d, picking: !d.picking } }) }), ...sp(1)], PW),
     ]
     if (d.picking) {
       pr.push([])
       for (const id of ['connect', 'pro'] as const) {
         const p = PLAN_INFO[id]!, cur = sub.plan === id
         pr.push(right([...g(` ${id.toUpperCase()}`, cur ? K.bright : K.text, true), ...g(`   ${p.price} / month · ${p.maestro} inference, ${p.compile} compile, ${p.rpm} a minute`, K.dim)],
-          [...(cur ? g('current ', K.dark) : btn(`plan-${id}`, `Switch to ${id}`, true, () => accountAct($, c, ['account:plan', id, '--yes'], 'Switching…'))), ...sp(1)], W))
+          [...(cur ? g('current ', K.dark) : btn(`plan-${id}`, `Switch to ${id}`, true, () => accountAct($, c, ['account:plan', id, '--yes'], 'Switching…'))), ...sp(1)], PW))
       }
       pr.push(g(' The difference is prorated on your default card.', K.dark))
     }
-    out.push([], ...panel(C, 'content', pr, K.line))
+    out.push([], ...panel(C, 'screen', pr, K.line))
     // allowances: a bar each, with what is left and when it resets
     const bar = (used: number, limit: number) => { const n = Math.round(W * Math.min(1, used / Math.max(1, limit))); return [...sp(3), ...g(rp('━', n), K.accent), ...g(rp('─', W - n), K.rule)] }
     sect('ALLOWANCES')
@@ -2786,6 +2811,36 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([], [...sp(3), ...g('* choices/decisions only', K.dark)])
     // credits: the balance, top up from the default card, cards
     const bal = Number(d.bal?.balance_usd ?? 0)
+    // CHATGPT: linked, OpenAI decoders run on the person's own plan; Link starts the device code here
+    {
+      const link = d.chatLink
+      sect('CHATGPT')
+      if (link && !link.error) {
+        if (!link.url) out.push([...sp(3), ...g('Asking ChatGPT for a code…', K.dim)], [], right([], [...muted('chat-cancel', 'Cancel', () => cancelLink($)), ...sp(3)], C))
+        else {
+          const lw = Math.max(20, C - 9)
+          const copyUrl = async () => { const r = await $.ui.copy({ text: link.url }); $.ui.toast(r.isCopied ? 'Link copied' : 'Could not copy the link') }
+          const openUrl = async () => {
+            const tryOpen = async (argv: string[]) => { try { return (await $.process.run(argv, { timeoutMs: 10_000 })).exitCode === 0 } catch { return false } }
+            if (!(await tryOpen(['open', link.url]) || await tryOpen(['xdg-open', link.url]))) $.ui.toast('Could not open a browser: copy the link instead')
+          }
+          out.push([...sp(3), ...g('1. Open this page, in any browser:', K.text)])
+          for (let i = 0; i < link.url.length; i += lw) out.push([...sp(6), ...g(link.url.slice(i, i + lw), K.dim)])
+          out.push([], [...sp(3), ...g('2. Enter the code  ', K.text), ...g(link.code, K.bright, true)], [],
+            [...sp(3), ...g(`${'◌◍●◍'[tick % 4]} Waiting for ChatGPT…`, K.dark)], [],
+            right([], [...muted('chat-cancel', 'Cancel', () => cancelLink($)), ...sp(2), ...muted('chat-copy', 'Copy', copyUrl), ...sp(2), ...btn('chat-open', 'Open browser', true, openUrl), ...sp(3)], C))
+        }
+      } else if (chatgpt) {
+        out.push(right([...sp(3), ...g(`Linked${chatgpt.chatgpt_plan_type ? ` · ${String(chatgpt.chatgpt_plan_type)} plan` : ''}`, K.text)],
+          [...muted('chat-unlink', 'Unlink', () => accountAct($, c, ['account:disconnect', 'openai'], 'Unlinking…')), ...sp(3)], C),
+          [...sp(3), ...g('OpenAI decoders run on your ChatGPT plan, at no extra cost.', K.dim)])
+      } else {
+        const canLink = sub.plan === 'connect' || sub.plan === 'pro'
+        out.push(right([...sp(3), ...g(canLink ? 'Run OpenAI decoders on your ChatGPT plan, at no extra cost.' : 'Linking ChatGPT needs the Connect or Pro plan.', K.dim)],
+          canLink ? [...btn('chat-link', 'Link ChatGPT', true, () => { void linkChatGPT($, c) }), ...sp(3)] : [], C))
+        if (link?.error) out.push([...sp(3), ...g(link.error, K.alert)])
+      }
+    }
     sect('API CREDITS')
     const card = (d.cards ?? [])[0]
     out.push(right([...sp(3), ...g('Balance  ', K.dim), ...g(`$${bal.toFixed(2)}`, K.bright, true), ...(card ? g(`   ${String(card.brand ?? 'card')} ·· ${String(card.last4 ?? '')}`, K.dark) : [])],
