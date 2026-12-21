@@ -4,6 +4,13 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.0
+
+- TEAMS on home, beside GOALS and FACES: each team you are on, with its goals and its faces.
+- NEW replaces New face: make a face, a goal (for a face of yours or a team) or a team (with the faces you put on it).
+- A TEAMS tab on each face, after TAGS: the teams it is on, and EDIT TEAMS to put it on a team, take it off, or start a new team.
+- Needs a CLI with teams (`group:create --kind`, `state:create --team`).
+
 ## 0.9.7
 
 - The FOLDERS tab is now FILES: the folders on this machine you connect with + ADD FOLDER. Connectors, Google Drive included, stay under FEEDS.

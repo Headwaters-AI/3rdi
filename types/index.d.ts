@@ -42,6 +42,9 @@ export type Hit = { alias: string; owner: string; name: string; specialty: strin
 export type FaceInfo = { alias: string; name: string; specialty: string; stateId: string | null; shared: string[]; published?: boolean; goals: GoalInfo[]
   /** the face's tags (hwai face:edit --tag) */
   tags?: string[] }
+// a team (a group of kind "team"): its faces, shared with its members, and the states it owns with their goals
+export type TeamFace = { uid: string; alias: string; mine: boolean }
+export type TeamInfo = { id: string; name: string; faces: TeamFace[]; states: { id: string; name: string | null }[]; goals: GoalInfo[] }
 /** the FACES home's filter: any of these visibilities, and any of these tags (each group empty: no condition) */
 export type FaceFilter = { vis: ('private' | 'shared' | 'public')[]; tags: string[]; without?: boolean }  // without: the tags chosen are left out
 export type Source = { id: string; type: 'document' | 'thread'; title: string; from: string; kind: string; tokens: number; status: string; pct: number
@@ -73,7 +76,7 @@ export type App = {
   things?: Record<string, Thing[]>
   selected: string | null
   sources: Source[]
-  filter: 'goals' | 'faces'           // home: the faces with goals as boards, or every face as a card
+  filter: 'goals' | 'faces' | 'teams' // home: the faces with goals as boards, every face as a card, or each team with its goals and faces
   filterOpen?: boolean              // the goals tab's filter showing its three choices
   faceFilter?: Record<string, 'all' | 'blocked' | 'open' | 'achieved'>  // each face's own goals filter, on its GOALS tab
   topFilterOpen?: boolean           // the top row's filter showing its two choices
@@ -124,7 +127,7 @@ export type App = {
     perspective: 'first-person' | 'third-person' | null; title: string; path: string; from: 'file' | 'editor' | null
     content: string | null; msgs: { name: string; me: boolean; text: string }[]; compile: 'now' | 'later' | null; busy: string | null } | null
   /** the tab shown on an opened face: its goals, source texts, details or feeds */
-  faceTab?: 'goals' | 'sources' | 'details' | 'feeds' | 'files' | 'tags'
+  faceTab?: 'goals' | 'sources' | 'details' | 'feeds' | 'files' | 'tags' | 'teams'
   filePaths?: string[]                 // the folders and files the Files feed reads (feed:paths)
   folders?: Folder[]                   // the same, each with its own settings (feed:status)
   /** each state's changes proposed and not yet accepted, by state id */
@@ -140,6 +143,10 @@ export type App = {
   /** SEARCH at the top of home: what was searched, your faces the server matched, and faces that fit it */
   search?: { q: string; busy: boolean; faces: Hit[] | null; fit: Hit[] | null; fitBusy?: boolean } | null
   newFace?: boolean                 // + NEW FACE: a face being made, at the top of home
+  teams?: TeamInfo[]                // the account's teams, read with home
+  // NEW: what to make, FACE, GOAL or TEAM; for a goal, whose (a face's alias or team:<id>); for a team, its name and faces
+  newPick?: { kind: 'pick' | 'goal' | 'team'; owner?: string; faces?: string[]; busy?: string | null; error?: string | null } | null
+  editTeams?: { alias: string; busy?: string | null; error?: string | null } | null  // a face's EDIT TEAMS box
   /** the list of speakers under + MESSAGE is open */
   addMsg?: boolean
   /** the + DETAIL list is open */
