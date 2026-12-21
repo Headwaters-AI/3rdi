@@ -2787,7 +2787,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const pr: Row[] = [
       right([...g(` ${String(sub.plan ?? '').toUpperCase()}`, K.bright, true), ...g(`   ${plan ? `${plan.price} / month · ` : ''}${sub.cancel_at_period_end ? 'ends' : String(sub.status ?? '')}`, K.dim)],
         g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), PW),
-      right(g(` ${chatgpt ? `OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run OpenAI decoders on your own plan'}`, K.dim),
+      right(g(` ${chatgpt ? `Qualifying OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run qualifying OpenAI decoders on your own plan'}`, K.dim),
         [...btn('change-plan', d.picking ? 'Close' : 'Change plan', false, async () => { await set($, { account: { ...d, picking: !d.picking } }) }), ...sp(1)], PW),
     ]
     if (d.picking) {
@@ -2833,10 +2833,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       } else if (chatgpt) {
         out.push(right([...sp(3), ...g(`Linked${chatgpt.chatgpt_plan_type ? ` · ${String(chatgpt.chatgpt_plan_type)} plan` : ''}${chatgpt.account_email ? ` (${String(chatgpt.account_email)})` : ''}`, K.text)],
           [...muted('chat-unlink', 'Unlink', () => accountAct($, c, ['account:disconnect', 'openai'], 'Unlinking…')), ...sp(3)], C),
-          [...sp(3), ...g('OpenAI decoders run on your ChatGPT plan, at no extra cost.', K.dim)])
+          [...sp(3), ...g('Qualifying OpenAI decoders run on your ChatGPT plan, at no extra cost.', K.dim)])
       } else {
         const canLink = sub.plan === 'connect' || sub.plan === 'pro'
-        out.push(right([...sp(3), ...g(canLink ? 'Run OpenAI decoders on your ChatGPT plan, at no extra cost.' : 'Linking ChatGPT needs the Connect or Pro plan.', K.dim)],
+        out.push(right([...sp(3), ...g(canLink ? 'Run qualifying OpenAI decoders on your ChatGPT plan, at no extra cost.' : 'Linking ChatGPT needs the Connect or Pro plan.', K.dim)],
           canLink ? [...btn('chat-link', 'Link ChatGPT', true, () => { void linkChatGPT($, c) }), ...sp(3)] : [], C))
         if (link?.error) out.push([...sp(3), ...g(link.error, K.alert)])
       }
