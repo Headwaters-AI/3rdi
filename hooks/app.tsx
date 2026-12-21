@@ -1655,7 +1655,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const n = ff.vis.length + ff.tags.length
     const label = n ? `Filter · ${n}` : 'Filter'
     // on the left, as ADD GOAL: open, its box takes the button's row, its title where the button was
-    if (!a.filterPop) { out.push([], [...sp(5), ...btn('faces-filter', `${label} ▽`, n > 0, async () => { await set($, { filterPop: true }) })]); return }
+    if (!a.filterPop) { out.push([], [...sp(4), ...btn('faces-filter', `${label} ▽`, n > 0, async () => { await set($, { filterPop: true }) })]); return }
     const inner = panelW(C, 'content') - 2
     const toggle = <T extends string>(xs: T[], x: T) => xs.includes(x) ? xs.filter(y => y !== x) : [...xs, x]
     const chip = (k: string, t: string, lit: boolean, on: () => unknown): Row => lit ? btn(k, t, true, on, undefined, true) : [{ t: ` ${t} `, fg: K.dim, bg: K.field, b: true, k, on, name: t }]
@@ -2816,7 +2816,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     const dotBtn: Row = waiting.length ? [{ t: ` ${waiting.length} NEW `, fg: K.ink, bg: K.wait, b: true, k: `props-new-${f.alias}`, on: toProps, name: `Proposals for ~${f.alias}` }, ...g('▄', K.face)] : []
     const rows: Row[] = plus
-      ? [[...g('▄▄', K.face), ...dotBtn, { ...badge, k: `lone-plus-${f.alias}`, on: toggle, name: `Open ~${f.alias}` }, ...g(rp('▄', Math.max(1, CW - 4 - badge.t.length - width(dotBtn))), K.face), ...g('▖ ', K.face)]]
+      ? [[...g('▄', K.face), ...dotBtn, { ...badge, k: `lone-plus-${f.alias}`, on: toggle, name: `Open ~${f.alias}` }, ...g(rp('▄', Math.max(1, CW - 3 - badge.t.length - width(dotBtn))), K.face), ...g('▖ ', K.face)]]
       : [[...g(rp(' ', CW - 2), K.faceText, false, K.face), ...g('▙▖', K.face)]]
     const cut = (r: Row) => [...pad([...g('  ', K.faceText, false, K.face), ...r], CW - 1).map(x => ({ ...x, bg: K.face })), ...g('▙', K.face)]
     if (plus) rows.push(cut([]))
