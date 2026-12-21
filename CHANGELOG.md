@@ -4,6 +4,17 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.8.0
+
+A sync proposes changes to your goals, and you choose how much it may do alone.
+
+- Each feed and folder has a goals setting: ASK (every change waits for you), SETTLE (steps your own acts show are closed; the rest wait) or EDIT. Feeds start on SETTLE, folders on ASK.
+- Proposals are listed under the feed or folder they came from, each saying what it is: a new goal, a new step, a step settled or changed, or a goal restructured. ✓ accepts one, ✕ dismisses it.
+- FEEDS and FOLDERS show a yellow dot when proposals wait. On the faces home view, a face with proposals has a yellow dot button that opens them.
+- Each folder is a box of its own, named by its folder, with its own settings: what agents may do in it (READ, DRAFT a copy beside a file, SEND to edit in place) and with your goals.
+- A box's header reads ⚙︎ and its settings in plain words; Disconnect is inside them. The last sync's summary stays, with the next sync's time beside SYNC.
+- Sync summaries for folders say files, not conversations.
+
 ## 0.7.0
 
 - A FILES tab on your face, beside FEEDS. **+ ADD FOLDER** opens your Mac's folder picker; 3rdI reads the folder, then keeps up with what changes in it. Each folder has its ✕ to stop reading it, and Files syncs like any feed.
