@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.9.4
+
+- Hovering a tasked, blocked step on the map lights all of it: light diamonds on a darker shade of its task's colour. The ghost keeps its empty ground.
+
 ## 0.9.3
 
 - The map now shows a tasked, blocked step's task colour behind its diamonds (0.9.2 left it out).

@@ -113,6 +113,18 @@ const sid = (sc: string) => {
 // [3rdI unblock], [3rdI discuss] and [3rdI task] each load their own skill; feeds and sources are plain [3rdI]
 function fillChat($: Api, o: { text: string; act?: 'unblock' | 'discuss' | 'task' }) { return $.prompt.fill({ text: `[3rdI${o.act ? ` ${o.act}` : ''}] ${o.text}\n===\n` }) }
 // ---- rows of segments
+// a colour moved part of the way to white: a tasked cell's ground, lit
+const lighter = (hex: string, by = 0.4): string => {
+  const n = parseInt(hex.replace('#', ''), 16)
+  const ch = (v: number) => Math.round(v + (255 - v) * by).toString(16).padStart(2, '0')
+  return `#${ch((n >> 16) & 255)}${ch((n >> 8) & 255)}${ch(n & 255)}`
+}
+// a colour moved part of the way to black
+const darker = (hex: string, by = 0.45): string => {
+  const n = parseInt(hex.replace('#', ''), 16)
+  const ch = (v: number) => Math.round(v * (1 - by)).toString(16).padStart(2, '0')
+  return `#${ch((n >> 16) & 255)}${ch((n >> 8) & 255)}${ch(n & 255)}`
+}
 const HOVER_LIT = '#d8dee4'  // the light grey a hovered premise's branch is lit in (a blocked or tasked branch: its own colour)
 export type Sg = {
   t: string; fg?: string; bg?: string; b?: boolean
@@ -2357,7 +2369,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         // lit, a cell changes colour and keeps its shape: a solid cell takes the colour as its ground too, a
         // mark (◆ and the figures) keeps its own colour on that ground, any other cell changes its ink alone
         const L = colorOn.get(ownerOf(s.node) ?? '') ?? HOVER_LIT
-        const lit = /^█+$/.test(s.text) ? { fg: L, bg: L } : /[◆ᗧᗣ]/.test(s.text) ? { fg: fg ?? L, bg: L } : { fg: L }
+        // a cell with a ground of its own (a tasked, blocked step) lights by lightening that ground, all of it at once
+        // the ghost keeps its empty ground: lit, it changes its ink alone
+        // a tasked cell lights flipped: light diamonds on its darker ground (the cell under the pointer, which the
+        // terminal inverts again, shows the unflipped pair)
+        const lit = s.sprite ? { fg: L } : bg ? { fg: lighter(bg), bg: darker(bg) } : /^█+$/.test(s.text) ? { fg: L, bg: L } : /[◆ᗧᗣ]/.test(s.text) ? { fg: fg ?? L, bg: L } : { fg: L }
         // a half cell is no button: the terminal inverts the button under the pointer, which would flip its halves
         if (/^[▀▄]+$/.test(s.text)) return { t: s.text, fg, b: s.bold, follow: [groupOf(s.node), ...above(s.node)], lit }
         return { t: s.text, fg, ...(bg ? { bg } : {}), b: s.bold, k: `n-${s.node}-${out.length}-${s.text.length}`, name: `Premise ${s.node}`, on: async () => { await set($, { selected: s.node === sel ? null : s.node! }) },
