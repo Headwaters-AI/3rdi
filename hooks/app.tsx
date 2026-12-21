@@ -2769,7 +2769,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       pr.push([])
       for (const id of ['connect', 'pro'] as const) {
         const p = PLAN_INFO[id]!, cur = sub.plan === id
-        pr.push(right([...g(` ${id.toUpperCase()}`, cur ? K.bright : K.text, true), ...g(`   ${p.price} / month · ${p.maestro} Maestro, ${p.compile} compile, ${p.rpm} a minute`, K.dim)],
+        pr.push(right([...g(` ${id.toUpperCase()}`, cur ? K.bright : K.text, true), ...g(`   ${p.price} / month · ${p.maestro} inference, ${p.compile} compile, ${p.rpm} a minute`, K.dim)],
           [...(cur ? g('current ', K.dark) : btn(`plan-${id}`, `Switch to ${id}`, true, () => accountAct($, c, ['account:plan', id, '--yes'], 'Switching…'))), ...sp(1)], W))
       }
       pr.push(g(' The difference is prorated on your default card.', K.dark))
@@ -2777,8 +2777,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([], ...panel(C, 'content', pr, K.line))
     // allowances: a bar each, with what is left and when it resets
     const bar = (used: number, limit: number) => { const n = Math.round(W * Math.min(1, used / Math.max(1, limit))); return [...sp(3), ...g(rp('━', n), K.accent), ...g(rp('─', W - n), K.rule)] }
-    sect('ALLOWANCES')
-    for (const [k, label, unit] of [['upstream_5h', 'Maestro · 5 hours', 'tokens'], ['upstream_week', 'Maestro · week', 'tokens'], ['upstream_month', 'Maestro · month', 'tokens'], ['compile_month', 'Compile · month', 'source tokens']] as const) {
+    sect('ALLOWANCES', g('choices/decisions only for inference', K.dim))
+    for (const [k, label, unit] of [['upstream_5h', 'Inference · 5 hours', 'tokens'], ['upstream_week', 'Inference · week', 'tokens'], ['upstream_month', 'Inference · month', 'tokens'], ['compile_month', 'Compile · month', 'source tokens']] as const) {
       const x = al[k]; if (!x) continue
       out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} of ${tok(x.limit)} ${unit}${x.resets_at ? ` · resets ${k === 'upstream_5h' ? new Date(x.resets_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : day(x.resets_at)}` : ' · rolling'}   `, K.dim), C), bar(x.used, x.limit), [])
     }
