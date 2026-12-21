@@ -2932,7 +2932,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const focus = a.openFace ?? (og0 ? a.faces.find(f => f.stateId === og0.state)?.alias ?? null : null)
   // GOALS: the faces with goals, each a board; FACES: every face as a card. An open face is a board either way
   const view = homeView(a)
-  for (const f of a.faces.filter(f => focus ? f.alias === focus : view === 'goals' && f.goals.length > 0)) {
+  // GOALS has the same FILTER as FACES, and the two share it: switching views keeps it
+  const boards = a.faces.filter(f => focus ? f.alias === focus : view === 'goals' && f.goals.length > 0 && passes(f, a.facesFilter))
+  if (view === 'goals' && !focus && a.faces.some(f => f.goals.length > 0)) {
+    facesFilterSect()
+    if (!boards.length) out.push([], [...sp(4), ...g('No face matches the filter.', K.dark)])
+  }
+  for (const f of boards) {
     const x = openGoal()
     const isOpen = x && x.state === f.stateId
     const faceOpen = a.openFace === f.alias
