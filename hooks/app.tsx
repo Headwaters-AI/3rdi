@@ -1246,6 +1246,8 @@ export async function loadFacesFilter($: Api) {
 }
 async function setFacesFilter($: Api, v: FaceFilter) { await $.store.set(FACES_FILTER, v); await set($, { facesFilter: v }) }
 const visOf = (f: FaceInfo): FaceFilter['vis'][number] => f.published ? 'public' : f.shared.length ? 'shared' : 'private'
+// the FILTER box's note that the last visibility on cannot be turned off, until the next change
+let VIS_WARN = false
 // a face passes when its visibility is one of those chosen and it has any tag chosen, or with `without`, none of them
 // (a group with none chosen passes all)
 export const passes = (f: FaceInfo, ff: FaceFilter | undefined) => !ff
@@ -1652,7 +1654,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // the FACES home's FILTER: on the left under the top row; its box lists visibility, then every tag
   const facesFilterSect = () => {
     const ff = a.facesFilter ?? { vis: [], tags: [] }
-    const n = ff.vis.length + ff.tags.length
+    // visibility counts the options turned off (none chosen: all on, nothing filtered); tags count each chosen
+    const n = (ff.vis.length ? 3 - ff.vis.length : 0) + ff.tags.length
     const label = n ? `Filter · ${n}` : 'Filter'
     // on the left, as ADD GOAL: open, its box takes the button's row, its title where the button was
     if (!a.filterPop) { out.push([], [...sp(4), ...muted('faces-filter', `${label} ▽`, async () => { await set($, { filterPop: true }) })]); return }
@@ -1661,8 +1664,18 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const chip = (k: string, t: string, lit: boolean, on: () => unknown): Row => lit ? btn(k, t, true, on, undefined, true) : [{ t: ` ${t} `, fg: K.dim, bg: K.field, b: true, k, on, name: t }]
     // each visibility in its card's colours (private brown, shared blue on brown, public on blue), ● on or ○ off as the account's toggles
     const VIS = { private: { fg: K.faceText, bg: K.face }, shared: { fg: K.share, bg: K.face }, public: { fg: K.faceText, bg: K.share } } as const
-    const vis = (['private', 'shared', 'public'] as const).map(v => [...btn(`ff-vis-${v}`, `${ff.vis.includes(v) ? '●' : '○'} ${v[0]!.toUpperCase() + v.slice(1)}`, false,
-      () => setFacesFilter($, { ...ff, vis: toggle(ff.vis, v) }), undefined, true, VIS[v].fg, VIS[v].bg), ...sp(1)])
+    // every visibility is on until one is turned off (none chosen means all); the last one on stays on
+    const ALL = ['private', 'shared', 'public'] as const
+    const onNow = ff.vis.length ? ff.vis : [...ALL]
+    const flip = async (v: typeof ALL[number]) => {
+      const next = toggle(onNow, v)
+      if (!next.length) { VIS_WARN = true; await set($, { filterPop: true }); return }
+      VIS_WARN = false
+      await setFacesFilter($, { ...ff, vis: next.length === ALL.length ? [] : next })
+    }
+    const vis = ALL.map(v => [...btn(`ff-vis-${v}`, `${onNow.includes(v) ? '●' : '○'} ${v[0]!.toUpperCase() + v.slice(1)}`, false,
+      () => flip(v), undefined, true, VIS[v].fg, VIS[v].bg), ...sp(1)])
+    if (VIS_WARN) vis.push(g(' At least one must be on.', K.dim))
     const tags = allTags().map(t => [...chip(`ff-tag-${t}`, t, ff.tags.includes(t), () => setFacesFilter($, { ...ff, tags: toggle(ff.tags, t) })), ...sp(1)])
     const how = ff.without ? 'None of these' : 'Any of these'
     // Any of these / None of these: one button that opens the two, as the home menu does
@@ -1673,8 +1686,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const rows: Row[] = [[], [...sp(1), ...g('Visibility', K.bright, true)], [], ...flow(vis, inner - 2, 1), [], [],
       [...sp(1), ...g('Tags', K.bright, true), ...sp(2), ...howRow], [],
       ...(tags.length ? flow(tags, inner - 2, 1) : [[...sp(1), ...g('No face has a tag yet.', K.dark)]]), []]
-    if (n) rows.push(pbtns([], [...muted('ff-clear', 'Clear filters', () => setFacesFilter($, { vis: [], tags: [] })), ...sp(1)], inner), [])
-    out.push([], ...panel(C, 'content', rows, K.line, g(` ${label.toUpperCase()} `, K.bright, true), xBtn('ff-close', async () => { await set($, { filterPop: false }) })))
+    if (n) rows.push(pbtns([], [...muted('ff-clear', 'Clear filters', () => { VIS_WARN = false; return setFacesFilter($, { vis: [], tags: [] }) }), ...sp(1)], inner), [])
+    out.push([], ...panel(C, 'content', rows, K.line, g(` ${label.toUpperCase()} `, K.bright, true), xBtn('ff-close', async () => { VIS_WARN = false; await set($, { filterPop: false }) })))
   }
   // proposals, each listed under the feed or folder it came from: proposed goals, and changes to goals already there
   type Prop = { goal?: GoalInfo; change?: Change; tab: 'feeds' | 'files'; at: string }
