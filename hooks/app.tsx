@@ -985,6 +985,7 @@ async function dropLease($: Api, sid: string) {
 }
 let mapping = false
 let mapAgain = false
+let MAP_MISSES = 0
 // goal-writing was marked as the last feed finished, for afterPulls to start
 let PREMAPPED = false
 async function afterPulls($: Api, c: Ctx) {
@@ -1618,8 +1619,15 @@ export async function poll($: Api, c: Ctx) {
   if (m.mapping && m.stateId) { const r = await loadGoals($, c, m.stateId); if (r) await set($, { goals: r.goals }) }
   // while the goal agent is being started it has no id yet: that is not an agent that ended
   if (m.mapping && !mapping) {
-    const live = m.mappingId ? (await $.agent.list().catch(() => [])).find(x => x.id === m.mappingId) : undefined
-    if (!live || !['pending', 'running', 'waiting'].includes(live.status)) {
+    // the agent is over only once it says so (completed, failed, killed), or once it is missing from two looks
+    // in a row: an agent between turns is idle, and a list can briefly lack one. Ending it early dropped the bar
+    // and, with a feed waiting, started a second goal writer on the same state
+    const list = m.mappingId ? await $.agent.list().catch(() => null) : []
+    const live = m.mappingId && list ? list.find(x => x.id === m.mappingId) : undefined
+    MAP_MISSES = list === null ? MAP_MISSES : live ? 0 : MAP_MISSES + 1
+    const over = !m.mappingId || (live ? ['completed', 'failed', 'killed'].includes(live.status) : MAP_MISSES >= 2)
+    if (over) {
+      MAP_MISSES = 0
       await set($, { mapping: false, mappingId: null, mapBase: null })
       if (m.stateId) await dropLease($, m.stateId)
       const r = m.stateId ? await loadGoals($, c, m.stateId) : null
