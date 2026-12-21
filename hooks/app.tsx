@@ -2777,12 +2777,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([], ...panel(C, 'content', pr, K.line))
     // allowances: a bar each, with what is left and when it resets
     const bar = (used: number, limit: number) => { const n = Math.round(W * Math.min(1, used / Math.max(1, limit))); return [...sp(3), ...g(rp('━', n), K.accent), ...g(rp('─', W - n), K.rule)] }
-    sect('ALLOWANCES', g('choices/decisions only for inference', K.dim))
-    for (const [k, label, unit] of [['upstream_5h', 'Inference · 5 hours', 'tokens'], ['upstream_week', 'Inference · week', 'tokens'], ['upstream_month', 'Inference · month', 'tokens'], ['compile_month', 'Compile · month', 'source tokens']] as const) {
+    sect('ALLOWANCES')
+    for (const [k, label, unit] of [['upstream_5h', 'Inference* · 5 hours', 'tokens'], ['upstream_week', 'Inference* · week', 'tokens'], ['upstream_month', 'Inference* · month', 'tokens'], ['compile_month', 'Compile · month', 'source tokens']] as const) {
       const x = al[k]; if (!x) continue
       out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} of ${tok(x.limit)} ${unit}${x.resets_at ? ` · resets ${k === 'upstream_5h' ? new Date(x.resets_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : day(x.resets_at)}` : ' · rolling'}   `, K.dim), C), bar(x.used, x.limit), [])
     }
     if (plan) out.push(right([...sp(3), ...g('Requests', K.text)], g(`up to ${plan.rpm} a minute   `, K.dim), C))
+    out.push([], [...sp(3), ...g('* choices/decisions only for inference', K.dark)])
     // credits: the balance, top up from the default card, cards
     const bal = Number(d.bal?.balance_usd ?? 0)
     sect('API CREDITS')
