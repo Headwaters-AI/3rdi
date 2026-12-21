@@ -8,7 +8,7 @@ description: >
 
 # [3rdI unblock]
 
-Read `../3rdi/rules.md` (the 3rdi skill's folder) first, then the premise and its parts.
+Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premise and its parts.
 
 **Blocked on the person.** If they wrote under the `===`, that is their answer; otherwise ask the
 question in plain words, one at a time. Record each answer on the premise, with their exact words:

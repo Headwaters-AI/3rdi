@@ -4,6 +4,12 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.9.2
+
+- On the map, a blocked step that is also tasked keeps its diamonds on the task's colour, so you see where the task works.
+- ACCEPT (or START) sits to the right of DISMISS.
+- The unblock, task and discuss messages find 3rdI's rules again.
+
 ## 0.9.1
 
 - The bar stays steady while your goals are written after a sync, instead of flickering off and on, and a second goal writer no longer starts on the same goals.
