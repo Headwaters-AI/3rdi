@@ -648,6 +648,8 @@ export const register: Register = on => {
       await update($, screen, () => 'plan')
       if (!live) { await update($, learned, () => SLIDES); return }
       const onFeeds = d.plan !== 'connect' && d.plan !== 'pro' || await linked($)
+      // the app opens on Opening until it knows the set-up step, never on a step it then leaves
+      if (onFeeds) await update($, appAtom, (x: App): App => ({ ...x, entering: true }))
       await update($, learned, () => SLIDES + 2 + (onFeeds ? OB_FEEDS : OB_LINK))
       if (onFeeds) void enterApp($, ctxOf())
     }
@@ -1124,6 +1126,7 @@ export const register: Register = on => {
 
       // ---- onboarding: each page dark, a title, what it holds, words above the buttons
       const obGo = async (k: number) => {
+        if (k === OB_FEEDS) await update($, appAtom, (x: App): App => ({ ...x, entering: true }))
         await update($, learned, () => OB0 + k)
         await obSet($, { phase: 'idle', error: null })
         if (k === OB_FEEDS) void enterApp($, ctxOf())

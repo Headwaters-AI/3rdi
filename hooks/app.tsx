@@ -1556,11 +1556,14 @@ async function linkChatGPT($: Api, c: Ctx) {
 async function cancelLink($: Api) { if (LINKING) LINKING.stop = true; LINKING = null; await setLink($, null) }
 // entering the app: a face with goals already goes Home; otherwise set-up starts (or goes on)
 export async function enterApp($: Api, c: Ctx) {
-  await loadAbout($, c)
-  const a = await read($, app)
-  // the step comes from the account, so every computer signed in to it opens on the same one
-  const st = await setupStage($, c)
-  if (st !== null) { const s2 = Math.max(a.stage, st); await set($, { stage: s2, ...(s2 >= STAGES ? { page: 'home' } : {}) }) }
+  await set($, { entering: true })
+  try {
+    await loadAbout($, c)
+    const a = await read($, app)
+    // the step comes from the account, so every computer signed in to it opens on the same one
+    const st = await setupStage($, c)
+    if (st !== null) { const s2 = Math.max(a.stage, st); await set($, { stage: s2, ...(s2 >= STAGES ? { page: 'home' } : {}) }) }
+  } finally { await set($, { entering: false }) }
   // the page as drawn: a set-up page follows the step (pageFor), so load for that one
   const b0 = await read($, app), page = pageFor(b0)
   if (page === 'home') void loadHome($, c)
@@ -2937,7 +2940,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   }
 
   // ---------------- set-up
-  if (a.page === 'about') {
+  // while signing in, 3rdI asks the account which step it is on: until it answers, no step is drawn (a step that
+  // shows for a second and then gives way to Home is the wrong page)
+  const opening = !!a.entering && SETUP_PAGES.includes(a.page)
+  if (opening) out.push([], [...sp(3), ...g(`Opening ${tick % 2 ? '◐' : '◓'}`, K.dim)])
+  if (!opening && a.page === 'about') {
     out.push([]); note(SETUP.about!); sect('ABOUT YOU')
     // Enter clears the field it leaves and then sends an empty change: a new key draws the field
     // again with what was kept, and the empty change after it is not kept
@@ -2980,7 +2987,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : g(' CONTINUE ', K.dark, true, K.field))])
     return out
   }
-  if (a.page === 'feeds') {
+  if (!opening && a.page === 'feeds') {
     const started = a.feeds.some(f => f.status !== 'new')
     const readable = a.feeds.filter(f => !f.problem)
     const decided = a.feedsLoaded === true && readable.every(f => f.status !== 'new')
@@ -2996,7 +3003,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     err()
     return out
   }
-  if (a.page === 'goals') {
+  if (!opening && a.page === 'goals') {
     const x = openGoal()
     out.push([]); note(SETUP.goals!, btn('goals-next', 'Next', true, go('face', { stage: Math.max(a.stage, 3), open: null })))
     if (x) { goalView(x, [...link('crumb-goals', 'MY GOALS', K.dim, async () => { await set($, { open: null, selected: null }) }, true), ...g(' › ', K.dark)]); return out }
@@ -3013,7 +3020,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     err()
     return out
   }
-  if (a.page === 'face') {
+  if (!opening && a.page === 'face') {
     const answered = a.sources.every(s => s.answered || s.style || s.status !== 'not_compiled')
     out.push([]); note(answered && a.sources.length ? SETUP.faceDone! : SETUP.face!,
       answered ? btn('finish', 'Finish', true, go('home', { stage: STAGES, open: null, selected: null })) : g(' FINISH ', K.dark, true, K.field))

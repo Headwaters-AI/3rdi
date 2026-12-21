@@ -56,6 +56,8 @@ export type Alerts = { notify: boolean; chime: boolean }
 export type App = {
   page: 'about' | 'feeds' | 'goals' | 'face' | 'home' | 'account'
   stage: number
+  /** signing in: the account is asked which set-up step it is on, and no step is drawn until it answers */
+  entering?: boolean
   about: { name: string; age: string; gender: string }
   face: { specialty: string; description: string; attributes: Record<string, string>; locked?: boolean } | null
   /** the open face's settings box (the gear): lock, delete (asked twice) */
