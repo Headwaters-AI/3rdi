@@ -313,7 +313,9 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
         if (owner) seg.node = owner
       }
       const last = line[line.length - 1]
-      if (last && !o && !overlay.has(`${r}:${x - 1}`) && last.color === seg.color && last.bg === seg.bg && last.node === seg.node && !!last.full === !!seg.full) last.text += seg.text
+      // a cell with a ground of its own stays one cell: the terminal inverts the whole button under the pointer,
+      // and a run of them would flip a whole row
+      if (last && !o && !seg.bg && !overlay.has(`${r}:${x - 1}`) && last.color === seg.color && last.bg === seg.bg && last.node === seg.node && !!last.full === !!seg.full) last.text += seg.text
       else line.push(seg)
     }
     lines.push(line)
