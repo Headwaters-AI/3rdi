@@ -14,6 +14,10 @@ A sync proposes changes to your goals, and you choose how much it may do alone.
 - Each folder is a box of its own, named by its folder, with its own settings: what agents may do in it (READ, DRAFT a copy beside a file, SEND to edit in place) and with your goals.
 - A box's header reads ⚙︎ and its settings in plain words; Disconnect is inside them. The last sync's summary stays, with the next sync's time beside SYNC.
 - Sync summaries for folders say files, not conversations.
+- Your account page links ChatGPT itself: LINK CHATGPT shows the sign-in page with Copy and Open browser and the code to enter, and a linked plan shows its email with UNLINK. Adding a card shows its whole secure link the same way, with CANCEL.
+- The account page's plan box is full width, its allowances read Inference (choices and decisions only), and credits read API CREDITS.
+- A feed whose sync fails says why, never a stray `{`.
+- Needs the hwai CLI 0.3.20.
 
 ## 0.7.0
 
