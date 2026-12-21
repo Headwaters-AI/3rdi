@@ -294,7 +294,10 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
         const waiting = (v: string | null) => { const w = v ? byNum.get(v)?.truth : undefined; return w === 'waits' || w === 'predicted' }
         if (waiting(tId) || waiting(bId)) {
           owner = waiting(tId) ? tId : bId
-          seg = { text: '\u25c6', color: TRUTH_COLOR.waits }
+          // a blocked premise that is also tasked keeps its diamonds on its task's colour, so the map shows
+          // where that task works
+          const tc = owner ? byNum.get(owner)?.color : undefined
+          seg = tc ? { text: '\u25c6', color: TRUTH_COLOR.waits, bg: tc } : { text: '\u25c6', color: TRUTH_COLOR.waits }
         } else if (tg !== bg) {
           if (tg) { if (b) { seg = { text: '▄', color: b }; owner = bId } else { seg = { text: (x + r) % 2 ? '⠊' : '⠑', color: t }; owner = tId } }
           else { if (t) { seg = { text: '▀', color: t }; owner = tId } else { seg = { text: (x + r) % 2 ? '⡠' : '⢄', color: b }; owner = bId } }

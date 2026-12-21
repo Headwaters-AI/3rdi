@@ -8,7 +8,7 @@ description: >
 
 # [3rdI discuss]
 
-Read `../3rdi/rules.md` (the 3rdi skill's folder) first, then the premise or goal with its parts.
+Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premise or goal with its parts.
 
 - **A premise:** help the person decide the next step: answer it, split it into parts
   (`hwai state:add "<part>" "<value>" --and "<key>"`), mark who it waits on, or hand it to an agent

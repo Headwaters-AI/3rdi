@@ -1993,8 +1993,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // a proposed change: what kind, the goal it is in, what it says, why, where it was read; ✓ writes it, ✕ drops it
   const changeBox = (ch: Change, w: number, from = ''): Row[] => {
     const inner = w - 2
-    const bs: Row = [...(ch.applies ? [...link(`acc-${ch.id}`, ch.task ? ' START ' : ' ACCEPT ', K.wait, () => changeAct($, c, ch, 'accept')), ...sp(1)] : []),
-      ...muted(`dis-${ch.id}`, 'Dismiss', () => changeAct($, c, ch, 'dismiss'))]
+    // DISMISS, then ACCEPT (or START) at the right edge
+    const bs: Row = [...muted(`dis-${ch.id}`, 'Dismiss', () => changeAct($, c, ch, 'dismiss')),
+      ...(ch.applies ? [...sp(1), ...link(`acc-${ch.id}`, ch.task ? ' START ' : ' ACCEPT ', K.wait, () => changeAct($, c, ch, 'accept'))] : [])]
     const rows: Row[] = [pbtns([...g(` ${changeLabel(ch).toUpperCase()}`, K.dim, true), ...(from ? g(`  from ${from}`, K.dark) : [])], bs, inner)]
     rows.push([])
     if (ch.goal && ch.kind !== 'new_goal') rows.push(...ptext(`in "${ch.goal}"`, inner, K.dim))

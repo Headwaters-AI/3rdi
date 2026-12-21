@@ -9,7 +9,7 @@ description: >
 
 # [3rdI task]
 
-Read `../3rdi/rules.md` (the 3rdi skill's folder) first, then the premise with its parts, and
+Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premise with its parts, and
 `hwai state:thing:list --state-id <fs_...>` for where any `#thing` it names lives.
 
 1. **Claim it,** so no other agent takes it. The name is how your writes are known (your harness and
