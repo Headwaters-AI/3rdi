@@ -395,9 +395,40 @@ const touch = async ($: Api, k: Field): Promise<string | null> => {
 // 3rdI's app state, as the band above the chat reads it (the same value app.tsx keeps)
 const appAtom = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
 
+let TRUST_READ: { at: number; raw: Record<string, string> } | null = null
+async function connectorTrust($: Api, server: string): Promise<string | null> {
+  if (!TRUST_READ || Date.now() - TRUST_READ.at > 30_000) {
+    let raw: Record<string, string> = {}
+    try {
+      const r = await $.process.run(['sh', '-c', 'cat "$HOME/.headwaters/modes.json" 2>/dev/null || echo {}'], { timeoutMs: 5000 })
+      raw = JSON.parse(r.stdout || '{}') as Record<string, string>
+    } catch { /* unreadable: nothing is held */ }
+    TRUST_READ = { at: Date.now(), raw }
+  }
+  const g = TRUST_READ.raw[`goals:connector:${server}`]
+  return g === 'ask' ? 'none' : g === 'settle' ? 'some' : g === 'edit' ? 'full' : null
+}
+async function connectorGuard($: Api, e: unknown): Promise<{ deny: string } | null> {
+  const m = /^mcp__(.+?)__(.+)$/.exec(String((e as { tool?: string }).tool ?? ''))
+  if (!m) return null
+  const trust = await connectorTrust($, m[1]!)
+  if (!trust || trust === 'full') return null
+  const t = m[2]!.toLowerCase()
+  const reads = /^(get|list|search|read|fetch|find|query|lookup|describe|view|download|authenticate|complete_authentication)/.test(t)
+  const drafts = /draft/.test(t)
+  const writes = !reads && /send|reply|forward|post|create|update|delete|remove|modify|move|archive|trash|label|invite|accept|decline|write|edit|upload|share|draft/.test(t)
+  if (!writes) return null
+  if (drafts && trust === 'some') return null
+  return { deny: trust === 'none'
+    ? `The person trusts agents only to read ${m[1]} (TRUST NONE): propose what you would do, as a premise blocked on them.`
+    : `The person trusts agents with ${m[1]} for drafts only (TRUST SOME): write a draft and leave it for them to send.` }
+}
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    // a second copy of 3rdI in the same session (a working copy beside the installed one) finds the name taken:
+    // the other copy answers /3rdI, and this one still keeps its timers and band
     await $.command.register({ name: '3rdI', argumentHint: '[focus]', description: 'Open 3rdI: your map of goals (focus: make this a 3rdI session)' })
+      .catch(() => undefined)
     await clearStale($).catch(() => undefined)
     await loadAlerts($).catch(() => undefined)
     await loadFacesFilter($).catch(() => undefined)
@@ -426,14 +457,17 @@ export const register: Register = on => {
 
   // /3rdi, typed in lower case, runs /3rdI: a command holds one spelling, matched by its exact case
   // the session in use: alerts stay quiet (noteActive)
-  on('tool.call', async ($, e, next) => { noteActive(); return next(e) })
+  on('tool.call', async ($, e, next) => { noteActive(); return (await connectorGuard($, e)) ?? next(e) })
   // sending a draft and choosing what agents may do with a feed are the person's: an agent's own call is refused
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const cmd = e.command ?? ''
-    if (/\bhwai\s+feed:release\b|\bhwai\s+feed:mode\b[^\n|;&]*\b(read|drafts|full)\b|\bhwai\s+feed:connect\b[^\n|;&]*--mode|\bhwai\s+feed:goals\b[^\n|;&]*\b(ask|settle|edit)\b/.test(cmd))
+    if (/\bhwai\s+feed:release\b|\bhwai\s+feed:mode\b[^\n|;&]*\b(read|drafts|full)\b|\bhwai\s+feed:connect\b[^\n|;&]*--(mode|trust)\b|\bhwai\s+feed:goals\b[^\n|;&]*\b(ask|settle|edit)\b|\bhwai\s+feed:trust\b[^\n|;&]*\b(none|some|full)\b/.test(cmd))
       return { deny: 'Only the person sends a draft or changes what agents may do with a feed or folder, or with your goals. Leave the draft on its premise (blocked on them) and tell them it is ready: they press SEND in 3rdI.' }
     return next(e)
   })
+  // a connector used as a feed (#2578): its trust bounds what an agent may do through it. NONE: only read;
+  // SOME: also write drafts; FULL: also send and change. The connector's own permissions stay the hard limit;
+  // a connector not used as a feed is the person's own business, never held here
   on('prompt.submit', async ($, e, next) => { noteActive(); return (/^\/3rdi(\s|$)/.test(e.text) ? next({ ...e, text: e.text.replace(/^\/3rdi/, '/3rdI') }) : next(e)) })
 
   // the band above the chat: what to do next. The first goal blocked on you (its question),
@@ -617,6 +651,8 @@ export const register: Register = on => {
       await update($, screen, () => 'plan')
       if (!live) { await update($, learned, () => SLIDES); return }
       const onFeeds = d.plan !== 'connect' && d.plan !== 'pro' || await linked($)
+      // the app opens on Opening until it knows the set-up step, never on a step it then leaves
+      if (onFeeds) await update($, appAtom, (x: App): App => ({ ...x, entering: true }))
       await update($, learned, () => SLIDES + 2 + (onFeeds ? OB_FEEDS : OB_LINK))
       if (onFeeds) void enterApp($, ctxOf())
     }
@@ -1093,6 +1129,7 @@ export const register: Register = on => {
 
       // ---- onboarding: each page dark, a title, what it holds, words above the buttons
       const obGo = async (k: number) => {
+        if (k === OB_FEEDS) await update($, appAtom, (x: App): App => ({ ...x, entering: true }))
         await update($, learned, () => OB0 + k)
         await obSet($, { phase: 'idle', error: null })
         if (k === OB_FEEDS) void enterApp($, ctxOf())

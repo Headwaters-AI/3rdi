@@ -4,6 +4,18 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.9.0
+
+One TRUST LEVEL for each feed and folder, how often each one syncs, your connectors as feeds, and proposals that say what they do.
+
+- **TRUST LEVEL replaces READ / DRAFT / SEND and ASK / SETTLE / EDIT.** NONE: agents only read, and every change to your goals waits for you. SOME: they write drafts for you to send, settle the steps your own acts prove done, and propose the rest. FULL: they send, change your goals and start ready tasks, asking only when they need more from you. Each feed starts at the lower of its two old settings, so check them in each feed's ⚙︎.
+- **You choose the trust before connecting**, in + ADD FEED, in set-up and for each new folder.
+- **SYNC EVERY** in a feed's ⚙︎, and a default for new feeds in 3rdI SETTINGS on your account page (5m, 30m, 1h, 4h, 12h or 1d; 4h unless you choose).
+- **+ ADD FEED** lists the feeds this Mac reads, the connectors in your Claude session (sign in to one, or use it as a feed), and links to find more.
+- **A connector used as a feed** is read by your agent on its schedule, and its trust bounds what any agent may do through it.
+- **Proposals say what they do:** DONE, UNBLOCK, REWORD, MOVE and the rest, a line for each change, and the reason. ACCEPT and DISMISS replace ✓ and ✕. A TASK proposal is ready work: START hands it to your agent.
+- **Fixes:** a Signal or other sync that stopped now says why, a conversation that went on since its last sync no longer stops the sync, and new messages arriving mid-sort no longer do either. The bar stays while your goals are written, and a feed's next sync counts from its last read. Signing in shows "Loading ∴ 3rdI" instead of a set-up step that then disappears.
+
 ## 0.8.4
 
 - Reopening 3rdI partway through set-up lists your feeds, instead of waiting on "Looking for feeds on this computer".

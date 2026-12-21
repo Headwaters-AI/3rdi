@@ -1,5 +1,5 @@
 ---
-name: 3rdi
+name: 3rdi-app
 license: MIT
 description: >
   Messages from 3rdI, the Headwaters app, about a feed or a source text (they start with "[3rdI"),
