@@ -1441,7 +1441,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // on the account page the corner closes it, back to the page it was opened from
   const meBtn = a.page === 'account'
     // MY ACCOUNT ✕: says what is open, and closes it
-    ? xBtn('close-account', async () => { await go(a.prev ?? (a.stage >= STAGES ? 'home' : SETUP_PAGES[a.stage]!))() }).map(x => ({ ...x, t: ' MY ACCOUNT ✕ ', name: 'Close my account' }))
+    ? xBtn('close-account', async () => { await go(a.prev ?? (a.stage >= STAGES ? 'home' : SETUP_PAGES[a.stage]!))() }).map(x => ({ ...x, t: ' My Account ✕ ', name: 'Close my account' }))
     : btn('account', `@${who ?? '…'}`, false, async () => { await set($, { prev: a.page }); await go('account')() }, `Account @${who ?? ''}`, true)
   const setupDone = a.stage >= STAGES
   const atHome = a.page === 'home' && !a.open && !a.openFace && !a.newFace
