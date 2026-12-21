@@ -1910,10 +1910,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Dismiss', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
       ...muted(`merge-${y.state}-${y.key}`, 'Merge', async () => { DRAFT.delete('merge-q'); await set($, { merge: { ek, step: 'find' }, mergeQ: '' }); await c.focus(fkey('merge-q')).catch(() => undefined) }), ...sp(2),
       ...btn(`spawn-${y.state}-${y.key}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)]
-    // the goal wraps beside the buttons, its later lines under its first, so the buttons stay in view
-    const tl = wrap(y.key, Math.max(10, inner - width(bs) - 5))
-    // what it proposes, in a word, as a proposed change says its kind
-    const rows: Row[] = [g(' NEW GOAL', K.dim, true), pbtns(g(` ${tl[0] ?? ''}`, K.bright, true), bs, inner), ...tl.slice(1).map(l => g(` ${l}`, K.bright, true))]
+    // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
+    const tl = wrap(y.key, Math.max(10, inner - 3))
+    const rows: Row[] = [pbtns(g(' NEW GOAL', K.dim, true), bs, inner), ...tl.map(l => g(` ${l}`, K.bright, true))]
     if (y.description) rows.push(...ptext(y.description, inner, K.dim))
     // its parts, waiting with it, each under what holds it: the goal's shape. Its questions are left out
     // (nothing can answer them before it is spawned); they come in with it, blocked, for UNBLOCK
