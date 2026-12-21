@@ -13,6 +13,8 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
   mode?: string; modes?: string[]
   /** what agents may do to the goals with what it shows: ask, settle or edit (hwai feed:goals) */
   goals?: string
+  /** how often it is synced, in seconds (its premise's TTL; hwai feed:every) */
+  every?: number
   /** the last sync's summary, kept while the next sync's time shows beside the buttons */
   summary?: string
   /** when it syncs next ("Next sync in 5h 59m."), or that it is due */
@@ -21,7 +23,11 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
 export type Folder = { path: string; mode: string; goals: string }
 /** a change proposed to a goal that exists (hwai state:proposals): accepted, it is written; dismissed, it is not */
 export type Change = { state: string; id: string; kind: string; note: string | null; author: string | null
-  goal: string | null; what: string; refs: string[]; applies: boolean; whyNot: string | null }
+  goal: string | null; what: string; refs: string[]; applies: boolean; whyNot: string | null
+  /** for each op, the premise and what each change does in words (#2578) */
+  says: { key: string | null; changes: { what: string; text: string }[] }[]
+  /** a task proposal: the step to work on and what to do */
+  task?: { key: string; prompt: string | null } }
 /** a #thing a state's premises name: where it lives (a URL or a path on this machine) */
 export type Thing = { handle: string; uri: string | null; label: string | null; keys: string[] }
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
@@ -81,12 +87,18 @@ export type App = {
   openFace: string | null
   /** ADD FEED open: the feeds not yet connected, each with Connect */
   addFeed?: boolean
+  /** the connectors this session has (MCP servers), as ADD FEED lists them: read when it opens */
+  connectors?: { server: string; name: string; source: string; signedIn: boolean }[]
+  addFilter?: string
   // updates (hooks/update.ts): the installed and newest CLI and 3rdI, when they were last checked, the update
   // running, and the versions whose banner was put away with Later
   upd?: { cli: UpdPair | null; mod: UpdPair | null; skill?: SkillAt | null; checked: number
     busy: string | null; error: string | null; restart: boolean; later: string | null; notesOpen?: boolean }
   goalTyped?: boolean                  // ADD GOAL's field holds something, so Add is live
-  addMode?: string | null              // the mode picked for a feed being connected
+  addMode?: string | null              // the mode picked for a feed being connected (before #2578)
+  trustPick?: string | null            // the feed (or 'folder') whose trust is being chosen before CONNECT
+  addTrust?: string | null             // the trust chosen for it: none, some or full
+  folderPick?: string | null           // a folder picked, waiting for its trust and CONNECT
   modePick?: string | null             // the feed whose mode choices are open
   addPick?: string | null              // the feed picked from + ADD FEED, shown first with Connect
   /** the face item being edited in place (name, age, gender, speciality, description, attr-<key>) */
