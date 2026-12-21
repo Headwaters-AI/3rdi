@@ -1655,7 +1655,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const n = ff.vis.length + ff.tags.length
     const label = n ? `Filter · ${n}` : 'Filter'
     // on the left, as ADD GOAL: open, its box takes the button's row, its title where the button was
-    if (!a.filterPop) { out.push([], [...sp(3), ...btn('faces-filter', `${label} ▽`, n > 0, async () => { await set($, { filterPop: true }) })]); return }
+    if (!a.filterPop) { out.push([], [...sp(5), ...btn('faces-filter', `${label} ▽`, n > 0, async () => { await set($, { filterPop: true }) })]); return }
     const inner = panelW(C, 'content') - 2
     const toggle = <T extends string>(xs: T[], x: T) => xs.includes(x) ? xs.filter(y => y !== x) : [...xs, x]
     const chip = (k: string, t: string, lit: boolean, on: () => unknown): Row => lit ? btn(k, t, true, on, undefined, true) : [{ t: ` ${t} `, fg: K.dim, bg: K.field, b: true, k, on, name: t }]
