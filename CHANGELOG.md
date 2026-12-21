@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.8.2
+
+- Choosing ASK, SETTLE or EDIT for a feed or folder saves, instead of asking you to update the CLI.
+
 ## 0.8.1
 
 - Disconnecting your last folder stops Files, instead of an error.
