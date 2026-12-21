@@ -545,14 +545,14 @@ async function feedModes($: Api): Promise<Record<string, string>> {
 export async function setGoals($: Api, c: Ctx, feed: string, goals: string, path?: string) {
   await set($, { busy: 'Saving…', error: null })
   const r = await hwai($, ['feed:goals', feed, goals, '--face', await who($), ...(path ? ['--path', path] : [])])
-  await set($, { busy: null, error: r.ok ? null : /Nonexistent|not found|command feed:goals/i.test(r.error) ? 'Update the hwai CLI (the banner above) to choose this.' : r.error })
+  await set($, { busy: null, error: r.ok ? null : /Nonexistent|not found|command feed:goals/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to choose this.' : r.error })
   await loadFeeds($, c)
 }
 // what agents may do in one folder: read it, write copies beside its files, or edit them
 async function setFolderMode($: Api, c: Ctx, path: string, mode: string) {
   await set($, { busy: 'Saving…', error: null })
   const r = await hwai($, ['feed:mode', 'files', mode, '--path', path, '--face', await who($)])
-  await set($, { busy: null, error: r.ok ? null : /Nonexistent flag/i.test(r.error) ? 'Update the hwai CLI (the banner above) to choose this.' : r.error })
+  await set($, { busy: null, error: r.ok ? null : /Nonexistent flag/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to choose this.' : r.error })
   await loadFeeds($, c)
 }
 // a mode change still waiting on the browser, per feed: a newer pick stops it
@@ -855,7 +855,7 @@ async function afterPulls($: Api, c: Ctx) {
   const at = await findSkill($)
   if (!at?.ready) {
     mapping = false; await dropLease($, a.stateId)
-    for (const f of a.feeds.filter(x => x.status === 'done')) await setFeed($, f.feed, { note: 'Install the Headwaters skill (the banner above) to turn what was found into goals.' })
+    for (const f of a.feeds.filter(x => x.status === 'done')) await setFeed($, f.feed, { note: 'Install the Headwaters skill on your account page (your @name, top right) to turn what was found into goals.' })
     await set($, { mapping: false, mappingId: null }); return
   }
   const skill = `${at.dir}/${SKILL_REF}`
