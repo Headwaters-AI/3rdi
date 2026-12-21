@@ -622,7 +622,7 @@ async function setTrust($: Api, c: Ctx, feed: string, t: string, path?: string) 
   await setGoals($, c, feed, goals, path)
 }
 // how often a feed syncs (its premise's TTL, kept on the state so every app agrees)
-const EVERY = [3600, 7200, 4 * 3600, 8 * 3600, 86400]
+const EVERY = [300, 1800, 3600, 4 * 3600, 12 * 3600, 86400]
 const everyWord = (n: number) => n % 86400 === 0 ? `${n / 86400}d` : n % 3600 === 0 ? `${n / 3600}h` : `${Math.round(n / 60)}m`
 async function setEvery($: Api, c: Ctx, feed: string, n: number) {
   await set($, { busy: 'Saving…', error: null })
@@ -1759,7 +1759,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     TRUST.flatMap(t => {
       const lead = `${t === now ? '●' : '○'} ${TRUST_WORD[t]}: `
       return ptext(trustHint(t, kind), inner - 3 - lead.length, K.dim).map((r, i) => i === 0
-        ? [...sp(1), { t: lead, fg: t === 'full' ? K.wait : K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
+        ? [...sp(1), { t: lead, fg: K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
         : [...sp(1 + lead.length), ...r])
     })
   // what agents may do with a feed: each mode, the one in force lit, and what full means
@@ -1787,7 +1787,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const bs = f.problem ? [...g(' not readable here ', K.dark), ...sp(2), ...btn(`setup-${f.feed}`, 'Set up', true, setup)] : choosing ? cancelTrust : adding ? [...muted(`unpick-${f.feed}`, 'Cancel', async () => { await set($, { addPick: null }) }), ...sp(2), ...conn] : [...btn(`skip-${f.feed}`, 'Skip', false, async () => { await setFeed($, f.feed, { status: 'skipped' }); void afterPulls($, c) }), ...sp(2), ...conn]
       const kind = (f.modes ?? []).length > 1 ? 'send' : 'read'
       const choose: Row[] = choosing && !f.problem
-        ? [[], [...sp(1), ...g('TRUST', K.dim, true)], ...trustLines(`new-${f.feed}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) })] : []
+        ? [[], [...sp(1), ...g('TRUST LEVEL', K.dim, true)], ...trustLines(`new-${f.feed}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) })] : []
       return panel(C, 'screen', [pbtns(name, bs, inner), ...ptext(f.problem ?? f.blurb, inner, K.dim), ...choose], K.feedLine)
     }
     // a folder of the Files feed is a box of its own: its own name and settings, the feed's sync and summary
@@ -1822,7 +1822,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const setOpen = a.modePick === key
     const trustNow = trustOf(goalsNow, modeNow, modesAll)
     const trustKind = fo || f.feed === 'files' ? 'files' : modesAll.length > 1 ? 'send' : 'read'
-    const gearTxt = ` ${setOpen ? '✕' : '⚙︎'} TRUST ${TRUST_WORD[trustNow]} `
+    const gearTxt = ` ${setOpen ? '✕' : '⚙︎'} TRUST LEVEL ${TRUST_WORD[trustNow]} `
     const gearGo = async () => { await set($, { modePick: setOpen ? null : key }) }
     const gear: Row = busyNow ? [] : [...sp(2), ...(setOpen
       ? [{ t: gearTxt, fg: K.bg, bg: K.text, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
@@ -1851,7 +1851,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const everyRow: Row = fo ? [] : [...sp(1), ...label('SYNC EVERY'), ...sp(1),
       ...EVERY.flatMap(n => [...btn(`every-${key}-${n}`, `${n === everyNow ? '●' : '○'} ${everyWord(n)}`, false, async () => { if (n !== everyNow) await setEvery($, c, f.feed, n) }, undefined, true), ...sp(1)])]
     const modeRows: Row[] = a.modePick === key && !busyNow ? [[],
-      [...sp(1), ...g('TRUST', K.dim, true)], ...trustRows,
+      [...sp(1), ...g('TRUST LEVEL', K.dim, true)], ...trustRows,
       ...(everyRow.length ? [[] as Row, everyRow] : []),
       [], [...sp(1), ...muted(`disc-${key}`, 'Disconnect', drop)], []] : []
     return panel(C, 'screen', [...tops, ...noteRows, ...modeRows], K.feedLine)
@@ -2045,7 +2045,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const bs = [...muted('unfolder', 'Cancel', async () => { await set($, { folderPick: null, trustPick: null, addTrust: null }) }), ...sp(2),
         ...btn('connect-folder', 'Connect', true, () => connectFolder($, c))]
       out.push(...panel(C, 'screen', [pbtns(g(` ${folderName(a.folderPick)}`, K.bright, true), bs, inner), [],
-        [...sp(1), ...g('TRUST', K.dim, true)],
+        [...sp(1), ...g('TRUST LEVEL', K.dim, true)],
         ...trustLines('new-folder', a.addTrust ?? 'none', 'files', inner, async t => { await set($, { addTrust: t }) })], K.feedLine), [])
     }
     if (!paths.length && !busy) out.push([...sp(4), ...g('No folders yet. 3rdI reads the folders you add, and keeps up with what changes in them.', K.dark)])
