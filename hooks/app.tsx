@@ -1581,7 +1581,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         : [...btn(`sync-${key}`, 'Sync', true, () => pull($, c, f.feed)), ...sp(2), ...talk]
     const busyNow = f.status === 'running' || f.status === 'paused'
     // ⚙︎ and what agents may do, in plain words (no colour: yellow is kept for what needs the person)
-    const gear: Row = busyNow ? [] : [...sp(2), ...link(`feed-set-${key}`, ` ⚙︎ ${GOALS_WORD[goalsNow] ?? 'SETTLE'} / ${MODE_WORD[modeNow] ?? 'READ'} `, K.text, async () => { await set($, { modePick: a.modePick === key ? null : key }) }, true)]
+    // open, it stays lit as under the pointer, its ⚙︎ a ✕ that closes it
+    const setOpen = a.modePick === key
+    const gearTxt = ` ${setOpen ? '✕' : '⚙︎'} ${GOALS_WORD[goalsNow] ?? 'SETTLE'} / ${MODE_WORD[modeNow] ?? 'READ'} `
+    const gearGo = async () => { await set($, { modePick: setOpen ? null : key }) }
+    const gear: Row = busyNow ? [] : [...sp(2), ...(setOpen
+      ? [{ t: gearTxt, fg: K.bg, bg: K.text, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
+      : link(`feed-set-${key}`, gearTxt, K.text, gearGo, true))]
     // the four phase segments share what the row has left after the name and the buttons: up to 12 cells each,
     // as few as 2 on a narrow pane, so the bar never pushes the buttons off the row
     const room = inner - width(boxName) - 2 - width(rt) - 1 - 2
