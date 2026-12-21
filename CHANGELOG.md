@@ -4,6 +4,21 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.8.0
+
+A sync proposes changes to your goals, and you choose how much it may do alone.
+
+- Each feed and folder has a goals setting: ASK (every change waits for you), SETTLE (steps your own acts show are closed; the rest wait) or EDIT. Feeds start on SETTLE, folders on ASK.
+- Proposals are listed under the feed or folder they came from, each saying what it is: a new goal, a new step, a step settled or changed, or a goal restructured. ✓ accepts one, ✕ dismisses it.
+- A tab's name turns yellow when something in it needs you: GOALS when a goal is blocked on you, FEEDS and FOLDERS when proposals wait. Tabs no longer carry counts: GOALS shows how many beside its filter, SOURCES in its table's header. On the faces home view, a face with proposals shows N NEW, which opens them.
+- Each folder is a box of its own, named by its folder, with its own settings: what agents may do in it (READ, DRAFT a copy beside a file, SEND to edit in place) and with your goals.
+- A box's header reads ⚙︎ and its settings in plain words; Disconnect is inside them. The last sync's summary stays, with the next sync's time beside SYNC.
+- Sync summaries for folders say files, not conversations.
+- Your account page links ChatGPT itself: LINK CHATGPT shows the sign-in page with Copy and Open browser and the code to enter, and a linked plan shows its email with UNLINK. Adding a card shows its whole secure link the same way, with CANCEL.
+- The account page's plan box is full width, its allowances read Inference (choices and decisions only), and credits read API CREDITS.
+- A feed whose sync fails says why, never a stray `{`.
+- Needs the hwai CLI 0.3.20.
+
 ## 0.7.0
 
 - A FILES tab on your face, beside FEEDS. **+ ADD FOLDER** opens your Mac's folder picker; 3rdI reads the folder, then keeps up with what changes in it. Each folder has its ✕ to stop reading it, and Files syncs like any feed.

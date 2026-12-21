@@ -10,13 +10,26 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
   /** connected, and its sync is due: the background check pulls it */
   due?: boolean
   /** what agents may do with it on this machine (read, drafts, full), and what it can be */
-  mode?: string; modes?: string[] }
+  mode?: string; modes?: string[]
+  /** what agents may do to the goals with what it shows: ask, settle or edit (hwai feed:goals) */
+  goals?: string
+  /** the last sync's summary, kept while the next sync's time shows beside the buttons */
+  summary?: string
+  /** when it syncs next ("Next sync in 5h 59m."), or that it is due */
+  next?: string }
+/** a folder the Files feed reads, with its own settings: what agents may do in it and to the goals from it */
+export type Folder = { path: string; mode: string; goals: string }
+/** a change proposed to a goal that exists (hwai state:proposals): accepted, it is written; dismissed, it is not */
+export type Change = { state: string; id: string; kind: string; note: string | null; author: string | null
+  goal: string | null; what: string; refs: string[]; applies: boolean; whyNot: string | null }
 /** a #thing a state's premises name: where it lives (a URL or a path on this machine) */
 export type Thing = { handle: string; uri: string | null; label: string | null; keys: string[] }
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
   realized: number; description: string; nodes: BlockNode[]
   /** proposed by an agent from the feeds: nobody works on it until the person spawns it */
   proposed: boolean
+  /** who wrote it (a feed signs its proposals feed:<id>), and the sources it was read from (file:// URIs) */
+  by?: string | null; refs?: string[]
   /** a proposed goal's parts, waiting with it: sub-goals, conditions and questions (ask), by depth */
   parts?: { key: string; ask: boolean; depth: number }[]; active: { who: string; on: string; color: string }[]; waits: { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string }[] }
 export type Hit = { alias: string; owner: string; name: string; specialty: string; description: string; fit?: number }
@@ -64,7 +77,7 @@ export type App = {
   mergeQ?: string                   // what is typed in MERGE's search: the goals and their parts that match every word
   faces: FaceInfo[]
   /** what waits on the person across every face, from one `state:inbox` read: the band and the alerts read it */
-  inbox?: { blocked: InboxItem[]; proposed: InboxItem[] } | null
+  inbox?: { blocked: InboxItem[]; proposed: InboxItem[]; changes?: InboxItem[] } | null
   openFace: string | null
   /** ADD FEED open: the feeds not yet connected, each with Connect */
   addFeed?: boolean
@@ -99,6 +112,9 @@ export type App = {
   /** the tab shown on an opened face: its goals, source texts, details or feeds */
   faceTab?: 'goals' | 'sources' | 'details' | 'feeds' | 'files' | 'tags'
   filePaths?: string[]                 // the folders and files the Files feed reads (feed:paths)
+  folders?: Folder[]                   // the same, each with its own settings (feed:status)
+  /** each state's changes proposed and not yet accepted, by state id */
+  changes?: Record<string, Change[]>
   fileBusy?: string | null             // a folder being added or removed: what is happening
   tagsEdit?: string | null             // the face whose EDIT TAGS box is open
   facesFilter?: FaceFilter             // the FACES home's filter, kept across sessions
@@ -180,4 +196,6 @@ declare module 'claude-code' {
 }
 
 /** one line of the inbox: a premise blocked on the person, or a proposed goal (number null) */
-export interface InboxItem { face: string; state: string; number: string | null; key: string; goal: { number: string | null; key: string } }
+export interface InboxItem { face: string; state: string; number: string | null; key: string; goal: { number: string | null; key: string }
+  /** a proposed change: who proposed it (a feed signs feed:<id>) */
+  author?: string | null }

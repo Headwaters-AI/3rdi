@@ -3,7 +3,7 @@
 // reads or writes goes through the hwai CLI, so any agent harness can do the same with hwai alone.
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
-import type { Alerts, App, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source } from '../types'
+import type { Alerts, App, Change, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwPath } from './cli'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF } from './update'
@@ -95,7 +95,7 @@ async function feedDone($: Api, feed: string) {
   await update($, app, a => {
     const last = !!a.stateId && !mapping && !a.mapping && !a.feeds.some(x => x.feed !== feed && x.status === 'running')
     if (last) PREMAPPED = true
-    return { ...a, mapping: last ? true : a.mapping, feeds: a.feeds.map(x => (x.feed === feed ? { ...x, status: 'done' as const, phase: 3, pct: 1 } : x)) }
+    return { ...a, mapping: last ? true : a.mapping, feeds: a.feeds.map(x => (x.feed === feed ? { ...x, status: 'done' as const, phase: 3, pct: 1, ...(/^Read /.test(x.note) ? { summary: x.note } : {}) } : x)) }
   })
   await syncLine($)
 }
@@ -362,10 +362,12 @@ const grid = (cards: Row[][], C: number, lead = 1): Row[] => {
 
 // ---- reading a state: its goals, each with the tree under it
 type Item = { type: string; key: string; number: string; parent: string | null; role: string | null; truth: string; status: string;
-  op: string | null; await: unknown; tasked_to: unknown; children: string[]; value?: unknown; description?: string | null; refs?: unknown }
+  op: string | null; await: unknown; tasked_to: unknown; children: string[]; value?: unknown; description?: string | null; refs?: unknown; written_by?: string | null }
 // a proposed goal's parts, by their parent links, each under what holds it
 const partsOf = (ps: Item[], root: string, depth = 0): { key: string; ask: boolean; depth: number }[] =>
   ps.filter(x => x.parent === root && x.status === 'proposed').flatMap(x => [{ key: x.key, ask: !!x.await, depth }, ...partsOf(ps, x.key, depth + 1)])
+// the URIs in a premise's refs ([{uri, version}])
+const uris = (refs: unknown): string[] => Array.isArray(refs) ? refs.map(r => (r as { uri?: unknown })?.uri).filter((u): u is string => typeof u === 'string') : []
 export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
   const ps = items.filter(x => x.type === 'premise')
   const tops = ps.filter(x => x.role === 'goal' && !x.parent && x.key !== FEEDS_GOAL && x.key !== SETUP_GOAL)
@@ -392,7 +394,7 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
       waiting: under.filter(x => x.await && x.truth !== 'proved').length, achieved: top.truth === 'proved',
       realized: leaves.length ? leaves.filter(x => x.truth === 'proved').length / leaves.length : 0,
       description: typeof top.description === 'string' ? top.description : '', nodes, proposed: top.status === 'proposed',
-      ...(top.status === 'proposed' ? { parts: partsOf(ps, top.key) } : {}),
+      ...(top.status === 'proposed' ? { parts: partsOf(ps, top.key), by: top.written_by ?? null, refs: uris(top.refs) } : {}),
       active: tasked.map(t => ({ who: String((t.tasked_to as { author?: string } | string | null) && typeof t.tasked_to === 'object' ? (t.tasked_to as { author?: string }).author ?? 'an agent' : t.tasked_to), on: t.number, color: colorOf.get(t.number)! })),
       // what it waits on, in a word: a person who decides (you), the world outside, or a test
       waits: under.filter(x => x.await && x.truth !== 'proved').map(x => ({ what: x.key, on: x.number, kind: x.await === 'authority' || x.await === 'human' ? 'you' : x.await === 'environment' ? 'env' : 'test',
@@ -411,6 +413,8 @@ export async function openFaceAt($: Api, c: Ctx, alias: string | null) {
     ...(alias ? { sources: [], feeds: [], feedsLoaded: false, face: null, stateId: null } : {}) })
   void loadAbout($, c)
   if (alias) { void loadSources($, c); void loadFeeds($, c) }
+  const sid = alias ? (await read($, app)).faces.find(x => x.alias === alias)?.stateId : null
+  if (sid) void loadChanges($, sid)
 }
 async function who($: Api) { return (await read($, app)).openFace ?? 'me' }
 const T = 120_000
@@ -477,18 +481,25 @@ export async function loadFeeds($: Api, c: Ctx) {
   await set($, { feedsLoaded: true })
   const list = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[] }[] | undefined) ?? []
   const modes = await feedModes($)
-  const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean }[] | undefined) ?? [])
+  const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; folders?: Folder[] }[] | undefined) ?? [])
   const was = (await read($, app)).feeds
+  // what agents may do to the goals with what a feed shows: the CLI says (0.3.20 on); an older one, the defaults
+  const goalsOf = (feed: string) => on.find(x => x.feed === feed)?.goals ?? (feed === 'files' ? 'ask' : 'settle')
+  const folders = on.find(x => x.feed === 'files')?.folders
+  if (folders) await set($, { folders })
   const feeds: FeedRow[] = list.map(f => {
     const old = was.find(x => x.feed === f.feed)
     const conn = on.find(x => x.feed === f.feed)
     // the server says which feeds are connected: only a pull still running here, or a skip, outlives it
-    const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'] }
+    const next = conn && !conn.disabled && conn.last_pull ? nextSync(conn.verified_until ?? null, conn.status) : undefined
+    const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'], goals: goalsOf(f.feed), next }
     if (old && (old.status === 'running' || old.status === 'skipped' || (old.status === 'paused' && conn))) return { ...old, ...m, problem: f.problem }
     return {
       feed: f.feed, title: f.title, blurb: BLURB[f.feed] ?? f.from ?? '', problem: f.problem, ...m,
       status: conn ? (conn.disabled ? 'disabled' : conn.last_pull ? 'done' : 'connected') : 'new', phase: conn?.last_pull ? 3 : 0, pct: 0,
-      note: conn?.disabled ? DISABLED_NOTE : conn?.last_pull ? nextSync(conn.verified_until ?? null, conn.status) : '',
+      // the last sync's summary stays; when it syncs next shows beside the buttons
+      summary: old?.summary,
+      note: conn?.disabled ? DISABLED_NOTE : old?.summary ?? '',
       // due: its sync has lapsed, or it was connected and never read
       due: !!conn && !conn.disabled && (!conn.last_pull || nextSync(conn.verified_until ?? null, conn.status) === 'Sync due.'),
     }
@@ -530,9 +541,46 @@ async function feedModes($: Api): Promise<Record<string, string>> {
     return JSON.parse(r.stdout || '{}') as Record<string, string>
   } catch { return {} }
 }
+// what agents may do to the goals with what a feed (or one folder) shows: ask, settle or edit
+export async function setGoals($: Api, c: Ctx, feed: string, goals: string, path?: string) {
+  await set($, { busy: 'Saving…', error: null })
+  const r = await hwai($, ['feed:goals', feed, goals, '--face', await who($), ...(path ? ['--path', path] : [])])
+  await set($, { busy: null, error: r.ok ? null : /Nonexistent|not found|command feed:goals/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to choose this.' : r.error })
+  await loadFeeds($, c)
+}
+// what agents may do in one folder: read it, write copies beside its files, or edit them
+async function setFolderMode($: Api, c: Ctx, path: string, mode: string) {
+  await set($, { busy: 'Saving…', error: null })
+  const r = await hwai($, ['feed:mode', 'files', mode, '--path', path, '--face', await who($)])
+  await set($, { busy: null, error: r.ok ? null : /Nonexistent flag/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to choose this.' : r.error })
+  await loadFeeds($, c)
+}
 // a mode change still waiting on the browser, per feed: a newer pick stops it
 const MODE_WAIT = new Map<string, { stop: boolean }>()
 const MODE_WORD: Record<string, string> = { read: 'READ', drafts: 'DRAFT', full: 'SEND' }
+// what agents may do to the goals with what a feed or folder shows
+const GOALS_WORD: Record<string, string> = { ask: 'ASK', settle: 'SETTLE', edit: 'EDIT' }
+const GOALS_HINT: Record<string, string> = {
+  ask: 'Agents propose every change to your goals; you accept each one.',
+  settle: 'Agents close the steps your own acts show; they propose the rest.',
+  edit: 'Agents change your goals as they see fit.' }
+const FOLDER_HINT: Record<string, string> = {
+  read: 'Agents only read it.',
+  drafts: 'Agents write a new copy beside a file; the original stays as it is.',
+  full: 'Agents edit the files in place. They never delete or run them.' }
+// a ref's path on this machine (file:// URIs; a #fragment names a paragraph)
+const refPath = (u: string) => { const p = u.replace(/^file:\/\//, '').replace(/#.*$/, ''); try { return decodeURIComponent(p) } catch { return p } }
+// where a proposal is listed: under the folder its refs are in (Files), else under the feed that signed it
+// (feed:<id>), else on its own (nothing signed it)
+export const placeOf = (by: string | null | undefined, refs: string[], folders: string[]): { tab: 'feeds' | 'files'; at: string } => {
+  const ps = refs.map(refPath)
+  const fp = folders.filter(f => ps.some(p => p === f || p.startsWith(`${f}/`))).sort((x, y) => y.length - x.length)[0]
+  const src = by?.match(/^feed:([a-z0-9_-]+)/i)?.[1]?.toLowerCase() ?? null
+  if (fp || src === 'files') return { tab: 'files', at: fp ?? folders[0] ?? '' }
+  return { tab: 'feeds', at: src ?? '' }
+}
+// a folder by its name: ~/name when it sits in the home folder, else ../name
+const folderName = (p: string) => { const t = tilde(p); return /^~\/[^/]+$/.test(t) ? t : `../${p.split('/').filter(Boolean).pop() ?? p}` }
 export async function setMode($: Api, c: Ctx, feed: string, mode: string) {
   const was = (await read($, app)).feeds.find(x => x.feed === feed)?.mode ?? 'read'
   const before = MODE_WAIT.get(feed)
@@ -672,7 +720,7 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }): 
         }
         const routes = new Map(((route.routes as { key: string; style?: boolean; compile?: boolean; state?: boolean }[] | undefined) ?? []).map(x => [x.key, x]))
         const r = [...routes.values()]
-        await setFeed($, feed, { note: `Read ${plural(b.separate.length || r.length, 'conversation')}: ${r.filter(x => x.state).length} bear on your plans, ${r.filter(x => x.style || x.compile).length} show how you write.` })
+        await setFeed($, feed, { note: `Read ${plural(b.separate.length || r.length, feed === 'files' ? 'file' : 'conversation')}: ${r.filter(x => x.state).length} bear on your plans, ${r.filter(x => x.style || x.compile).length} show how you write.` })
         const toFace = b.separate.filter(x => { const y = routes.get(x.key); return !y || y.style || y.compile })
         const toState = b.extract.filter(x => routes.get(x.key)?.state)
         const [separate, extract] = await Promise.all([
@@ -807,7 +855,7 @@ async function afterPulls($: Api, c: Ctx) {
   const at = await findSkill($)
   if (!at?.ready) {
     mapping = false; await dropLease($, a.stateId)
-    for (const f of a.feeds.filter(x => x.status === 'done')) await setFeed($, f.feed, { note: 'Install the Headwaters skill (the banner above) to turn what was found into goals.' })
+    for (const f of a.feeds.filter(x => x.status === 'done')) await setFeed($, f.feed, { note: 'Install the Headwaters skill on your account page (your @name, top right) to turn what was found into goals.' })
     await set($, { mapping: false, mappingId: null }); return
   }
   const skill = `${at.dir}/${SKILL_REF}`
@@ -880,7 +928,40 @@ async function faceAct($: Api, c: Ctx, alias: string, act: 'lock' | 'unlock' | '
   if (act === 'delete') { await set($, { faceSettings: null }); await openFaceAt($, c, null); await loadHome($, c) }
   else await loadAbout($, c)
 }
+// the changes proposed to a state's goals (hwai state:proposals), each as the person reads it
+const KIND_WORD: Record<string, string> = { new_goal: 'New goal', new_step: 'New step', settles: 'Settles a step', changed_step: 'Changed step', deleted_step: 'Deleted step', restructure: 'Restructure' }
+export async function loadChanges($: Api, sid: string) {
+  const r = await hwai($, ['state:proposals', '--state-id', sid])
+  if (!r.ok) return
+  type Op = { op?: string; key?: string; item?: { key?: string; value?: unknown; refs?: unknown }; fields?: { status?: string; value?: unknown; key?: string; refs?: unknown } }
+  const what = (ops: Op[]): string => {
+    if (ops.length !== 1) return `${ops.length} changes: ${ops.map(o => o.item?.key ?? o.key ?? '').filter(Boolean).slice(0, 3).join('; ')}`
+    const o = ops[0]!
+    if (o.op === 'add') return String(o.item?.key ?? '')
+    if (o.op === 'delete') return String(o.key ?? '')
+    const f = o.fields ?? {}
+    const st = f.status === 'verified' || f.status === 'stated' ? 'done' : f.status === 'refuted' || f.status === 'invalidated' ? 'will not happen' : f.status
+    return `${o.key ?? ''}${f.key ? ` → "${f.key}"` : ''}${st ? `: ${st}` : ''}${f.value !== undefined && !st ? `: ${typeof f.value === 'string' ? f.value : JSON.stringify(f.value)}` : ''}`
+  }
+  const list = ((r.data?.proposals as Record<string, unknown>[] | undefined) ?? []).map((p): Change => {
+    const ops = (p.ops as Op[] | undefined) ?? []
+    return { state: sid, id: String(p.id), kind: String(p.kind ?? ''), note: (p.note as string | null) ?? null, author: (p.author as string | null) ?? null,
+      goal: ((p.goal as { key?: string } | null)?.key) ?? null, what: what(ops), refs: ops.flatMap(o => uris(o.item?.refs ?? o.fields?.refs)),
+      applies: p.applies !== false, whyNot: (p.why_not as string | null) ?? null }
+  })
+  const a = await read($, app)
+  await set($, { changes: { ...(a.changes ?? {}), [sid]: list } })
+}
+// ACCEPT writes a proposed change; DISMISS closes it. Then the goals and the changes are read again.
+async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss') {
+  await set($, { busy: act === 'accept' ? 'Accepting…' : 'Dismissing…', error: null })
+  const r = await hwai($, ['state:proposals', act === 'accept' ? '--accept' : '--dismiss', ch.id, '--state-id', ch.state])
+  await set($, { busy: null, error: r.ok ? null : r.error })
+  await reloadGoals($, c, ch.state)
+  void loadInbox($)
+}
 async function reloadGoals($: Api, c: Ctx, sid: string) {
+  void loadChanges($, sid)
   const g2 = await loadGoals($, c, sid)
   if (g2) {
     const a = await read($, app)
@@ -962,7 +1043,7 @@ export async function loadSources($: Api, c: Ctx) {
   const sources: Source[] = all.map(x => {
     const id = String(x.id), old = was.find(s => s.id === id)
     return {
-      id, type: x.type === 'thread' ? 'thread' : 'document', title: String(x.label ?? x.title ?? id).replace(/\.txt$/, ''),
+      id, type: x.type === 'thread' ? 'thread' : 'document', title: String(x.label ?? x.title ?? id).replace(/\.txt$/, '').replace(/ to \d{4}-\d{2}-\d{2}T[\d:.]+Z$/, '').replace(/\.txt$/, ''),
       from: String(x.feed ?? (x.medium ? 'Upload' : 'Upload')), kind: KIND[String(x.type)] ?? String(x.type ?? ''),
       tokens: Number(x.token_count ?? 0), status: String(x.compile_status ?? x.status ?? ''), pct: Number(x.progress ?? 0), answered: old?.answered ?? null,
       style: x.compile_blocked_reason === 'corpus_thread',
@@ -1165,6 +1246,8 @@ export async function loadFacesFilter($: Api) {
 }
 async function setFacesFilter($: Api, v: FaceFilter) { await $.store.set(FACES_FILTER, v); await set($, { facesFilter: v }) }
 const visOf = (f: FaceInfo): FaceFilter['vis'][number] => f.published ? 'public' : f.shared.length ? 'shared' : 'private'
+// the FILTER box's note that the last visibility on cannot be turned off, until the next change
+let VIS_WARN = false
 // a face passes when its visibility is one of those chosen and it has any tag chosen, or with `without`, none of them
 // (a group with none chosen passes all)
 export const passes = (f: FaceInfo, ff: FaceFilter | undefined) => !ff
@@ -1194,11 +1277,16 @@ export async function loadInbox($: Api) {
   const mine = (x: Record<string, unknown>): InboxItem => {
     const g = (x.goal ?? {}) as { number?: string | null; key?: string }
     return { face: String(x.face ?? 'me'), state: String(x.state_id ?? ''), number: (x.number as string | null) ?? null,
-      key: String(x.key ?? ''), goal: { number: g.number ?? null, key: String(g.key ?? x.key ?? '') } }
+      key: String(x.key ?? x.note ?? x.kind ?? ''), goal: { number: g.number ?? null, key: String(g.key ?? x.key ?? '') },
+      ...(x.author !== undefined ? { author: (x.author as string | null) ?? null } : {}) }
   }
   const ours = (x: InboxItem) => x.goal.key !== SETUP_GOAL && x.goal.key !== FEEDS_GOAL
   const list = (k: string) => ((r.data![k] as Record<string, unknown>[] | undefined) ?? []).map(mine).filter(ours)
-  await set($, { inbox: { blocked: list('blocked'), proposed: list('proposed') } })
+  const changes = list('changes')
+  await set($, { inbox: { blocked: list('blocked'), proposed: list('proposed'), changes } })
+  // a state with changes waiting: its changes are read, so home and its face list them
+  const had = (await read($, app)).changes ?? {}
+  for (const sid of new Set([...changes.map(x => x.state), ...Object.keys(had).filter(k => had[k]!.length)])) void loadChanges($, sid)
   await alertNew($)
 }
 async function alertNew($: Api) {
@@ -1243,6 +1331,29 @@ async function accountAct($: Api, c: Ctx, args: string[], busy: string) {
   if (r.ok) await loadAccount($, c)
   return r
 }
+// LINK CHATGPT on the account page: the CLI's device code (a page and a code), as in set-up; the page is
+// shown with Copy and Open browser, and Cancel stops waiting. Linked, the account is read again
+let LINKING: { stop: boolean } | null = null
+type ChatLink = { url: string; code: string; error?: string } | null
+async function setLink($: Api, link: ChatLink) { await set($, { account: { ...((await read($, app)).account ?? {}), chatLink: link } }) }
+async function linkChatGPT($: Api, c: Ctx) {
+  if (LINKING) LINKING.stop = true
+  const flag = { stop: false }; LINKING = flag
+  await setLink($, { url: '', code: '' })
+  let url = '', code = '', said = ''
+  const exit = await stream($, c, ['account:connect', 'openai'], async l => {
+    if (/error|refused|requires|failed/i.test(l)) said = l.replace(/^\s*(›\s*)?(Error:\s*)?/i, '').trim()
+    const u = l.match(/https:\/\/\S+/); if (u && !url) url = u[0]
+    const m = l.match(/Enter this code:\s*(\S+)/); if (m) code = m[1]!
+    if (url && code && !flag.stop) await setLink($, { url, code })
+  }, flag)
+  if (flag.stop) return
+  LINKING = null
+  if (exit === 0) { await setLink($, null); await loadAccount($, c); return }
+  await setLink($, { url: '', code: '', error: /connect plan|connect_plan/i.test(said)
+    ? 'Linking ChatGPT needs the Connect or Pro plan.' : `ChatGPT was not linked${said ? `: ${said}` : '.'}` })
+}
+async function cancelLink($: Api) { if (LINKING) LINKING.stop = true; LINKING = null; await setLink($, null) }
 // entering the app: a face with goals already goes Home; otherwise set-up starts (or goes on)
 export async function enterApp($: Api, c: Ctx) {
   await loadAbout($, c)
@@ -1352,7 +1463,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   }
   // on the account page the corner closes it, back to the page it was opened from
   const meBtn = a.page === 'account'
-    ? xBtn('close-account', async () => { await go(a.prev ?? (a.stage >= STAGES ? 'home' : SETUP_PAGES[a.stage]!))() })
+    // MY ACCOUNT ✕: says what is open, and closes it
+    ? xBtn('close-account', async () => { await go(a.prev ?? (a.stage >= STAGES ? 'home' : SETUP_PAGES[a.stage]!))() }).map(x => ({ ...x, t: ' My Account ✕ ', name: 'Close my account' }))
     : btn('account', `@${who ?? '…'}`, false, async () => { await set($, { prev: a.page }); await go('account')() }, `Account @${who ?? ''}`, true)
   const setupDone = a.stage >= STAGES
   const atHome = a.page === 'home' && !a.open && !a.openFace && !a.newFace
@@ -1444,10 +1556,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const MODE_HINT: Record<string, string> = { read: 'Agents only read it.', drafts: 'Agents write drafts; you send them.', full: 'Agents send for you. Meant for an account of the agent\'s own.' }
   const modeChoices = (f: FeedRow, inner: number, pick: (m: string) => unknown, now = f.mode ?? 'read'): Row[] => [
     [...sp(1), ...g('Agents may: ', K.dim), ...(f.modes ?? ['read']).flatMap(m => [...btn(`m-${f.feed}-${m}`, m === 'full' ? 'Send' : m === 'drafts' ? 'Draft' : 'Read', m === now, async () => { await pick(m) }), ...sp(1)])],
-    ...ptext(MODE_HINT[now] ?? '', inner, now === 'full' ? K.wait : K.dim),
+    ...ptext(MODE_HINT[now] ?? '', inner, K.dim),
   ]
   // a feed: not connected (connect / skip), being read (bar, pause), paused (disconnect, sync), done (next sync)
-  const feedBox = (f0: FeedRow, adding = false): Row[] => {
+  const feedBox = (f0: FeedRow, adding = false, folder?: Folder): Row[] => {
     // the sync flows into goal-writing: the bar's last section works until the goal agent is done
     const writing = a.mapping && f0.status === 'done'
     const f: FeedRow = writing ? { ...f0, note: 'Turning what was found into goals.', status: 'running', phase: 3, pct: Math.min(0.9, 0.15 * Math.max(0, a.goals.length - (a.mapBase?.goals ?? a.goals.length))) } : f0
@@ -1465,52 +1577,76 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         ? [[], ...modeChoices(f, inner, async (m: string) => { await set($, { addMode: m }) }, a.addMode ?? 'drafts')] : []
       return panel(C, 'screen', [pbtns(name, bs, inner), ...ptext(f.problem ?? f.blurb, inner, K.dim), ...choose], K.feedLine)
     }
+    // a folder of the Files feed is a box of its own: its own name and settings, the feed's sync and summary
+    const fo = folder ?? null
+    const key = fo ? `files:${fo.path}` : f.feed
+    const goalsNow = fo ? fo.goals : f.goals ?? 'settle'
+    const modeNow = fo ? fo.mode : f.mode ?? 'read'
+    const modesAll = fo ? ['read', 'drafts', 'full'] : f.modes ?? ['read']
+    const boxName = fo ? g(` ${folderName(fo.path)}`, K.bright, true) : name
+    const drop = () => fo ? removeFolder($, c, fo.path) : disconnect($, c, f.feed)
     // DISCUSS puts a starting message about this feed in the chat box, for the person to send
-    const talk = btn(`discuss-${f.feed}`, 'Discuss', false, async () => {
-      const r = await fillChat($, { text: `I want to discuss my ${f.title} feed (${f.note.replace(/^◷ /, '').trim() || f.status}).` })
+    const talk = btn(`discuss-${key}`, 'Discuss', false, async () => {
+      const r = await fillChat($, { text: `I want to discuss my ${fo ? `folder ${tilde(fo.path)} (Files feed` : `${f.title} feed (`}${f.note.replace(/^◷ /, '').trim() || f.status}).` })
       if (!r.isFilled) $.ui.toast('Could not reach the chat box')
     })
-    const can = (f.modes ?? []).length > 1
+    const nextTxt: Row = f.next ? [...g(`◷ ${f.next}`, K.dim), ...sp(2)] : []
+    // what is beside the name: when it syncs next, then SYNC and DISCUSS (Disconnect is in its settings)
     const rt: Row = writing ? g('GOALS', K.dim)
       : f.status === 'running'
-      ? btn(`pause-${f.feed}`, 'Pause', false, async () => { const r = running.get(f.feed); if (r) r.stop = true })
+      ? btn(`pause-${key}`, 'Pause', false, async () => { const r = running.get(f.feed); if (r) r.stop = true })
       : f.status === 'disabled'
-        ? [...talk, ...sp(2), ...btn(`enable-${f.feed}`, 'Enable', false, () => setEnabled($, c, f.feed, true)), ...sp(2), ...muted(`disc-${f.feed}`, 'Disconnect', () => disconnect($, c, f.feed))]
+        ? [...btn(`enable-${key}`, 'Enable', false, () => setEnabled($, c, f.feed, true)), ...sp(2), ...talk]
       : f.status === 'done' || f.status === 'connected'
-        ? [...talk, ...sp(2), ...btn(`sync-${f.feed}`, 'Sync', false, () => pull($, c, f.feed)), ...sp(2), ...muted(`disc-${f.feed}`, 'Disconnect', () => disconnect($, c, f.feed))]
+        ? [...nextTxt, ...btn(`sync-${key}`, 'Sync', false, () => pull($, c, f.feed)), ...sp(2), ...talk]
         // an ended sign-in is mended by signing in again, not by syncing
         : /sign-in|feed:connect/i.test(f.note)
-        ? [...talk, ...sp(2), ...btn(`signin-${f.feed}`, 'Sign in', true, () => connect($, c, f.feed)), ...sp(2), ...muted(`disc-${f.feed}`, 'Disconnect', () => disconnect($, c, f.feed))]
-        : [...talk, ...sp(2), ...btn(`sync-${f.feed}`, 'Sync', true, () => pull($, c, f.feed)), ...sp(2), ...muted(`disc-${f.feed}`, 'Disconnect', () => disconnect($, c, f.feed))]
+        ? [...btn(`signin-${key}`, 'Sign in', true, () => connect($, c, f.feed)), ...sp(2), ...talk]
+        : [...btn(`sync-${key}`, 'Sync', true, () => pull($, c, f.feed)), ...sp(2), ...talk]
+    const busyNow = f.status === 'running' || f.status === 'paused'
+    // ⚙︎ and what agents may do, in plain words (no colour: yellow is kept for what needs the person)
+    // open, it stays lit as under the pointer, its ⚙︎ a ✕ that closes it
+    const setOpen = a.modePick === key
+    const gearTxt = ` ${setOpen ? '✕' : '⚙︎'} ${GOALS_WORD[goalsNow] ?? 'SETTLE'} / ${MODE_WORD[modeNow] ?? 'READ'} `
+    const gearGo = async () => { await set($, { modePick: setOpen ? null : key }) }
+    const gear: Row = busyNow ? [] : [...sp(2), ...(setOpen
+      ? [{ t: gearTxt, fg: K.bg, bg: K.text, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
+      : link(`feed-set-${key}`, gearTxt, K.text, gearGo, true))]
     // the four phase segments share what the row has left after the name and the buttons: up to 12 cells each,
     // as few as 2 on a narrow pane, so the bar never pushes the buttons off the row
-    const room = inner - width(name) - 2 - width(rt) - 1 - 2
+    const room = inner - width(boxName) - 2 - width(rt) - 1 - 2
     const S = Math.max(2, Math.min(12, Math.floor(room / 4) - 1))
     const seg = (i: number) => {
       return [...progress(S, f.phase > i ? 1 : f.phase === i ? f.pct : 0, tick, f.status === 'running' && f.phase === i, f.status === 'paused' ? K.dark : K.prog), ...sp(1)]
     }
     const bar = room >= 12 ? [0, 1, 2, 3].flatMap(seg) : []
-    // what agents may do with it: a badge (only for a feed that can write)
-    // what agents may do with it, after its name: ⚙︎ and the mode, one button in the mode's colour, opening FEED SETTINGS
-    const modeFg = f.mode === 'full' ? K.wait : f.mode === 'drafts' ? K.text : K.dim
-    const badge: Row = can && f.status !== 'running' && f.status !== 'paused'
-      ? [...sp(2), ...link(`feed-set-${f.feed}`, ` ⚙︎ ${f.mode === 'full' ? 'SEND' : f.mode === 'drafts' ? 'DRAFT' : 'READ'} `, modeFg, async () => { await set($, { modePick: a.modePick === f.feed ? null : f.feed }) }, true)] : []
-    const head = f.status === 'running' || f.status === 'paused' ? [...name, ...sp(2), ...bar] : [...name, ...badge]
-    // the mark before the note says what the feed is doing: a spinner while it reads, never the pen (the pen edits)
-    // the note wraps onto as many lines as it needs, and the box grows with it
-    const idle = f.status === 'done' || f.status === 'disabled' || f.status === 'connected'
-    const noteRows = ptext(f.status === 'paused' ? `Paused. ${f.note}` : idle && f.note ? `◷ ${f.note}` : f.note || ' ', inner, f.status === 'error' ? K.alert : K.dim)
-    const modeRows: Row[] = a.modePick === f.feed
-      ? [[], [...sp(1), ...g('FEED SETTINGS', K.bright, true)], ...modeChoices(f, inner, (m: string) => setMode($, c, f.feed, m)), []] : []
-    return panel(C, 'screen', [pbtns(head, rt, inner), ...modeRows, ...noteRows], K.feedLine)
+    const head = busyNow ? [...boxName, ...sp(2), ...bar] : [...boxName, ...gear]
+    // too narrow for both: the sync time and the buttons go on the line below the name
+    const tops: Row[] = width(head) + width(rt) + 3 <= inner ? [pbtns(head, rt, inner)]
+      : [head, pbtns(f.next && !busyNow ? g(` ◷ ${f.next}`, K.dim) : [], f.next && !busyNow ? rt.slice(nextTxt.length) : rt, inner)]
+    // the summary of the last sync stays under the name; while it reads, what it is doing
+    const noteRows = f.note ? ptext(f.status === 'paused' ? `Paused. ${f.note}` : f.note, inner, f.status === 'error' ? K.alert : K.dim) : []
+    // SETTINGS: what agents may do to the goals with what it shows, what they may do with it, and Disconnect
+    const label = (t: string) => g(t.padEnd(10), K.dim, true)
+    const choice = (k: string, words: Record<string, string>, opts: string[], now: string, pick: (v: string) => unknown): Row =>
+      opts.flatMap(v => [...btn(`${k}-${v}`, `${v === now ? '●' : '○'} ${words[v] ?? v}`, false, async () => { if (v !== now) await pick(v) }, undefined, true), ...sp(1)])
+    const modeRows: Row[] = a.modePick === key && !busyNow ? [[],
+      [...sp(1), ...label('GOALS'), ...choice(`g-${key}`, GOALS_WORD, ['ask', 'settle', 'edit'], goalsNow, v => setGoals($, c, fo ? 'files' : f.feed, v, fo?.path))],
+      ...ptext(GOALS_HINT[goalsNow] ?? '', inner - 11, K.dim).map(r => [...sp(11), ...r]),
+      ...(modesAll.length > 1 ? [[] as Row,
+        [...sp(1), ...label(fo ? 'FILES' : f.title.toUpperCase().slice(0, 9)), ...choice(`m-${key}`, MODE_WORD, modesAll, modeNow, v => fo ? setFolderMode($, c, fo.path, v) : setMode($, c, f.feed, v))],
+        ...ptext((fo ? FOLDER_HINT : MODE_HINT)[modeNow] ?? '', inner - 11, K.dim).map(r => [...sp(11), ...r])] : []),
+      [], [...sp(1), ...muted(`disc-${key}`, 'Disconnect', drop)], []] : []
+    return panel(C, 'screen', [...tops, ...noteRows, ...modeRows], K.feedLine)
   }
   // every tag on any face, sorted
   const allTags = () => [...new Set(a.faces.flatMap(x => x.tags ?? []))].sort()
   // a tag in a cloud: pressed, the FACES home shows the faces with it
-  const tagChip = (t: string, k: string) => link(k, ` ${t} `, K.text, async () => {
+  // a button in the colours EDIT TAGS gives a tag not on the face
+  const tagChip = (t: string, k: string): Row => [{ t: ` ${t} `, fg: K.dim, bg: K.field, b: true, k, name: `Faces tagged ${t}`, on: async () => {
     await setFacesFilter($, { vis: [], tags: [t] })
     await set($, { filter: 'faces', page: 'home', open: null, openFace: null, selected: null, filterPop: false, tagsEdit: null })
-  })
+  } }]
   // chips laid out in rows no wider than w
   const flow = (chips: Row[], w: number, lead = 3): Row[] => {
     const rows: Row[] = []; let r: Row = [...sp(lead)]
@@ -1536,30 +1672,41 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         if (!mine.includes(v)) await setTags($, c, f.alias, [...mine, v])
         return true
       }
-      const rows: Row[] = [[], ...ptext(mine.length ? `On ~${f.alias}: press one to take it off.` : `~${f.alias} has no tags yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
+      const rows: Row[] = [[], ...ptext(mine.length ? `On ~${f.alias}, press one to take it off.` : `~${f.alias} has no tags yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
         ...(on.length ? flow(on, inner - 2, 1) : []), []]
-      if (others.length) rows.push(...ptext('Your other tags: press one to add it.', inner - 2, K.dim).map(r => [...sp(1), ...r]), ...flow(off, inner - 2, 1), [])
+      if (others.length) rows.push(...ptext('Your other tags, press one to add it.', inner - 2, K.dim).map(r => [...sp(1), ...r]), ...flow(off, inner - 2, 1), [])
       rows.push([...sp(1), ...g('New tag  ', K.dim), ...field(tk, '', Math.min(30, inner - 12), async v => { DRAFT.set(tk, v); return add() }, 'a tag, then Enter')], [])
       out.push([], ...panel(C, 'content', rows, K.line, g(' EDIT TAGS ', K.bright, true), xBtn(`tags-close-${f.alias}`, async () => { DRAFT.delete(tk); await set($, { tagsEdit: null }) })))
     }
     out.push([])
-    if (mine.length) out.push(...flow(mine.map(t => tagChip(t, `chip-${f.alias}-${t}`)), C - 3))
+    if (mine.length) out.push([...sp(3), ...g('Press a tag to see every face that has it.', K.dim)], [], ...flow(mine.map(t => tagChip(t, `chip-${f.alias}-${t}`)), C - 3))
     else if (!editing) out.push([...sp(4), ...g('No tags.', K.dark)])
   }
   // the FACES home's FILTER: on the left under the top row; its box lists visibility, then every tag
   const facesFilterSect = () => {
     const ff = a.facesFilter ?? { vis: [], tags: [] }
-    const n = ff.vis.length + ff.tags.length
+    // visibility counts the options turned off (none chosen: all on, nothing filtered); tags count each chosen
+    const n = (ff.vis.length ? 3 - ff.vis.length : 0) + ff.tags.length
     const label = n ? `Filter · ${n}` : 'Filter'
     // on the left, as ADD GOAL: open, its box takes the button's row, its title where the button was
-    if (!a.filterPop) { out.push([], [...sp(3), ...btn('faces-filter', `${label} ▽`, n > 0, async () => { await set($, { filterPop: true }) })]); return }
+    if (!a.filterPop) { out.push([], [...sp(4), ...muted('faces-filter', `${label} ▽`, async () => { await set($, { filterPop: true }) })]); return }
     const inner = panelW(C, 'content') - 2
     const toggle = <T extends string>(xs: T[], x: T) => xs.includes(x) ? xs.filter(y => y !== x) : [...xs, x]
     const chip = (k: string, t: string, lit: boolean, on: () => unknown): Row => lit ? btn(k, t, true, on, undefined, true) : [{ t: ` ${t} `, fg: K.dim, bg: K.field, b: true, k, on, name: t }]
     // each visibility in its card's colours (private brown, shared blue on brown, public on blue), ● on or ○ off as the account's toggles
     const VIS = { private: { fg: K.faceText, bg: K.face }, shared: { fg: K.share, bg: K.face }, public: { fg: K.faceText, bg: K.share } } as const
-    const vis = (['private', 'shared', 'public'] as const).map(v => [...btn(`ff-vis-${v}`, `${ff.vis.includes(v) ? '●' : '○'} ${v[0]!.toUpperCase() + v.slice(1)}`, false,
-      () => setFacesFilter($, { ...ff, vis: toggle(ff.vis, v) }), undefined, true, VIS[v].fg, VIS[v].bg), ...sp(1)])
+    // every visibility is on until one is turned off (none chosen means all); the last one on stays on
+    const ALL = ['private', 'shared', 'public'] as const
+    const onNow = ff.vis.length ? ff.vis : [...ALL]
+    const flip = async (v: typeof ALL[number]) => {
+      const next = toggle(onNow, v)
+      if (!next.length) { VIS_WARN = true; await set($, { filterPop: true }); return }
+      VIS_WARN = false
+      await setFacesFilter($, { ...ff, vis: next.length === ALL.length ? [] : next })
+    }
+    const vis = ALL.map(v => [...btn(`ff-vis-${v}`, `${onNow.includes(v) ? '●' : '○'} ${v[0]!.toUpperCase() + v.slice(1)}`, false,
+      () => flip(v), undefined, true, VIS[v].fg, VIS[v].bg), ...sp(1)])
+    if (VIS_WARN) vis.push(g(' At least one must be on.', K.dim))
     const tags = allTags().map(t => [...chip(`ff-tag-${t}`, t, ff.tags.includes(t), () => setFacesFilter($, { ...ff, tags: toggle(ff.tags, t) })), ...sp(1)])
     const how = ff.without ? 'None of these' : 'Any of these'
     // Any of these / None of these: one button that opens the two, as the home menu does
@@ -1570,11 +1717,45 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const rows: Row[] = [[], [...sp(1), ...g('Visibility', K.bright, true)], [], ...flow(vis, inner - 2, 1), [], [],
       [...sp(1), ...g('Tags', K.bright, true), ...sp(2), ...howRow], [],
       ...(tags.length ? flow(tags, inner - 2, 1) : [[...sp(1), ...g('No face has a tag yet.', K.dark)]]), []]
-    if (n) rows.push(pbtns([], [...muted('ff-clear', 'Clear filters', () => setFacesFilter($, { vis: [], tags: [] })), ...sp(1)], inner), [])
-    out.push([], ...panel(C, 'content', rows, K.line, g(` ${label.toUpperCase()} `, K.bright, true), xBtn('ff-close', async () => { await set($, { filterPop: false }) })))
+    if (n) rows.push(pbtns([], [...muted('ff-clear', 'Clear filters', () => { VIS_WARN = false; return setFacesFilter($, { vis: [], tags: [] }) }), ...sp(1)], inner), [])
+    out.push([], ...panel(C, 'content', rows, K.line, g(` ${label.toUpperCase()} `, K.bright, true), xBtn('ff-close', async () => { VIS_WARN = false; await set($, { filterPop: false }) })))
+  }
+  // proposals, each listed under the feed or folder it came from: proposed goals, and changes to goals already there
+  type Prop = { goal?: GoalInfo; change?: Change; tab: 'feeds' | 'files'; at: string }
+  const openF = () => a.faces.find(x => x.alias === a.openFace)
+  const folderPaths = () => a.folders?.map(x => x.path) ?? a.filePaths ?? []
+  const propsOf = (face: FaceInfo | undefined): Prop[] => {
+    if (!face) return []
+    const place = (by: string | null | undefined, refs: string[]) => placeOf(by, refs, folderPaths())
+    return [...face.goals.filter(y => y.proposed).map(y => ({ goal: y, ...place(y.by, y.refs ?? []) })),
+      ...(face.stateId ? a.changes?.[face.stateId] ?? [] : []).map(ch => ({ change: ch, ...place(ch.author, ch.refs) }))]
+  }
+  // a proposed change: what kind, the goal it is in, what it says, why, where it was read; ✓ writes it, ✕ drops it
+  const changeBox = (ch: Change, w: number, from = ''): Row[] => {
+    const inner = w - 2
+    const bs: Row = [...(ch.applies ? [...btn(`acc-${ch.id}`, '✓', false, () => changeAct($, c, ch, 'accept'), 'Accept'), ...sp(1)] : []),
+      ...muted(`dis-${ch.id}`, '✕', () => changeAct($, c, ch, 'dismiss'))]
+    const rows: Row[] = [pbtns([...g(` ${(KIND_WORD[ch.kind] ?? ch.kind).toUpperCase()}`, K.dim, true), ...(from ? g(`  from ${from}`, K.dark) : [])], bs, inner)]
+    rows.push([])
+    if (ch.goal && ch.kind !== 'new_goal') rows.push(...ptext(`in "${ch.goal}"`, inner, K.dim))
+    rows.push(...ptext(ch.what, inner, K.bright, true))
+    if (ch.note) rows.push(...ptext(ch.note, inner, K.dim))
+    if (ch.refs.length) rows.push(...ptext(ch.refs.map(u => refPath(u).split('/').pop() ?? u).join(', '), inner, K.dark))
+    if (!ch.applies) rows.push(...ptext(`No longer fits the goals as they are${ch.whyNot ? `: ${ch.whyNot}` : ''}.`, inner, K.alert))
+    return box(rows, w, K.wait)
+  }
+  // the tab's proposals first, as one module: N PROPOSALS in yellow, each box saying where it came from
+  const propsTop = (ps: Prop[], fromOf: (p: Prop) => string) => {
+    if (!ps.length) return
+    out.push([], [...sp(3), ...g(`${ps.length} PROPOSAL${ps.length === 1 ? '' : 'S'}`, K.wait, true)])
+    const w = panelW(C, 'content')
+    for (const p of ps) out.push([], ...(p.goal ? proposalBox(p.goal, w, fromOf(p)) : changeBox(p.change!, w, fromOf(p))).map(r => [...sp(PANEL_IN.content), ...r]))
+    out.push([])
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
+    const titleOf = (id: string) => a.feeds.find(f => f.feed === id)?.title ?? ''
+    propsTop(propsOf(openF()).filter(p => p.tab === 'feeds'), p => titleOf(p.at))
     const live = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
     const off = live.filter(f => f.status === 'disabled').length
     const more = a.feeds.filter(f => f.feed !== 'files' && (f.status === 'new' || f.status === 'skipped') && !f.problem)
@@ -1599,22 +1780,21 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (!live.length && !pick) out.push([...sp(4), ...g('No feeds connected.', K.dark)])
     for (const f of live) out.push(...feedBox(f))
   }
-  // FILES: folders and files on this machine, read like a feed: + ADD FOLDER (the Mac's picker), each path with its ✕,
-  // and the Files feed's own box (its sync, last read and Disconnect) once it is connected
+  // FOLDERS: the folders on this machine the Files feed reads, each a box of its own with its own settings
+  // (its sync is the Files feed's), its proposals under it; + ADD FOLDER opens the Mac's picker
   const filesSect = () => {
     const ff = a.feeds.find(f => f.feed === 'files')
     const on = !!ff && ff.status !== 'new' && ff.status !== 'skipped'
     const paths = on ? a.filePaths ?? [] : []
     const busy = a.fileBusy ?? null
+    propsTop(propsOf(openF()).filter(p => p.tab === 'files'), p => p.at ? folderName(p.at) : '')
     out.push([], [...sp(3), ...(busy ? g(busy, K.dim) : btn('add-folder', '+ Add folder', false, () => addFolder($, c)))])
     out.push([])
     if (!paths.length && !busy) out.push([...sp(4), ...g('No folders yet. 3rdI reads the folders you add, and keeps up with what changes in them.', K.dark)])
     for (const p of paths) {
-      const room = Math.max(10, C - 12)
-      const shown = tilde(p)
-      out.push([...sp(4), ...g(shown.length > room ? `…${shown.slice(-(room - 1))}` : shown, K.ink), ...sp(2), ...link(`rm-folder-${p}`, '✕', K.dark, () => removeFolder($, c, p))])
+      const fo = a.folders?.find(x => x.path === p) ?? { path: p, mode: ff?.mode ?? 'read', goals: ff?.goals ?? 'ask' }
+      if (on && ff) out.push(...feedBox(ff, false, fo))
     }
-    if (on && ff) out.push([], ...feedBox(ff))
   }
   // SHARE: the face, then its state; each published or not, and the people it is shared with
   const shareSect = (sh: NonNullable<App['share']>) => {
@@ -1672,7 +1852,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     for (const f of fs.filter(x => x.status === 'skipped' && !x.problem)) out.push(...feedBox({ ...f, status: 'new' }, true))
   }
   // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or DISMISS (it is deleted)
-  const proposalBox = (y: GoalInfo, w: number): Row[] => {
+  const proposalBox = (y: GoalInfo, w: number, from = ''): Row[] => {
     const inner = w - 2
     // ✎ opens its name and description to edit, in place; SAVE writes them, CANCEL leaves them
     const ek = `prop-${y.state}-${y.key}`, dk = `${ek}-d`
@@ -1773,9 +1953,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Dismiss', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
       ...muted(`merge-${y.state}-${y.key}`, 'Merge', async () => { DRAFT.delete('merge-q'); await set($, { merge: { ek, step: 'find' }, mergeQ: '' }); await c.focus(fkey('merge-q')).catch(() => undefined) }), ...sp(2),
       ...btn(`spawn-${y.state}-${y.key}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)]
-    // the goal wraps beside the buttons, its later lines under its first, so the buttons stay in view
-    const tl = wrap(y.key, Math.max(10, inner - width(bs) - 5))
-    const rows: Row[] = [pbtns(g(` ${tl[0] ?? ''}`, K.bright, true), bs, inner), ...tl.slice(1).map(l => g(` ${l}`, K.bright, true))]
+    // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
+    const tl = wrap(y.key, Math.max(10, inner - 3))
+    const rows: Row[] = [pbtns([...g(' NEW GOAL', K.dim, true), ...(from ? g(`  from ${from}`, K.dark) : [])], bs, inner), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
     if (y.description) rows.push(...ptext(y.description, inner, K.dim))
     // its parts, waiting with it, each under what holds it: the goal's shape. Its questions are left out
     // (nothing can answer them before it is spawned); they come in with it, blocked, for UNBLOCK
@@ -1787,6 +1967,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     return box(rows, w, K.wait)
   }
+  // set-up lists the proposed goals under its own goals (after set-up they are under their feeds)
   const proposalsSect = (gs: GoalInfo[]) => {
     const ps = gs.filter(y => y.proposed)
     if (!ps.length) return
@@ -2461,7 +2642,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // no source texts: no table, only Add source above and a line saying so
     if (!a.sources.length && withAdd && !a.addSource) out.push([], [...sp(4), ...g('No source texts yet.', K.dark)])
     if (a.sources.length) {
-      out.push([], [...sp(3), ...g('SOURCE TEXT'.padEnd(tw), K.dim), ...g('KIND'.padEnd(8), K.dim), ...g('TOKENS'.padStart(8), K.dim)])
+      out.push([], [...sp(3), ...g(`${a.sources.length} SOURCE TEXT${a.sources.length === 1 ? '' : 'S'}`.padEnd(tw), K.dim), ...g('KIND'.padEnd(8), K.dim), ...g('TOKENS'.padStart(8), K.dim)])
       out.push([...sp(3), ...g(rp('─', C - 6), K.rule)])
     }
     for (const s of a.sources) {
@@ -2582,7 +2763,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
 
   // ---------------- after set-up
   if (a.page === 'account') {
-    const d = (a.account ?? {}) as { sub?: Record<string, any>; bal?: Record<string, any>; conn?: Record<string, any>[]; cards?: Record<string, any>[]; usage?: Record<string, any>; from?: string; picking?: boolean; topup?: boolean; cardUrl?: string }
+    const d = (a.account ?? {}) as { sub?: Record<string, any>; bal?: Record<string, any>; conn?: Record<string, any>[]; cards?: Record<string, any>[]; usage?: Record<string, any>; from?: string; picking?: boolean; topup?: boolean; cardUrl?: string; chatLink?: ChatLink }
     const sub = d.sub ?? {}, al = (sub.allowances ?? {}) as Record<string, { limit: number; used: number; resets_at: string | null }>
     const day = (iso?: string | null) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
     const tok = (n: number) => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n)
@@ -2601,43 +2782,89 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (!d.sub) { out.push([], [...sp(3), ...g(a.busy ?? 'Loading your account…', K.dark)]); err(); return out }
     // the plan, in a box: name, price and state; what it gives; when it renews; change plan
     const chatgpt = (d.conn ?? []).find(x => x.provider === 'openai')
+    // the plan's box takes the full width, as the other double-line boxes on a page do
+    const PW = panelW(C, 'screen') - 2
     const pr: Row[] = [
       right([...g(` ${String(sub.plan ?? '').toUpperCase()}`, K.bright, true), ...g(`   ${plan ? `${plan.price} / month · ` : ''}${sub.cancel_at_period_end ? 'ends' : String(sub.status ?? '')}`, K.dim)],
-        g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), W),
-      right(g(` ${chatgpt ? `OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run OpenAI decoders on your own plan'}`, K.dim),
-        [...btn('change-plan', d.picking ? 'Close' : 'Change plan', false, async () => { await set($, { account: { ...d, picking: !d.picking } }) }), ...sp(1)], W),
+        g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), PW),
+      right(g(` ${chatgpt ? `Qualifying OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run qualifying OpenAI decoders on your own plan'}`, K.dim),
+        [...btn('change-plan', d.picking ? 'Close' : 'Change plan', false, async () => { await set($, { account: { ...d, picking: !d.picking } }) }), ...sp(1)], PW),
     ]
     if (d.picking) {
       pr.push([])
       for (const id of ['connect', 'pro'] as const) {
         const p = PLAN_INFO[id]!, cur = sub.plan === id
-        pr.push(right([...g(` ${id.toUpperCase()}`, cur ? K.bright : K.text, true), ...g(`   ${p.price} / month · ${p.maestro} Maestro, ${p.compile} compile, ${p.rpm} a minute`, K.dim)],
-          [...(cur ? g('current ', K.dark) : btn(`plan-${id}`, `Switch to ${id}`, true, () => accountAct($, c, ['account:plan', id, '--yes'], 'Switching…'))), ...sp(1)], W))
+        pr.push(right([...g(` ${id.toUpperCase()}`, cur ? K.bright : K.text, true), ...g(`   ${p.price} / month · ${p.maestro} inference, ${p.compile} compile, ${p.rpm} a minute`, K.dim)],
+          [...(cur ? g('current ', K.dark) : btn(`plan-${id}`, `Switch to ${id}`, true, () => accountAct($, c, ['account:plan', id, '--yes'], 'Switching…'))), ...sp(1)], PW))
       }
       pr.push(g(' The difference is prorated on your default card.', K.dark))
     }
-    out.push([], ...panel(C, 'content', pr, K.line))
+    out.push([], ...panel(C, 'screen', pr, K.line))
     // allowances: a bar each, with what is left and when it resets
     const bar = (used: number, limit: number) => { const n = Math.round(W * Math.min(1, used / Math.max(1, limit))); return [...sp(3), ...g(rp('━', n), K.accent), ...g(rp('─', W - n), K.rule)] }
-    sect('ALLOWANCES', g(`included with ${String(sub.plan ?? '').replace(/^./, x => x.toUpperCase())}`, K.dim))
-    for (const [k, label, unit] of [['upstream_5h', 'Maestro · 5 hours', 'tokens'], ['upstream_week', 'Maestro · week', 'tokens'], ['upstream_month', 'Maestro · month', 'tokens'], ['compile_month', 'Compile · month', 'source tokens']] as const) {
+    sect('ALLOWANCES')
+    for (const [k, label, unit] of [['upstream_5h', 'Inference* · 5 hours', 'tokens'], ['upstream_week', 'Inference* · week', 'tokens'], ['upstream_month', 'Inference* · month', 'tokens'], ['compile_month', 'Compile · month', 'source tokens']] as const) {
       const x = al[k]; if (!x) continue
       out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} of ${tok(x.limit)} ${unit}${x.resets_at ? ` · resets ${k === 'upstream_5h' ? new Date(x.resets_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : day(x.resets_at)}` : ' · rolling'}   `, K.dim), C), bar(x.used, x.limit), [])
     }
     if (plan) out.push(right([...sp(3), ...g('Requests', K.text)], g(`up to ${plan.rpm} a minute   `, K.dim), C))
+    out.push([], [...sp(3), ...g('* choices/decisions only', K.dark)])
     // credits: the balance, top up from the default card, cards
     const bal = Number(d.bal?.balance_usd ?? 0)
-    sect('CREDITS', g('for anything past your allowances', K.dim))
+    // CHATGPT: linked, OpenAI decoders run on the person's own plan; Link starts the device code here
+    {
+      const link = d.chatLink
+      sect('CHATGPT')
+      if (link && !link.error) {
+        if (!link.url) out.push([...sp(3), ...g('Asking ChatGPT for a code…', K.dim)], [], right([], [...muted('chat-cancel', 'Cancel', () => cancelLink($)), ...sp(3)], C))
+        else {
+          const lw = Math.max(20, C - 9)
+          const copyUrl = async () => { const r = await $.ui.copy({ text: link.url }); $.ui.toast(r.isCopied ? 'Link copied' : 'Could not copy the link') }
+          const openUrl = async () => {
+            const tryOpen = async (argv: string[]) => { try { return (await $.process.run(argv, { timeoutMs: 10_000 })).exitCode === 0 } catch { return false } }
+            if (!(await tryOpen(['open', link.url]) || await tryOpen(['xdg-open', link.url]))) $.ui.toast('Could not open a browser: copy the link instead')
+          }
+          out.push([...sp(3), ...g('1. Open this page, in any browser:', K.text)])
+          for (let i = 0; i < link.url.length; i += lw) out.push([...sp(6), ...g(link.url.slice(i, i + lw), K.dim)])
+          out.push([], [...sp(3), ...g('2. Enter the code  ', K.text), ...g(link.code, K.bright, true)], [],
+            [...sp(3), ...g(`${'◌◍●◍'[tick % 4]} Waiting for ChatGPT…`, K.dark)], [],
+            right([], [...muted('chat-cancel', 'Cancel', () => cancelLink($)), ...sp(2), ...muted('chat-copy', 'Copy', copyUrl), ...sp(2), ...btn('chat-open', 'Open browser', true, openUrl), ...sp(3)], C))
+        }
+      } else if (chatgpt) {
+        out.push(right([...sp(3), ...g(`Linked${chatgpt.chatgpt_plan_type ? ` · ${String(chatgpt.chatgpt_plan_type)} plan` : ''}${chatgpt.account_email ? ` (${String(chatgpt.account_email)})` : ''}`, K.text)],
+          [...muted('chat-unlink', 'Unlink', () => accountAct($, c, ['account:disconnect', 'openai'], 'Unlinking…')), ...sp(3)], C),
+          [...sp(3), ...g('Qualifying OpenAI decoders run on your ChatGPT plan, at no extra cost.', K.dim)])
+      } else {
+        const canLink = sub.plan === 'connect' || sub.plan === 'pro'
+        out.push(right([...sp(3), ...g(canLink ? 'Run qualifying OpenAI decoders on your ChatGPT plan, at no extra cost.' : 'Linking ChatGPT needs the Connect or Pro plan.', K.dim)],
+          canLink ? [...btn('chat-link', 'Link ChatGPT', true, () => { void linkChatGPT($, c) }), ...sp(3)] : [], C))
+        if (link?.error) out.push([...sp(3), ...g(link.error, K.alert)])
+      }
+    }
+    sect('API CREDITS')
     const card = (d.cards ?? [])[0]
-    out.push(right([...sp(3), ...g('Balance  ', K.dim), ...g(`$${bal.toFixed(2)}`, K.bright, true), ...(card ? g(`   ${String(card.brand ?? 'card')} ·· ${String(card.last4 ?? '')}`, K.dark) : g('   no card yet', K.dark))],
-      [...(card ? btn('topup', d.topup ? 'Close' : 'Top up', false, async () => { await set($, { account: { ...d, topup: !d.topup } }) }) : []), ...sp(2),
+    out.push(right([...sp(3), ...g('Balance  ', K.dim), ...g(`$${bal.toFixed(2)}`, K.bright, true), ...(card ? g(`   ${String(card.brand ?? 'card')} ·· ${String(card.last4 ?? '')}`, K.dark) : [])],
+      [...(card ? [] : [...g('no card yet', K.dark), ...sp(2)]), ...(card ? [...btn('topup', d.topup ? 'Close' : 'Top up', false, async () => { await set($, { account: { ...d, topup: !d.topup } }) }), ...sp(2)] : []),
         ...btn('cards', card ? 'Cards' : 'Add a card', false, async () => {
           const r = await accountAct($, c, ['account:card-add'], 'Opening a secure page…')
           const url = String(r.data?.checkout_url ?? '')
-          if (url) { try { await $.process.run(['open', url], { timeoutMs: 10_000 }) } catch { /* the link is shown below */ } await set($, { account: { ...(await read($, app)).account as object, cardUrl: url } }) }
+          // the link is shown with Copy and Open browser, as in set-up: the person picks the browser
+          if (url) await set($, { account: { ...(await read($, app)).account as object, cardUrl: url } })
         }), ...sp(3)], C))
     if (d.topup && card) out.push([], [...sp(3), ...g('Add  ', K.dim), ...[10, 25, 50, 100].flatMap(n => [...btn(`topup-${n}`, `$${n}`, false, () => accountAct($, c, ['account:topup', '--amount', String(n), '--yes'], `Charging $${n}…`)), ...sp(2)]), ...g(`to your balance, from ${String(card.brand ?? 'your card')} ·· ${String(card.last4 ?? '')}`, K.dark)])
-    if (d.cardUrl) out.push([], [...sp(3), ...g('Add your card in the browser page that opened: ', K.dim)], [...sp(3), ...g(d.cardUrl, K.text)])
+    if (d.cardUrl) {
+      const url = d.cardUrl, lw = Math.max(20, C - 6)
+      const copyUrl = async () => { const r = await $.ui.copy({ text: url }); $.ui.toast(r.isCopied ? 'Link copied' : 'Could not copy the link') }
+      const openUrl = async () => {
+        const tryOpen = async (argv: string[]) => { try { return (await $.process.run(argv, { timeoutMs: 10_000 })).exitCode === 0 } catch { return false } }
+        if (!(await tryOpen(['open', url]) || await tryOpen(['xdg-open', url]))) $.ui.toast('Could not open a browser: copy the link instead')
+      }
+      out.push([], [...sp(3), ...g('Add your card on this secure page, in any browser:', K.dim)])
+      // the whole link, over as many lines as it takes
+      for (let i = 0; i < url.length; i += lw) out.push([...sp(3), ...g(url.slice(i, i + lw), K.text)])
+      out.push([], right([], [...muted('card-cancel', 'Cancel', async () => { await set($, { account: { ...d, cardUrl: undefined } }) }), ...sp(2),
+        ...muted('card-copy', 'Copy', copyUrl), ...sp(2), ...btn('card-open', 'Open browser', true, openUrl), ...sp(3)], C))
+    }
     // this month's usage, and what the account holds
     const t = (d.usage?.totals ?? {}) as Record<string, number>
     sect('USAGE', g(`since ${day(d.from)}`, K.dim))
@@ -2671,9 +2898,16 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // drops to the middle of the first row (lower half blocks) and the chamfer steps down over two rows
     // a face with blocked goals shows how many in neon yellow in place of the +; it opens the face just the same
     const nb = f.goals.filter(y => !y.proposed && !y.achieved && y.waits.length).length
-    const badge = nb ? { t: ` ${nb} BLOCKED `, fg: K.ink, bg: K.wait, b: true } : { t: ' + ', fg: K.bright, bg: K.btn, b: true }
+    const badge = nb ? { t: ` ${nb} BLOCKS `, fg: K.ink, bg: K.wait, b: true } : { t: ' + ', fg: K.bright, bg: K.btn, b: true }
+    // proposals waiting: a grey button as the +, with a yellow dot, before it; it opens FEEDS (FOLDERS when only folders have them)
+    const waiting = propsOf(f)
+    const toProps = async () => {
+      await openFaceAt($, c, f.alias)
+      await set($, { faceTab: waiting.some(p => p.tab === 'feeds') ? 'feeds' : 'files' })
+    }
+    const dotBtn: Row = waiting.length ? [{ t: ` ${waiting.length} NEW `, fg: K.wait, bg: K.btn, b: true, k: `props-new-${f.alias}`, on: toProps, name: `Proposals for ~${f.alias}` }, ...g('▄', K.face)] : []
     const rows: Row[] = plus
-      ? [[...g('▄▄', K.face), { ...badge, k: `lone-plus-${f.alias}`, on: toggle, name: `Open ~${f.alias}` }, ...g(rp('▄', Math.max(1, CW - 4 - badge.t.length)), K.face), ...g('▖ ', K.face)]]
+      ? [[...g('▄', K.face), ...dotBtn, { ...badge, k: `lone-plus-${f.alias}`, on: toggle, name: `Open ~${f.alias}` }, ...g(rp('▄', Math.max(1, CW - 3 - badge.t.length - width(dotBtn))), K.face), ...g('▖ ', K.face)]]
       : [[...g(rp(' ', CW - 2), K.faceText, false, K.face), ...g('▙▖', K.face)]]
     const cut = (r: Row) => [...pad([...g('  ', K.faceText, false, K.face), ...r], CW - 1).map(x => ({ ...x, bg: K.face })), ...g('▙', K.face)]
     if (plus) rows.push(cut([]))
@@ -2789,7 +3023,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const focus = a.openFace ?? (og0 ? a.faces.find(f => f.stateId === og0.state)?.alias ?? null : null)
   // GOALS: the faces with goals, each a board; FACES: every face as a card. An open face is a board either way
   const view = homeView(a)
-  for (const f of a.faces.filter(f => focus ? f.alias === focus : view === 'goals' && f.goals.length > 0)) {
+  // GOALS has the same FILTER as FACES, and the two share it: switching views keeps it
+  const boards = a.faces.filter(f => focus ? f.alias === focus : view === 'goals' && f.goals.length > 0 && passes(f, a.facesFilter))
+  if (view === 'goals' && !focus && a.faces.some(f => f.goals.length > 0)) {
+    facesFilterSect()
+    if (!boards.length) out.push([], [...sp(4), ...g('No face matches the filter.', K.dark)])
+  }
+  for (const f of boards) {
     const x = openGoal()
     const isOpen = x && x.state === f.stateId
     const faceOpen = a.openFace === f.alias
@@ -2836,11 +3076,18 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const filesOn = a.feeds.some(x => x.feed === 'files' && x.status !== 'new' && x.status !== 'skipped')
       const nfiles = filesOn ? (a.filePaths ?? []).length : 0
       const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-      const tabName = (t: string) => t === 'goals' ? counted(f.goals.filter(y => !y.proposed).length, 'goal', 'goals')  // every goal, whatever the filter
-        : t === 'sources' ? counted(a.sources.length, 'source', 'sources') : t === 'feeds' ? counted(nf, 'feed', 'feeds') : t === 'files' ? counted(nfiles, 'folder', 'folders') : t === 'tags' ? counted((f.tags ?? []).length, 'tag', 'tags') : t
+      const tabName = (t: string) => t === 'files' ? 'folders' : t
+      // a tab's name is yellow when something in it needs the person: GOALS a goal blocked on them,
+      // FEEDS and FOLDERS proposals waiting. Under the pointer it inverts (dark letters on yellow)
+      const waiting = propsOf(f)
+      const needs = (t: string) => t === 'goals' ? f.goals.some(y => !y.proposed && !y.achieved && y.waits.some(w => w.kind === 'you'))
+        : (t === 'feeds' || t === 'files') && waiting.some(p => p.tab === t)
+      const tabBtn = (t: string): Row => link(`tab-${t}`, ` ${tabName(t).toUpperCase()} `, needs(t) ? K.wait : K.dim,
+        async () => { await set($, { faceTab: t as NonNullable<App['faceTab']>, editing: null, addDetail: false, modePick: null }) }, needs(t))
       out.push([], [...sp(3), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === tab
-        ? g(` ${tabName(t).toUpperCase()} `, K.bg, false, K.dim)
-        : link(`tab-${t}`, ` ${tabName(t).toUpperCase()} `, K.dim, async () => { await set($, { faceTab: t, editing: null, addDetail: false }) }))])],
+        // selected: the grey ground every tab has; yellow letters when there is work in it
+        ? g(` ${tabName(t).toUpperCase()} `, needs(t) ? K.wait : K.bg, needs(t), K.dim)
+        : tabBtn(t))])],
         [...sp(3), ...g(rp('─', Math.max(0, C - 6)), K.rule)])
       if (tab === 'goals') {
         // ADD GOAL on the left; the filter on the right (only once there are goals): the one shown and ▽, opening to all, open, done
@@ -2850,7 +3097,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             ? btn(`gf-${v}`, FNAME[v], true, async () => { await set($, { filterOpen: false }) })
             : link(`gf-${v}`, ` ${FNAME[v].toUpperCase()} `, K.dim, async () => { await set($, { faceFilter: { ...(a.faceFilter ?? {}), [f.alias]: v }, filterOpen: false }) }))])
           : link('goal-filter', ` ${FNAME[ff].toUpperCase()} ▽ `, K.dim, async () => { await set($, { filterOpen: true }) })
-        const filtRow: Row = f.goals.some(y => !y.proposed) ? [...filt, ...sp(3)] : []
+        const total = f.goals.filter(y => !y.proposed).length
+        const howMany = ff === 'all' ? `${total} goal${total === 1 ? '' : 's'}` : `${gs.length}/${total} goals`
+        // while the choices are open the count gives them its room
+        const filtRow: Row = total ? [...(a.filterOpen ? [] : [...g(howMany, K.dim), ...sp(2)]), ...filt, ...sp(3)] : []
         // while ADD GOAL is open its box takes this row's place, and the filter moves below it
         if (!a.addGoal) out.push([], right([...sp(3), ...btn('add-goal', 'Add goal', false, async () => { await set($, { addGoal: true }) })], filtRow, C))
         if (a.addGoal) {
@@ -2876,7 +3126,6 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         out.push([])
         if (!a.addGoal && !f.goals.length) out.push([...sp(4), ...g('No goals yet.', K.dark)])
         out.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C, 2))
-        proposalsSect(f.goals)
       }
       if (tab === 'sources') sourcesSect(true)
       if (tab === 'details') { out.push([]); faceSect(undefined, 'details') }
@@ -2890,12 +3139,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       inner.push(...out.splice(keep).map(unindent))
     } else {
       const props = f.goals.filter(y => y.proposed)
+      const chs = f.stateId ? a.changes?.[f.stateId] ?? [] : []
+      const nProps = props.length + chs.length
       const shown = (a.propsOpen ?? []).includes(f.alias)
       // on the cards' left edge, a blank row under it
-      if (props.length) inner.push([], [...sp(2), ...btn(`props-${f.alias}`, `${props.length} proposal${props.length === 1 ? '' : 's'} ${shown ? '−' : '+'}`, false, async () => {
+      if (nProps) inner.push([], [...sp(2), ...btn(`props-${f.alias}`, `${nProps} new ${shown ? '−' : '+'}`, false, async () => {
         const o = new Set((await read($, app)).propsOpen ?? []); if (shown) o.delete(f.alias); else o.add(f.alias); await set($, { propsOpen: [...o] })
-      }, undefined, false, K.ink, K.wait)], [])
+      }, undefined, false, K.wait, K.btn)], [])
       if (shown) for (const y of props) inner.push(...proposalBox(y, C - 6).map(r => [...sp(1), ...r]), [])
+      if (shown) for (const ch of chs) inner.push(...changeBox(ch, C - 6).map(r => [...sp(1), ...r]), [])
       const gs = f.goals.filter(y => !y.proposed)
       if (!gs.length) inner.push([...sp(2), ...g('No goals yet.', K.dark)])
       inner.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C - 4, 1))  // one cell in from the line, one cell clear of the right line
