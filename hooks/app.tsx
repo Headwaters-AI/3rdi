@@ -2098,7 +2098,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (!live.length && !pick) out.push([...sp(4), ...g('No feeds connected.', K.dark)])
     for (const f of live) out.push(...feedBox(f))
   }
-  // FOLDERS: the folders on this machine the Files feed reads, each a box of its own with its own settings
+  // FILES: the folders on this machine the Files feed reads, each a box of its own with its own settings
   // (its sync is the Files feed's), its proposals under it; + ADD FOLDER opens the Mac's picker
   const filesSect = () => {
     const ff = a.feeds.find(f => f.feed === 'files')
@@ -3244,7 +3244,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // a face with blocked goals shows how many in neon yellow in place of the +; it opens the face just the same
     const nb = f.goals.filter(y => !y.proposed && !y.achieved && y.waits.length).length
     const badge = nb ? { t: ` ${nb} BLOCKS `, fg: K.ink, bg: K.wait, b: true } : { t: ' + ', fg: K.bright, bg: K.btn, b: true }
-    // proposals waiting: a grey button as the +, with a yellow dot, before it; it opens FEEDS (FOLDERS when only folders have them)
+    // proposals waiting: a grey button as the +, with a yellow dot, before it; it opens FEEDS (FILES when only folders have them)
     const waiting = propsOf(f)
     const toProps = async () => {
       await openFaceAt($, c, f.alias)
@@ -3421,9 +3421,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const filesOn = a.feeds.some(x => x.feed === 'files' && x.status !== 'new' && x.status !== 'skipped')
       const nfiles = filesOn ? (a.filePaths ?? []).length : 0
       const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-      const tabName = (t: string) => t === 'files' ? 'folders' : t
+      const tabName = (t: string) => t
       // a tab's name is yellow when something in it needs the person: GOALS a goal blocked on them,
-      // FEEDS and FOLDERS proposals waiting. Under the pointer it inverts (dark letters on yellow)
+      // FEEDS and FILES proposals waiting. Under the pointer it inverts (dark letters on yellow)
       const waiting = propsOf(f)
       const needs = (t: string) => t === 'goals' ? f.goals.some(y => !y.proposed && !y.achieved && y.waits.some(w => w.kind === 'you'))
         : (t === 'feeds' || t === 'files') && waiting.some(p => p.tab === t)
