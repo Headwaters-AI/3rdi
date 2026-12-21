@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.8.4
+
+- Reopening 3rdI partway through set-up lists your feeds, instead of waiting on "Looking for feeds on this computer".
+
 ## 0.8.3
 
 - Gmail, Outlook and Signal offer CONNECT until they are signed in, instead of "not readable here".
