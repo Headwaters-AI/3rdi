@@ -2793,10 +2793,23 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         ...btn('cards', card ? 'Cards' : 'Add a card', false, async () => {
           const r = await accountAct($, c, ['account:card-add'], 'Opening a secure page…')
           const url = String(r.data?.checkout_url ?? '')
-          if (url) { try { await $.process.run(['open', url], { timeoutMs: 10_000 }) } catch { /* the link is shown below */ } await set($, { account: { ...(await read($, app)).account as object, cardUrl: url } }) }
+          // the link is shown with Copy and Open browser, as in set-up: the person picks the browser
+          if (url) await set($, { account: { ...(await read($, app)).account as object, cardUrl: url } })
         }), ...sp(3)], C))
     if (d.topup && card) out.push([], [...sp(3), ...g('Add  ', K.dim), ...[10, 25, 50, 100].flatMap(n => [...btn(`topup-${n}`, `$${n}`, false, () => accountAct($, c, ['account:topup', '--amount', String(n), '--yes'], `Charging $${n}…`)), ...sp(2)]), ...g(`to your balance, from ${String(card.brand ?? 'your card')} ·· ${String(card.last4 ?? '')}`, K.dark)])
-    if (d.cardUrl) out.push([], [...sp(3), ...g('Add your card in the browser page that opened: ', K.dim)], [...sp(3), ...g(d.cardUrl, K.text)])
+    if (d.cardUrl) {
+      const url = d.cardUrl, lw = Math.max(20, C - 6)
+      const copyUrl = async () => { const r = await $.ui.copy({ text: url }); $.ui.toast(r.isCopied ? 'Link copied' : 'Could not copy the link') }
+      const openUrl = async () => {
+        const tryOpen = async (argv: string[]) => { try { return (await $.process.run(argv, { timeoutMs: 10_000 })).exitCode === 0 } catch { return false } }
+        if (!(await tryOpen(['open', url]) || await tryOpen(['xdg-open', url]))) $.ui.toast('Could not open a browser: copy the link instead')
+      }
+      out.push([], [...sp(3), ...g('Add your card on this secure page, in any browser:', K.dim)])
+      // the whole link, over as many lines as it takes
+      for (let i = 0; i < url.length; i += lw) out.push([...sp(3), ...g(url.slice(i, i + lw), K.text)])
+      out.push([], right([], [...muted('card-cancel', 'Cancel', async () => { await set($, { account: { ...d, cardUrl: undefined } }) }), ...sp(2),
+        ...muted('card-copy', 'Copy', copyUrl), ...sp(2), ...btn('card-open', 'Open browser', true, openUrl), ...sp(3)], C))
+    }
     // this month's usage, and what the account holds
     const t = (d.usage?.totals ?? {}) as Record<string, number>
     sect('USAGE', g(`since ${day(d.from)}`, K.dim))
