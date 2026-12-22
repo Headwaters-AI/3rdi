@@ -2591,9 +2591,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         if (!homeTeams.length) return proposalAct($, c, y, 'spawn')
         await set($, { spawnPick: a.spawnPick?.ek === ek ? null : { ek, to: null } })
       }, undefined, false, K.ink, K.wait)]
-    // SPAWN's box, above the proposal: the face and each team it is on; you choose, then CONFIRM
+    // SPAWN's choice, in the proposal's own box: the heading and the goal stay, SPAWN stays where it was
+    // as plain words, and under the goal the face and each team it is on; you choose, then CONFIRM
     const pick = a.spawnPick?.ek === ek ? a.spawnPick : null
-    const pickBox: Row[] = []
+    const pickRows: Row[] = []
     if (pick) {
       const opts = [{ k: 'face', label: homeFace ? `~${homeFace.alias}, this face's own goals` : 'this face\'s own goals' },
         ...homeTeams.map(t => ({ k: `team:${t.id}`, label: t.name }))]
@@ -2606,13 +2607,16 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         return spawnToTeam($, c, y, pick.to.slice(5))
       }
       pr.push([], pbtns([], [...muted(`spawn-cancel-${ek}`, 'Cancel', async () => { await set($, { spawnPick: null }) }), ...sp(2),
-        ...(pick.to ? btn(`spawn-go-${ek}`, 'Confirm', false, go, undefined, false, K.ink, K.wait) : g(' CONFIRM ', K.dark, true, K.field))], inner), ...working(inner), [])
-      pickBox.push(...box(pr, w, K.wait, g(' SPAWN INTO ', K.bright, true)))
+        ...(pick.to ? btn(`spawn-go-${ek}`, 'Confirm', false, go, undefined, false, K.ink, K.wait) : g(' CONFIRM ', K.dark, true, K.field))], inner), ...working(inner))
+      pickRows.push(...pr)
     }
+    // SPAWN as words, the width its button had, so it does not move
+    const spawnWord = g(` SPAWN ${homeTeams.length ? '  ' : ''}`, K.wait, true)
     // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
     const tl = wrap(y.key, Math.max(10, inner - 3))
     // a new goal says only where it was read: where it goes is chosen at SPAWN
-    const rows: Row[] = [pbtns(g(' NEW GOAL', K.dim, true), bs, inner), ...(from ? ptext(`from ${from}`, inner, K.dark) : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
+    const rows: Row[] = [pbtns(g(' NEW GOAL', K.dim, true), pick ? spawnWord : bs, inner), ...(from ? ptext(`from ${from}`, inner, K.dark) : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
+    if (pick) return box([...rows, ...pickRows], w, K.wait)
     if (y.description) rows.push(...ptext(y.description, inner, K.dim))
     // its parts, waiting with it, each under what holds it: the goal's shape. Its questions are left out
     // (nothing can answer them before it is spawned); they come in with it, blocked, for UNBLOCK
@@ -2622,7 +2626,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       for (const pt of shape) wrap(pt.key, Math.max(8, inner - 5 - 2 * pt.depth)).forEach((l, i) =>
         rows.push([...sp(1 + 2 * pt.depth), ...g(i ? '  ' : '· ', K.dark), ...g(l, K.text)]))
     }
-    return [...pickBox, ...(pickBox.length ? [[]] : []), ...box(rows, w, K.wait)]
+    return box(rows, w, K.wait)
   }
   // set-up lists the proposed goals under its own goals (after set-up they are under their feeds)
   const proposalsSect = (gs: GoalInfo[]) => {
