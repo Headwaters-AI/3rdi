@@ -93,6 +93,7 @@ export type App = {
    *  browsed by hand from the goal down), then it is placed there */
   merge?: { ek: string; step: 'find' | 'suggest' | 'pick'; goal?: string; at?: string;
     suggestion?: { number: string; why: string; same?: boolean } | null; thinking?: boolean } | null
+  spawnPick?: { ek: string; to: string | null } | null   // SPAWN's box: the proposal, and where it goes ('face' or team:<id>), none until chosen
   mergeQ?: string                   // what is typed in MERGE's search: the goals and their parts that match every word
   faces: FaceInfo[]
   /** what waits on the person across every face, from one `state:inbox` read: the band and the alerts read it */

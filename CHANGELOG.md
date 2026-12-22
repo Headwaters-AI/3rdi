@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.4
+
+- SPAWN asks where a proposed goal goes when its face is on a team: the face's own goals or one of its teams. Nothing is chosen for you; pick one, then CONFIRM. A goal spawned into a team goes with its parts, and without the links to your own mail and messages it was read from.
+
 ## 0.10.3
 
 - On a team's page, each face shows only that team's work: N BLOCKS counts the team's goals waiting on its owner, and N NEW the proposals for the team's goals.

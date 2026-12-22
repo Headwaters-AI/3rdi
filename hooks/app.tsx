@@ -1086,6 +1086,42 @@ async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss'
   await set($, { busy: null, error: r.ok ? null : r.error })
   await reloadGoals($, c, y.state)
 }
+// SPAWN into one of the face's teams: the goal and its parts, as they stand, are written to the team's
+// goals (by you, who may write them), and only then is the proposal taken from the face. What it was read
+// from (its refs, links to your own mail and messages) stays behind: none of your feeds reaches the team
+async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
+  const t = ((await read($, app)).teams ?? []).find(x => x.id === teamId)
+  await set($, { busy: `Spawning ${y.key} into ${t?.name ?? 'the team'}…`, error: null })
+  const fail = async (e: string) => { await set($, { busy: null, error: e }) }
+  const at = await stateFor($, `team:${teamId}`)
+  if ('error' in at) return fail(at.error)
+  const r = await hwai($, ['state:get', '--state-id', y.state])
+  if (!r.ok) return fail(r.error ?? 'Could not read the proposal.')
+  const items = (r.data?.data as Item[] | undefined) ?? []
+  const byKey = new Map(items.map(x => [x.key, x]))
+  const root = byKey.get(y.key)
+  if (!root) return fail('That proposal is gone.')
+  const text = (v: unknown) => typeof v === 'string' && v.trim() ? v : 'not yet'
+  const extra = (x: Item) => [...(x.description ? ['--description', x.description] : []),
+    ...(typeof x.await === 'string' && x.await ? ['--await', x.await] : [])]
+  const w = await hwai($, ['state:add', root.key, text(root.value), '--kind', 'goal', '--state-id', at.sid, ...extra(root)])
+  if (!w.ok) return fail(w.error ?? 'Could not add the goal to the team.')
+  // its parts, each under what holds it, as an AND or OR part as that one already is
+  const queue = [root.key]
+  while (queue.length) {
+    const up = queue.shift()!
+    for (const k of items.filter(x => x.parent === up && x.status === 'proposed')) {
+      const how = byKey.get(up)?.op === 'or' ? '--or' : '--and'
+      const p = await hwai($, ['state:add', k.key, text(k.value), how, up, '--state-id', at.sid, ...extra(k)])
+      if (!p.ok) return fail(`The goal is in ${t?.name ?? 'the team'}, but "${k.key}" could not join it: ${p.error ?? ''}. The proposal is kept here.`)
+      queue.push(k.key)
+    }
+  }
+  const d = await hwai($, ['state:delete', y.key, '--state-id', y.state])
+  await set($, { busy: null, spawnPick: null, error: d.ok ? null : `It is in ${t?.name ?? 'the team'}, but the proposal could not be cleared here: ${d.error ?? ''}` })
+  await reloadGoals($, c, y.state)
+  await loadTeams($, c)
+}
 // MERGE: a proposal joins a goal already there, with its parts, at one of its premises: as a part of it
 // (AND) or as another way to it (OR), whichever that premise already is. A proposal cannot move, so it is
 // accepted first and then moved; if the move is refused it stays a goal of its own
@@ -1543,16 +1579,17 @@ export async function teamAdmin($: Api, c: Ctx, teamId: string, username: string
   return r.ok ? null : (r.error ?? 'Could not change the admin.')
 }
 // a goal for a face of yours, or for a team: a team without a state gets one, owned by the team
-export async function newGoalFor($: Api, c: Ctx, owner: string, text: string): Promise<string | null> {
+// the state a goal for a face (its alias) or a team (team:<id>) goes in; one without a state gets one
+async function stateFor($: Api, owner: string): Promise<{ sid: string } | { error: string }> {
   const a = await read($, app)
   let sid: string | null = null
   if (owner.startsWith('team:')) {
     const t = (a.teams ?? []).find(x => x.id === owner.slice(5))
-    if (!t) return 'That team is gone.'
+    if (!t) return { error: 'That team is gone.' }
     sid = t.states[0]?.id ?? null
     if (!sid) {
       const r = await hwai($, ['state:create', '--team', t.id, '--name', t.name])
-      if (!r.ok) return r.error ?? 'Could not give the team a state.'
+      if (!r.ok) return { error: r.error ?? 'Could not give the team a state.' }
       sid = String((r.data as Record<string, unknown> | undefined)?.id ?? '') || null
     }
   } else {
@@ -1560,11 +1597,16 @@ export async function newGoalFor($: Api, c: Ctx, owner: string, text: string): P
     sid = f?.stateId ?? null
     if (!sid && f) {
       const r = await hwai($, ['state:create', '--face', f.alias, '--name', f.name])
-      if (!r.ok) return r.error ?? 'Could not give the face a state.'
+      if (!r.ok) return { error: r.error ?? 'Could not give the face a state.' }
       sid = String((r.data as Record<string, unknown> | undefined)?.id ?? '') || null
     }
   }
-  if (!sid) return 'Could not find where the goal goes.'
+  return sid ? { sid } : { error: 'Could not find where the goal goes.' }
+}
+export async function newGoalFor($: Api, c: Ctx, owner: string, text: string): Promise<string | null> {
+  const at = await stateFor($, owner)
+  if ('error' in at) return at.error
+  const sid = at.sid
   const r = await hwai($, ['state:add', text, 'not yet', '--kind', 'goal', '--state-id', sid])
   if (!r.ok) return r.error ?? 'Could not add the goal.'
   await loadHome($, c)
@@ -2408,6 +2450,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or CLEAR (it is deleted)
   const proposalBox = (y: GoalInfo, w: number, from = ''): Row[] => {
     const inner = w - 2
+    // the face it was proposed for, and the teams that face is on: where SPAWN can put it
+    const homeFace = a.faces.find(f => f.stateId === y.state)
+    const homeTeams = homeFace ? (a.teams ?? []).filter(t => !t.invite && t.faces.some(f => f.mine && f.alias === homeFace.alias)) : []
     // ✎ opens its name and description to edit, in place; SAVE writes them, CANCEL leaves them
     const ek = `prop-${y.state}-${y.key}`, dk = `${ek}-d`
     if (a.editing === ek) {
@@ -2506,7 +2551,28 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Clear', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
       ...muted(`merge-${y.state}-${y.key}`, 'Merge', async () => { DRAFT.delete('merge-q'); await set($, { merge: { ek, step: 'find' }, mergeQ: '' }); await c.focus(fkey('merge-q')).catch(() => undefined) }), ...sp(2),
-      ...btn(`spawn-${y.state}-${y.key}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)]
+      ...btn(`spawn-${y.state}-${y.key}`, 'Spawn', false, async () => {
+        if (!homeTeams.length) return proposalAct($, c, y, 'spawn')
+        await set($, { spawnPick: a.spawnPick?.ek === ek ? null : { ek, to: null } })
+      }, undefined, false, K.ink, K.wait)]
+    // SPAWN's box, above the proposal: the face and each team it is on; you choose, then CONFIRM
+    const pick = a.spawnPick?.ek === ek ? a.spawnPick : null
+    const pickBox: Row[] = []
+    if (pick) {
+      const opts = [{ k: 'face', label: homeFace ? `~${homeFace.alias}, this face's own goals` : 'this face\'s own goals' },
+        ...homeTeams.map(t => ({ k: `team:${t.id}`, label: t.name }))]
+      const pr: Row[] = [[], ...ptext('Where does this goal go?', inner, K.text), []]
+      for (const o of opts) pr.push([...sp(1), ...btn(`spawn-to-${ek}-${o.k}`, `${pick.to === o.k ? '●' : '○'} ${o.label}`, false,
+        async () => { await set($, { spawnPick: { ek, to: o.k } }) }, undefined, true)])
+      const go = async () => {
+        if (!pick.to) return
+        if (pick.to === 'face') { await set($, { spawnPick: null }); return proposalAct($, c, y, 'spawn') }
+        return spawnToTeam($, c, y, pick.to.slice(5))
+      }
+      pr.push([], pbtns([], [...muted(`spawn-cancel-${ek}`, 'Cancel', async () => { await set($, { spawnPick: null }) }), ...sp(2),
+        ...(pick.to ? btn(`spawn-go-${ek}`, a.busy ?? 'Confirm', false, go, undefined, false, K.ink, K.wait) : g(' CONFIRM ', K.dark, true, K.field))], inner), [])
+      pickBox.push(...box(pr, w, K.wait, g(' SPAWN INTO ', K.bright, true)))
+    }
     // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
     const tl = wrap(y.key, Math.max(10, inner - 3))
     const rows: Row[] = [pbtns([...g(' NEW GOAL', K.dim, true), ...(from ? g(`  from ${from}`, K.dark) : [])], bs, inner), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
@@ -2519,7 +2585,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       for (const pt of shape) wrap(pt.key, Math.max(8, inner - 5 - 2 * pt.depth)).forEach((l, i) =>
         rows.push([...sp(1 + 2 * pt.depth), ...g(i ? '  ' : '· ', K.dark), ...g(l, K.text)]))
     }
-    return box(rows, w, K.wait)
+    return [...pickBox, ...(pickBox.length ? [[]] : []), ...box(rows, w, K.wait)]
   }
   // set-up lists the proposed goals under its own goals (after set-up they are under their feeds)
   const proposalsSect = (gs: GoalInfo[]) => {
