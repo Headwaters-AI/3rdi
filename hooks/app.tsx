@@ -1086,12 +1086,15 @@ async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss'
   await set($, { busy: null, error: r.ok ? null : r.error })
   await reloadGoals($, c, y.state)
 }
-// SPAWN into one of the face's teams: the goal and its parts, as they stand, are written to the team's
-// goals (by you, who may write them), and only then is the proposal taken from the face. What it was read
-// from (its refs, links to your own mail and messages) stays behind: none of your feeds reaches the team
+// SPAWN into one of the face's teams, through the server's held-for-a-target proposal (#2605): the goal
+// and its parts, as they stand, become one proposal held in the face's own state for the team's state, and
+// accepting it writes them there in one go, as you (a key the team already has is refused before anything
+// is written; a retry writes nothing twice). Only then is the old proposal cleared from the face. What it
+// was read from (its refs, links to your own mail and messages) is not sent: none of your feeds reaches the team
 async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
   const t = ((await read($, app)).teams ?? []).find(x => x.id === teamId)
-  await set($, { busy: `Spawning ${y.key} into ${t?.name ?? 'the team'}…`, error: null })
+  const where = t?.name ?? 'the team'
+  await set($, { busy: `Spawning ${y.key} into ${where}…`, error: null })
   const fail = async (e: string) => { await set($, { busy: null, error: e }) }
   const at = await stateFor($, `team:${teamId}`)
   if ('error' in at) return fail(at.error)
@@ -1101,24 +1104,29 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
   const byKey = new Map(items.map(x => [x.key, x]))
   const root = byKey.get(y.key)
   if (!root) return fail('That proposal is gone.')
-  const text = (v: unknown) => typeof v === 'string' && v.trim() ? v : 'not yet'
-  const extra = (x: Item) => [...(x.description ? ['--description', x.description] : []),
-    ...(typeof x.await === 'string' && x.await ? ['--await', x.await] : [])]
-  const w = await hwai($, ['state:add', root.key, text(root.value), '--kind', 'goal', '--state-id', at.sid, ...extra(root)])
-  if (!w.ok) return fail(w.error ?? 'Could not add the goal to the team.')
+  const item = (x: Item, extra: Record<string, unknown>) => ({ type: 'premise', key: x.key,
+    value: typeof x.value === 'string' && x.value.trim() ? x.value : 'not yet',
+    ...(x.description ? { description: x.description } : {}), ...(typeof x.await === 'string' && x.await ? { await: x.await } : {}), ...extra })
+  const ops: { op: 'add'; item: Record<string, unknown> }[] = [{ op: 'add', item: item(root, { kind: 'goal', status: 'proposed' }) }]
   // its parts, each under what holds it, as an AND or OR part as that one already is
   const queue = [root.key]
   while (queue.length) {
     const up = queue.shift()!
     for (const k of items.filter(x => x.parent === up && x.status === 'proposed')) {
-      const how = byKey.get(up)?.op === 'or' ? '--or' : '--and'
-      const p = await hwai($, ['state:add', k.key, text(k.value), how, up, '--state-id', at.sid, ...extra(k)])
-      if (!p.ok) return fail(`The goal is in ${t?.name ?? 'the team'}, but "${k.key}" could not join it: ${p.error ?? ''}. The proposal is kept here.`)
+      ops.push({ op: 'add', item: item(k, { [byKey.get(up)?.op === 'or' ? 'or' : 'and']: up }) })
       queue.push(k.key)
     }
   }
+  const p = await hwai($, ['state:propose', '--state-id', y.state, '--ops', '-', '--target', at.sid, '--why', `spawned into ${where}`], 60_000, JSON.stringify(ops))
+  if (!p.ok) return fail(/Nonexistent flag|--target/i.test(p.error ?? '') ? 'SPAWN into a team needs a newer hwai CLI: update it on your account page (your @name, top right).' : p.error ?? `Could not put it into ${where}.`)
+  const pid = String((p.data?.proposal as { id?: string } | undefined)?.id ?? '')
+  const ok = await hwai($, ['state:proposals', '--state-id', y.state, '--accept', pid])
+  if (!ok.ok) {
+    await hwai($, ['state:proposals', '--state-id', y.state, '--dismiss', pid])
+    return fail(ok.error ?? `${where} did not take it.`)
+  }
   const d = await hwai($, ['state:delete', y.key, '--state-id', y.state])
-  await set($, { busy: null, spawnPick: null, error: d.ok ? null : `It is in ${t?.name ?? 'the team'}, but the proposal could not be cleared here: ${d.error ?? ''}` })
+  await set($, { busy: null, spawnPick: null, error: d.ok ? null : `It is in ${where}, but the proposal could not be cleared here: ${d.error ?? ''}` })
   await reloadGoals($, c, y.state)
   await loadTeams($, c)
 }
