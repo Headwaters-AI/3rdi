@@ -420,7 +420,7 @@ const grid = (cards: Row[][], C: number, lead = 1): Row[] => {
 
 // ---- reading a state: its goals, each with the tree under it
 type Item = { type: string; key: string; number: string; parent: string | null; role: string | null; truth: string; status: string;
-  op: string | null; await: unknown; tasked_to: unknown; children: string[]; value?: unknown; description?: string | null; refs?: unknown; written_by?: string | null }
+  op: string | null; await: unknown; tasked_to: unknown; children: string[]; value?: unknown; description?: string | null; refs?: unknown; written_by?: string | null; updated_at?: string | null }
 // a proposed goal's parts, by their parent links, each under what holds it
 const partsOf = (ps: Item[], root: string, depth = 0): { key: string; ask: boolean; depth: number }[] =>
   ps.filter(x => x.parent === root && x.status === 'proposed').flatMap(x => [{ key: x.key, ask: !!x.await, depth }, ...partsOf(ps, x.key, depth + 1)])
@@ -432,11 +432,14 @@ export const setMeName = (u: string | null) => { ME_NAME = u ? u.replace(/^@/, '
 const awaitKind = (aw: string): 'you' | 'env' | 'test' =>
   aw === 'authority' || aw === 'human' || (aw.startsWith('@') && !!ME_NAME && aw.slice(1).toLowerCase() === ME_NAME.toLowerCase()) ? 'you'
     : aw === 'environment' || aw.startsWith('@') ? 'env' : 'test'
+// the most recently changed first: goals by their own time, a face or team by its newest goal's
+export const latest = (gs: GoalInfo[]): string => gs.reduce((m, x) => (x.updated ?? '') > m ? x.updated ?? '' : m, '')
+export const byRecent = (gs: GoalInfo[]): GoalInfo[] => [...gs].sort((p, q) => (q.updated ?? '').localeCompare(p.updated ?? ''))
 export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
   const ps = items.filter(x => x.type === 'premise')
   const tops = ps.filter(x => x.role === 'goal' && !x.parent && x.key !== FEEDS_GOAL && x.key !== SETUP_GOAL)
   const slots = taskSlots(stateId, ps.filter(x => x.tasked_to && x.truth !== 'proved').map(x => x.key))
-  return tops.map(top => {
+  return byRecent(tops.map(top => {
     // a proposed goal has no number (it is not in the proof): it is its own one node
     const under = top.number == null ? [top] : ps.filter(x => x.number != null && (x.number === top.number || x.number.startsWith(`${top.number}.`)))
     // a task colours its premise and everything under it; each tasked branch its own colour
@@ -459,6 +462,7 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
       waiting: under.filter(x => x.await && x.truth !== 'proved').length, achieved: top.truth === 'proved',
       realized: leaves.length ? leaves.filter(x => x.truth === 'proved').length / leaves.length : 0,
       description: typeof top.description === 'string' ? top.description : '', nodes, proposed: top.status === 'proposed',
+      updated: under.reduce((m, x) => (x.updated_at ?? '') > m ? x.updated_at ?? '' : m, ''),
       ...(top.status === 'proposed' ? { parts: partsOf(ps, top.key), by: top.written_by ?? null, refs: uris(top.refs) } : {}),
       active: tasked.map(t => ({ who: String((t.tasked_to as { author?: string } | string | null) && typeof t.tasked_to === 'object' ? (t.tasked_to as { author?: string }).author ?? 'an agent' : t.tasked_to), on: t.number, color: colorOf.get(t.number)! })),
       // what it waits on, in a word: a person who decides (you), the world outside, or a test
@@ -467,7 +471,7 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
         ...(String(x.await).startsWith('@') ? { who: String(x.await).slice(1) }
           : x.await !== 'authority' && x.await !== 'human' && x.await !== 'environment' && x.await !== 'test' ? { test: String(x.await) } : {}) })),
     }
-  })
+  }))
 }
 
 // ---- the CLI: loads and actions
@@ -1592,7 +1596,7 @@ export async function loadTeams($: Api, c: Ctx, faces?: FaceInfo[]) {
       manager: !!il?.ok,
       invites: il?.ok ? (((il.data?.data as Record<string, unknown>[] | undefined) ?? []).map(r => ({ id: String(r.id), to: String(r.to ?? '') }))) : [] })
   }
-  teams.sort((p, q) => p.name.localeCompare(q.name))
+  teams.sort((p, q) => latest(q.goals).localeCompare(latest(p.goals)) || p.name.localeCompare(q.name))
   await set($, { teams })
 }
 
@@ -3826,6 +3830,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const view = homeView(a)
   // GOALS has the same FILTER as FACES, and the two share it: switching views keeps it
   const boards = a.faces.filter(f => focus ? f.alias === focus : view === 'goals' && f.goals.length > 0 && passes(f, a.facesFilter))
+    .sort((p, q) => latest(q.goals).localeCompare(latest(p.goals)))
   if (view === 'goals' && !focus && a.faces.some(f => f.goals.length > 0)) {
     facesFilterSect()
     if (!boards.length) out.push([], [...sp(4), ...g('No face matches the filter.', K.dark)])

@@ -34,6 +34,8 @@ export type Change = { state: string; id: string; kind: string; note: string | n
 export type Thing = { handle: string; uri: string | null; label: string | null; keys: string[] }
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
   realized: number; description: string; nodes: BlockNode[]
+  /** when it or any of its steps last changed (ISO): lists put the most recent first */
+  updated?: string
   /** proposed by an agent from the feeds: nobody works on it until the person spawns it */
   proposed: boolean
   /** who wrote it (a feed signs its proposals feed:<id>), and the sources it was read from (file:// URIs) */
