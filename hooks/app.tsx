@@ -3883,13 +3883,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // N INVITES +: the teams you are invited to, folded until pressed (as N NEW + folds proposals), in
     // neon yellow on grey so none is missed; open, they come first, before your teams
     const invited = (ts ?? []).filter(t => t.invite)
+    // the open team: only a team you are on (one you left, now an invite again, is not open)
+    const openT = a.openTeam && (ts ?? []).some(y => y.id === a.openTeam && !y.invite) ? a.openTeam : null
     const invOpen = (a.propsOpen ?? []).includes('open:invites')
-    const invBtn: Row = invited.length && !a.openTeam ? [...btn('team-invites', `${invited.length} invite${invited.length === 1 ? '' : 's'} ${invOpen ? '−' : '+'}`, false, async () => {
+    const invBtn: Row = invited.length && !openT ? [...btn('team-invites', `${invited.length} invite${invited.length === 1 ? '' : 's'} ${invOpen ? '−' : '+'}`, false, async () => {
       const o = new Set((await read($, app)).propsOpen ?? []); if (invOpen) o.delete('open:invites'); else o.add('open:invites'); await set($, { propsOpen: [...o] })
     }, undefined, false, K.wait, K.btn), ...sp(2)] : []
     let invPlaced = false
     // JOIN WITH CODE: the code an invitation email gave (shown once invites by email open)
-    if (EMAIL_INVITES && !a.openTeam) {
+    if (EMAIL_INVITES && !openT) {
       const jk = 'team-join-code'
       if (ta?.id === '' && ta.open) {
         const rows: Row[] = [[...sp(1), ...g('Code  ', K.dim), ...field(jk, '', Math.max(12, Math.min(42, C - 18)), async v => {
@@ -3907,8 +3909,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (invBtn.length && !invPlaced) out.push([], [...sp(4), ...invBtn])
     if (!ts) out.push([], [...sp(4), ...g('Loading your teams…', K.dark)])
     else if (!ts.length) out.push([], [...sp(4), ...g('No teams yet. NEW, then TEAM, makes one.', K.dark)])
-    for (const t of [...(invOpen || a.openTeam ? invited : []), ...(ts ?? []).filter(y => !y.invite)]) {
-      if (a.openTeam && a.openTeam !== t.id && (ts ?? []).some(y => y.id === a.openTeam)) continue
+    for (const t of [...(invOpen && !openT ? invited : []), ...(ts ?? []).filter(y => !y.invite)]) {
+      if (openT && openT !== t.id) continue
       const inner: Row[] = []
       const x = openGoal()
       const me = ta?.id === t.id ? ta : null
@@ -3942,7 +3944,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         out.push([], ...panel(C, 'screen', inner, K.wait, g(` ${t.name.toUpperCase()} · INVITED `, K.wait, true)))
         continue
       }
-      const opened = a.openTeam === t.id
+      const opened = openT === t.id
       const gs = t.goals.filter(y => !y.proposed && !y.achieved)   // the home shows goals still open
       const goalGrid = () => {
         if (!gs.length) inner.push([...sp(2), ...g('No active goals.', K.dark)])
