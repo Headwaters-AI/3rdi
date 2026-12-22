@@ -7,7 +7,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.10.7
 
 - SPAWN into a team takes a goal of any size: more than 20 parts go in batches. If one fails, what is already in the team stays, and SPAWN again sends the rest.
-- What a proposal's buttons are doing, or why they failed, shows on a line under them, never inside a button.
+- What a proposal's buttons are doing shows on a line under them, never inside a button. An error there reads ✕ ERROR:, like every other, and ✕ clears it.
 
 ## 0.10.6
 

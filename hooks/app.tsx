@@ -2023,11 +2023,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     opt('notify', 'Notifications', 'when something is blocked on you, or a goal is proposed')
     opt('chime', 'Chime', 'a soft sound with each one')
   }
-  // an error, with a ✕ before it that clears it; long ones wrap under their first line
-  const err = () => {
-    if (!a.error) return
-    wrap(`ERROR: ${a.error}`, C - 8).forEach((l, i) => out.push([...sp(3), ...(i ? sp(2) : [...link('clear-error', '✕', K.alert, async () => { await set($, { error: null }) }, true), ...sp(1)]), ...(i ? g(l, K.alert) : [...g('ERROR:', K.alert, true), ...g(l.slice(6), K.alert)])]))
-  }
+  // an error, with a ✕ before it that clears it; long ones wrap under their first line. The one way an
+  // error is shown, on the page or in a box
+  const errRows = (w: number, k = 'clear-error'): Row[] => !a.error ? [] : wrap(`ERROR: ${a.error}`, w).map((l, i) =>
+    [...(i ? sp(2) : [...link(k, '✕', K.alert, async () => { await set($, { error: null }) }, true), ...sp(1)]), ...(i ? g(l, K.alert) : [...g('ERROR:', K.alert, true), ...g(l.slice(6), K.alert)])])
+  // a box that shows the error (`working`) takes it: the page does not show it again
+  let errInBox = false
+  const err = () => { if (errInBox) return; for (const r of errRows(C - 8)) out.push([...sp(3), ...r]) }
 
   // TRUST, a line each: ● on the one chosen, its word bright (FULL's yellow), what it lets agents do beside it
   const trustLines = (key: string, now: string, kind: 'send' | 'files' | 'read', inner: number, pick: (t: string) => unknown): Row[] =>
@@ -2480,7 +2482,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or CLEAR (it is deleted)
   // what a box's action is doing, or why it failed: a line under its buttons, wrapped, never in a button
   const working = (inner: number): Row[] => a.busy ? [[], ...ptext(`◷ ${a.busy}`, inner, K.dim)]
-    : a.error ? [[], ...ptext(a.error, inner, K.alert)] : []
+    : a.error ? (errInBox = true, [[], ...errRows(inner - 3, 'clear-error-box').map(r => [...sp(1), ...r])]) : []
   const proposalBox = (y: GoalInfo, w: number, from = ''): Row[] => {
     const inner = w - 2
     // the face it was proposed for, and the teams that face is on: where SPAWN can put it
