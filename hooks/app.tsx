@@ -3880,6 +3880,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const e = await run()
       await set($, { teamAct: { id, open: !e && note ? true : !!e, error: e, note: e ? null : note } })
     }
+    // N INVITES +: the teams you are invited to, folded until pressed (as N NEW + folds proposals), in
+    // neon yellow on grey so none is missed; open, they come first, before your teams
+    const invited = (ts ?? []).filter(t => t.invite)
+    const invOpen = (a.propsOpen ?? []).includes('open:invites')
+    const invBtn: Row = invited.length && !a.openTeam ? [...btn('team-invites', `${invited.length} invite${invited.length === 1 ? '' : 's'} ${invOpen ? '−' : '+'}`, false, async () => {
+      const o = new Set((await read($, app)).propsOpen ?? []); if (invOpen) o.delete('open:invites'); else o.add('open:invites'); await set($, { propsOpen: [...o] })
+    }, undefined, false, K.wait, K.btn), ...sp(2)] : []
+    let invPlaced = false
     // JOIN WITH CODE: the code an invitation email gave (shown once invites by email open)
     if (EMAIL_INVITES && !a.openTeam) {
       const jk = 'team-join-code'
@@ -3894,24 +3902,44 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         if (ta.error) rows.push([], ...ptext(ta.error, C - 8, K.alert).map(r => [...sp(1), ...r]))
         if (ta.note) rows.push([], ...ptext(ta.note, C - 8, K.dim).map(r => [...sp(1), ...r]))
         out.push([], ...panel(C, 'content', [[], ...rows, []], K.line, g(' JOIN WITH CODE ', K.bright, true), xBtn('team-join-close', async () => { DRAFT.delete(jk); await set($, { teamAct: null }) })))
-      } else out.push([], [...sp(4), ...muted('team-join', 'Join with code', async () => { await set($, { teamAct: { id: '', open: true } }) })])
+      } else { out.push([], [...sp(4), ...invBtn, ...muted('team-join', 'Join with code', async () => { await set($, { teamAct: { id: '', open: true } }) })]); invPlaced = true }
     }
+    if (invBtn.length && !invPlaced) out.push([], [...sp(4), ...invBtn])
     if (!ts) out.push([], [...sp(4), ...g('Loading your teams…', K.dark)])
     else if (!ts.length) out.push([], [...sp(4), ...g('No teams yet. NEW, then TEAM, makes one.', K.dark)])
-    for (const t of ts ?? []) {
+    for (const t of [...(invOpen || a.openTeam ? invited : []), ...(ts ?? []).filter(y => !y.invite)]) {
       if (a.openTeam && a.openTeam !== t.id && (ts ?? []).some(y => y.id === a.openTeam)) continue
       const inner: Row[] = []
       const x = openGoal()
       const me = ta?.id === t.id ? ta : null
       if (t.invite) {
         // invited: join by putting a face of yours on the team, or decline
-        inner.push([], ...ptext(`${t.invite.by ? `@${t.invite.by}` : 'Someone'} invited you to this team. Join it by putting one of your faces on it: that face is shared with everyone on the team.`, C - 8, K.dim).map(r => [...sp(2), ...r]), [])
-        const mineF = a.faces.map(f => [...btn(`team-join-${t.id}-${f.alias}`, `~${f.alias}`, false, () => tact(t.id, () => teamFace($, c, who ?? '', t.id, f.alias, true), 'Joining…'), `Join with ~${f.alias}`), ...sp(1)] as Row)
-        inner.push(...flow(mineF, C - 8, 1).map(r => [...sp(2), ...r]), [])
-        inner.push([...sp(2), ...muted(`team-decline-${t.id}`, 'Decline', () => tact(t.id, () => teamUninvite($, c, t.id, t.invite?.id ?? ''), 'Declining…'))], [])
+        // invited: pick any number of your faces (each press puts one in or takes it out), then JOIN puts them
+        // all on the team; or decline. ~me first
+        inner.push([], ...ptext(`${t.invite.by ? `@${t.invite.by}` : 'Someone'} invited you to this team. Choose the faces you bring to it, then JOIN: each is shared with everyone on the team.`, C - 8, K.dim).map(r => [...sp(2), ...r]), [])
+        const picked = a.teamJoin?.id === t.id ? a.teamJoin.aliases : []
+        const toggle = (al: string) => async () => {
+          const now = picked.includes(al) ? picked.filter(x => x !== al) : [...picked, al]
+          await set($, { teamJoin: { id: t.id, aliases: now } })
+        }
+        const chips = meFirst(a.faces).map(f => picked.includes(f.alias)
+          ? [...btn(`team-join-${t.id}-${f.alias}`, `~${f.alias} ✕`, false, toggle(f.alias), `Leave out ~${f.alias}`, true), ...sp(1)] as Row
+          : [{ t: ` ~${f.alias} `, fg: K.dim, bg: K.field, b: true, k: `team-join-${t.id}-${f.alias}`, name: `Bring ~${f.alias}`, on: toggle(f.alias) }, ...sp(1)] as Row)
+        inner.push(...flow(chips, C - 8, 1).map(r => [...sp(2), ...r]), [])
+        const join = () => tact(t.id, async () => {
+          for (const al of meFirst(picked.map(alias => ({ alias }))).map(x => x.alias)) {
+            const e = await teamFace($, c, who ?? '', t.id, al, true)
+            if (e) return e
+          }
+          await set($, { teamJoin: null })
+          return null
+        }, 'Joining…')
+        inner.push([...sp(2), ...muted(`team-decline-${t.id}`, 'Decline', () => tact(t.id, () => teamUninvite($, c, t.id, t.invite?.id ?? ''), 'Declining…')), ...sp(2),
+          ...(picked.length ? btn(`team-join-go-${t.id}`, `Join with ${picked.length} face${picked.length === 1 ? '' : 's'}`, false, join, undefined, false, K.ink, K.wait)
+            : g(' JOIN ', K.dark, true, K.field))], [])
         if (me?.busy) inner.push([...sp(2), ...g(`◷ ${me.busy}`, K.dim)], [])
         if (me?.error) inner.push(...ptext(me.error, C - 8, K.alert).map(r => [...sp(2), ...r]), [])
-        out.push([], ...panel(C, 'screen', inner, K.line, g(` ${t.name.toUpperCase()} · INVITED `, K.wait, true)))
+        out.push([], ...panel(C, 'screen', inner, K.wait, g(` ${t.name.toUpperCase()} · INVITED `, K.wait, true)))
         continue
       }
       const opened = a.openTeam === t.id

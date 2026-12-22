@@ -4,6 +4,11 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.6
+
+- Team invitations: N INVITES +, in yellow beside JOIN WITH CODE, opens them above your teams.
+- Join a team with as many of your faces as you like: pick them, then JOIN WITH N FACES.
+
 ## 0.10.5
 
 - A proposed new goal no longer says whose goals it is for: you choose that at SPAWN. Proposed changes to goals already there still say whose they are.
