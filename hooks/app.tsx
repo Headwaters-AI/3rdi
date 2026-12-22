@@ -2251,7 +2251,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // whose goals it changes: a team's when it is held for one, else the face whose state holds it
     const tgt = ch.target ? (a.teams ?? []).find(t => t.states.some(x => x.id === ch.target)) : undefined
     const holder = a.faces.find(f => f.stateId === ch.state)
-    const forWhom = ch.target ? `for ${tgt?.name ?? 'a team'}'s goals` : holder ? `for ~${holder.alias}'s goals` : ''
+    // a change to goals already there says whose they are; a new goal does not (that is chosen when it is taken)
+    const forWhom = ch.kind === 'new_goal' ? '' : ch.target ? `for ${tgt?.name ?? 'a team'}'s goals` : holder ? `for ~${holder.alias}'s goals` : ''
     const whence = [from ? `from ${from}` : '', forWhom].filter(Boolean).join(' · ')
     const rows: Row[] = [pbtns(g(` ${changeLabel(ch).toUpperCase()}`, K.dim, true), bs, inner), ...(whence ? ptext(whence, inner, K.dark) : [])]
     rows.push([])
@@ -2593,8 +2594,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
     const tl = wrap(y.key, Math.max(10, inner - 3))
-    const whence = [from ? `from ${from}` : '', homeFace ? `for ~${homeFace.alias}'s goals` : ''].filter(Boolean).join(' · ')
-    const rows: Row[] = [pbtns(g(' NEW GOAL', K.dim, true), bs, inner), ...(whence ? ptext(whence, inner, K.dark) : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
+    // a new goal says only where it was read: where it goes is chosen at SPAWN
+    const rows: Row[] = [pbtns(g(' NEW GOAL', K.dim, true), bs, inner), ...(from ? ptext(`from ${from}`, inner, K.dark) : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
     if (y.description) rows.push(...ptext(y.description, inner, K.dim))
     // its parts, waiting with it, each under what holds it: the goal's shape. Its questions are left out
     // (nothing can answer them before it is spawned); they come in with it, blocked, for UNBLOCK
