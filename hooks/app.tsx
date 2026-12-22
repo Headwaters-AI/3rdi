@@ -133,6 +133,7 @@ export type Sg = {
   follow?: string[]                                // other hover groups it lights with, without heating them (a premise's ancestors)
   lit?: { fg: string; bg?: string }                // lit by recolouring it, never inverting it (a map cell keeps its shape)
   litBy?: Record<string, { fg: string; bg?: string }>  // as lit, for one group it follows (the colour that group's own button lights in)
+  here?: { fg: string; bg?: string }               // a button's colours while the pointer is on it alone (before the terminal inverts it)
   lightBg?: string                                 // its colour lit: the group's own (lime for waiting, a task's colour)
   input?: { key: string; value: string; hint?: string; w: number; rows?: number; auto?: true; submit: (v: string) => unknown; change?: (v: string) => unknown }
   block?: { w: number; rows: Row[] }               // a column of rows side by side with the rest: see columns()
@@ -2743,10 +2744,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         // a tasked cell lights flipped: light diamonds on its darker ground (the cell under the pointer, which the
         // terminal inverts again, shows the unflipped pair)
         const lit = s.sprite ? { fg: L } : bg ? { fg: lighter(bg), bg: darker(bg) } : /^█+$/.test(s.text) ? { fg: L, bg: L } : /[◆ᗧᗣ]/.test(s.text) ? { fg: fg ?? L, bg: L } : { fg: L }
-        // a half cell is no button: the terminal inverts the button under the pointer, which would flip its halves
-        if (/^[▀▄]+$/.test(s.text)) return { t: s.text, fg, b: s.bold, follow: [groupOf(s.node), ...above(s.node)], lit }
+        // a half cell (▀ ▄) lights by its ink alone, keeping its shape; the one under the pointer, which the
+        // terminal inverts, is drawn flipped (page ink on a lit ground) so the inversion shows it the right way up
+        const half = /^[▀▄]+$/.test(s.text)
         return { t: s.text, fg, ...(bg ? { bg } : {}), b: s.bold, k: `n-${s.node}-${out.length}-${s.text.length}`, name: `Premise ${s.node}`, on: async () => { await set($, { selected: s.node === sel ? null : s.node! }) },
-          scope: groupOf(s.node), follow: above(s.node), lit }
+          scope: groupOf(s.node), follow: above(s.node), lit, ...(half ? { here: { fg: K.bg, bg: L } } : {}) }
       })])
     }
     for (let i = padTop + shown.length; i < MIN_H; i++) out.push([])
@@ -4293,8 +4295,12 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
         const on = s.on!, leave = LEAVE && !s.k.startsWith('ed-') ? LEAVE : null
         const press = () => { void (async () => { if (leave) await leave(); await on() })().catch(() => undefined) }
         // the groups it follows wrap its letters, each lighting them the same way while that group is hot
-        const inner = (s.follow ?? []).reduce<unknown>((x, sc) => <Text hover={hv(sc)}>{x}</Text>, s.t)
-        const b = <Button key={s.k} label={s.name ?? s.t.trim()} plain onPress={press}><Text color={lit ? K.wait : s.fg} backgroundColor={lit ? K.ink : s.bg} bold={s.b} hover={tx}>{inner}</Text></Button>
+        // `here`, innermost so it wins: the colours of this one button while the pointer is on it, in a group of its own
+        const hs = `here-${s.k}`
+        const own = s.here ? <Text hover={{ scope: sid(hs), color: s.here.fg, ...(s.here.bg ? { backgroundColor: s.here.bg } : {}) }}>{s.t}</Text> : s.t
+        const inner = (s.follow ?? []).reduce<unknown>((x, sc) => <Text hover={hv(sc)}>{x}</Text>, own)
+        const b0 = <Button key={s.k} label={s.name ?? s.t.trim()} plain onPress={press}><Text color={lit ? K.wait : s.fg} backgroundColor={lit ? K.ink : s.bg} bold={s.b} hover={tx}>{inner}</Text></Button>
+        const b = s.here ? <Box key={`o${s.k}`} hover={{ scope: sid(hs) }}>{b0}</Box> : b0
         kids.push(s.scope ? <Box key={`h${s.k}`} hover={{ scope: sid(s.scope) }}>{b}</Box> : b)
       } else if (s.input) {
         flush()
