@@ -2245,7 +2245,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const bs: Row = [...muted(`dis-${ch.id}`, 'Clear', () => changeAct($, c, ch, 'dismiss')),
       ...(ch.applies ? [...sp(1), ...link(`acc-${ch.id}`, ch.task ? ' START ' : ' ACCEPT ', K.wait, () => changeAct($, c, ch, 'accept'))] : [])]
     // the kind on the buttons' line; where it was read on the line below, then a blank line
-    const rows: Row[] = [pbtns(g(` ${changeLabel(ch).toUpperCase()}`, K.dim, true), bs, inner), ...(from ? [g(` from ${from}`, K.dark)] : [])]
+    // whose goals it changes: a team's when it is held for one, else the face whose state holds it
+    const tgt = ch.target ? (a.teams ?? []).find(t => t.states.some(x => x.id === ch.target)) : undefined
+    const holder = a.faces.find(f => f.stateId === ch.state)
+    const forWhom = ch.target ? `for ${tgt?.name ?? 'a team'}'s goals` : holder ? `for ~${holder.alias}'s goals` : ''
+    const whence = [from ? `from ${from}` : '', forWhom].filter(Boolean).join(' · ')
+    const rows: Row[] = [pbtns(g(` ${changeLabel(ch).toUpperCase()}`, K.dim, true), bs, inner), ...(whence ? ptext(whence, inner, K.dark) : [])]
     rows.push([])
     if (ch.goal && ch.kind !== 'new_goal') rows.push(...ptext(`in "${ch.goal}"`, inner, K.dim))
     // each premise it touches, then what it does to it, one line a change
@@ -2585,7 +2590,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
     const tl = wrap(y.key, Math.max(10, inner - 3))
-    const rows: Row[] = [pbtns(g(' NEW GOAL', K.dim, true), bs, inner), ...(from ? [g(` from ${from}`, K.dark)] : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
+    const whence = [from ? `from ${from}` : '', homeFace ? `for ~${homeFace.alias}'s goals` : ''].filter(Boolean).join(' · ')
+    const rows: Row[] = [pbtns(g(' NEW GOAL', K.dim, true), bs, inner), ...(whence ? ptext(whence, inner, K.dark) : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
     if (y.description) rows.push(...ptext(y.description, inner, K.dim))
     // its parts, waiting with it, each under what holds it: the goal's shape. Its questions are left out
     // (nothing can answer them before it is spawned); they come in with it, blocked, for UNBLOCK

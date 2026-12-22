@@ -7,7 +7,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.10.4
 
 - SPAWN asks where a proposed goal goes when its face is on a team: the face's own goals or one of its teams. Nothing is chosen for you; pick one, then CONFIRM. A goal spawned into a team goes with its parts in one step, and without the links to your own mail and messages it was read from; a goal the team already has is refused before anything is written. Needs hwai 0.3.26.
-- A proposal's buttons stay on the line with its kind (NEW GOAL); where it was read (from Signal) is on the line below.
+- A proposal's buttons stay on the line with its kind (NEW GOAL); where it was read (from Signal) and whose goals it is for (~me's, or a team's) are on the line below.
 
 ## 0.10.3
 
