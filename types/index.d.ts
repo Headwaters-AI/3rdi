@@ -1,8 +1,8 @@
 // a premise as the map draws it (hooks/blocks.ts BlockNode)
 export type BlockNode = { number: string; key: string; truth: 'proved' | 'working' | 'open' | 'predicted' | 'waits' | 'refuted'; fill: number
   sprite?: { glyph: string; color: string }; op?: 'and' | 'or' | null; value?: string; color?: string; goal?: boolean
-  /** a message an agent drafted for it (hwai feed:send): its pointer, never its text; approved when SEND was pressed on another machine */
-  draft?: string; approved?: boolean }
+  /** a message an agent drafted for it (hwai feed:send): its pointer, never its text */
+  draft?: string }
 export type FeedRow = { feed: string; title: string; blurb: string; problem: string | null
   status: 'new' | 'skipped' | 'connected' | 'running' | 'paused' | 'done' | 'disabled' | 'error'; phase: number; pct: number; note: string
   /** findings the last sync wrote to the state, for the goal step's note */
@@ -44,7 +44,10 @@ export type FaceInfo = { alias: string; name: string; specialty: string; stateId
   tags?: string[] }
 // a team (a group of kind "team"): its faces, shared with its members, and the states it owns with their goals
 export type TeamFace = { uid: string; alias: string; mine: boolean }
-export type TeamInfo = { id: string; name: string; faces: TeamFace[]; states: { id: string; name: string | null }[]; goals: GoalInfo[]
+export type TeamInfo = { id: string; name: string; description?: string | null; faces: TeamFace[]
+  members?: number   // the accounts that put a face on it
+  users?: { username: string | null; manager: boolean; faces: string[] }[]   // each member and the face ids it brought
+  states: { id: string; name: string | null }[]; goals: GoalInfo[]
   invite?: { id: string; by: string | null } | null   // you are invited and have not joined
   manager?: boolean                                    // you manage it: you may invite
   invites?: { id: string; to: string }[] }             // its open invites (manager only)
@@ -67,7 +70,7 @@ export type App = {
   about: { name: string; age: string; gender: string }
   face: { specialty: string; description: string; attributes: Record<string, string>; locked?: boolean } | null
   /** the open face's settings box (the gear): lock, delete (asked twice) */
-  faceSettings?: { alias: string; confirmDelete?: boolean } | null
+  faceSettings?: { alias: string; confirmDelete?: boolean; edit?: 'teams' | 'tags' } | null
   feeds: FeedRow[]
   /** the feed list has been read at least once */
   feedsLoaded?: boolean
@@ -150,6 +153,11 @@ export type App = {
   // NEW: what to make, FACE, GOAL or TEAM; for a goal, whose (a face's alias or team:<id>); for a team, its name and faces
   newPick?: { kind: 'pick' | 'goal' | 'team'; owner?: string; faces?: string[]; busy?: string | null; error?: string | null } | null
   editTeams?: { alias: string; busy?: string | null; error?: string | null } | null  // a face's EDIT TEAMS box
+  /** the team opened with its N MEMBERS + button, its tab, and its settings box (the gear) */
+  openTeam?: string | null
+  teamTab?: 'goals' | 'users'
+  teamSettings?: { id: string; confirmDelete?: boolean; edit?: string; confirmRemove?: string } | null  // edit: the username whose row is open
+  teamAdd?: string | null   // the team whose ADD USER box is open
   teamAct?: { id: string; open?: boolean; busy?: string | null; error?: string | null; note?: string | null } | null  // a team's INVITE row, or (id '') JOIN WITH CODE
   /** the list of speakers under + MESSAGE is open */
   addMsg?: boolean

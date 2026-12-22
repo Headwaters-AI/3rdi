@@ -3,7 +3,7 @@
 // reads or writes goes through the hwai CLI, so any agent harness can do the same with hwai alone.
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
-import type { Alerts, App, Change, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo } from '../types'
+import type { Alerts, App, Change, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwPath } from './cli'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF } from './update'
@@ -262,7 +262,21 @@ const lockBut = (rows: Row[], prefix: string): Row[] => {
   return rows.map(still)
 }
 const ptext = (t: string, inner: number, fg: string, b = false): Row[] => wrap(t, inner - 3).map(l => g(` ${l}`, fg, b))
-const pbtns = (left: Row, btns: Row, inner: number): Row => right(left, [...btns, ...sp(1)], inner)
+// text at the left of a line, buttons at its right; when both do not fit, the buttons go on a line of
+// their own under it, still at the right (one row holding two, so every caller keeps its shape)
+// a tab menu and its rule, the one used everywhere (a face's tabs, a team's): the selected tab on the grey
+// ground, the others plain; a tab whose name is yellow holds something for the person
+const tabBar = <T extends string>(tabs: readonly T[], cur: T, key: string, pick: (t: T) => Promise<void>, lead: number, w: number,
+  hot: (t: T) => boolean = () => false): Row[] => [
+  [...sp(lead), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === cur
+    ? g(` ${t.toUpperCase()} `, hot(t) ? K.wait : K.bg, hot(t), K.dim)
+    : link(`${key}-${t}`, ` ${t.toUpperCase()} `, hot(t) ? K.wait : K.dim, () => pick(t), hot(t)))])],
+  [...sp(lead), ...g(rp('─', Math.max(0, w)), K.rule)]]
+const pbtns = (left: Row, btns: Row, inner: number): Row => {
+  const r = [...btns, ...sp(1)]
+  if (!width(left) || width(left) + 1 + width(r) <= inner) return right(left, r, inner)
+  return [{ t: '', block: { w: inner, rows: [left, right([], r, inner)] } }]
+}
 // cards side by side
 // columns side by side as ONE row: each a block as wide as its widest row, so a field in one that grows
 // taller pushes what follows down instead of breaking the columns apart
@@ -393,7 +407,7 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
     tasked.forEach((x, i) => { for (const y of under) if (y.number === x.number || y.number.startsWith(`${x.number}.`)) colorOf.set(y.number, TASKS[i % TASKS.length]!) })
     // a premise whose value points at a draft (hwai feed:send) holds a message waiting to be sent
     const draftOf = (v: unknown) => v && typeof v === 'object' && typeof (v as { draft?: unknown }).draft === 'string'
-      ? { draft: (v as { draft: string }).draft, ...((v as { approved?: unknown }).approved === true ? { approved: true } : {}) } : {}
+      ? { draft: (v as { draft: string }).draft } : {}
     const nodes: BlockNode[] = under.map(x => ({
       ...draftOf(x.value),
       number: x.number, key: x.key, fill: 0, op: (x.op === 'and' || x.op === 'or') ? x.op : null, goal: x.number === top.number,
@@ -700,6 +714,12 @@ async function useConnector($: Api, c: Ctx, server: string) {
 const CONNECTOR_READS = new Map<string, string>()
 async function readConnector($: Api, c: Ctx, feed: string) {
   const server = feed.slice('connector:'.length)
+  // one reader per feed: an agent already reading it (started before a reload too, which empties the map,
+  // or by another pane) is adopted, never doubled
+  const desc = `Read the ${server} connector for ~${await who($)}`
+  const live = (await $.agent.list().catch(() => [])).filter(x => ['pending', 'running', 'waiting'].includes(x.status))
+  const busy = live.find(x => x.id === CONNECTOR_READS.get(feed)) ?? live.find(x => (x as { description?: string }).description === desc)
+  if (busy) { CONNECTOR_READS.set(feed, busy.id); return }
   const row = (await read($, app)).feeds.find(x => x.feed === feed)
   await setFeed($, feed, { status: 'running', phase: 1, pct: 0, note: `Your agent is reading ${row?.title ?? server} through its connector.` })
   const hw = await hwPath($)
@@ -708,7 +728,7 @@ async function readConnector($: Api, c: Ctx, feed: string) {
   const since = ((s.data?.feeds as { feed: string; imported_through?: string | null }[] | undefined) ?? []).find(x => x.feed === feed)?.imported_through
   let sent: Awaited<ReturnType<typeof $.agent.spawn>>
   try { sent = await $.agent.spawn({
-    description: `Read the ${server} connector for ~${await who($)}`,
+    description: desc,
     model: 'sonnet',
     prompt: [
       `Read the person's ${server} connector (its tools are named mcp__${server}__*) for what bears on their plans: ${since ? `everything after ${since}` : 'the last 30 days'}.`,
@@ -772,8 +792,9 @@ export function draftText($: Api, ref: string) {
   })
   return 'loading' as const
 }
-// SEND: the person approves a draft. Held here, or in the channel's drafts, it goes now and the premise is
-// done; held on another machine, the premise is marked approved and that machine sends it on its next check
+// SEND: the person presses it, and the draft goes now. A draft held on another machine is sent from that
+// machine: nothing in a goal can make any machine send it (a field an agent could write would be a send
+// with nobody there)
 export async function sendDraft($: Api, c: Ctx, sid: string, key: string, ref: string) {
   await set($, { busy: 'Sending…' })
   const r = await hwai($, ['feed:release', ref], 120_000)
@@ -782,20 +803,10 @@ export async function sendDraft($: Api, c: Ctx, sid: string, key: string, ref: s
     await hwai($, ['state:edit', key, '--state-id', sid, '--value', JSON.stringify({ sent: ref }), '--status', 'verified', '--await', 'none', '--said', 'I sent it.'])
     $.ui.toast('Sent.')
   } else if (/held on (\S+), not on this machine/.exec(r.error)) {
-    const on = /held on (\S+),/.exec(r.error)![1]
-    await hwai($, ['state:edit', key, '--state-id', sid, '--value', JSON.stringify({ draft: ref, approved: true }), '--said', 'Send it.'])
-    $.ui.toast(`Approved: ${on} sends it on its next check.`)
+    await set($, { error: `This draft is on ${/held on (\S+),/.exec(r.error)![1]}: send it from 3rdI there.` })
   } else await set($, { error: `Send: ${r.error}` })
   await set($, { busy: null })
   await reloadGoals($, c, sid)
-}
-// the background check: drafts approved on another machine and held on this one are sent
-export async function sendApproved($: Api, c: Ctx) {
-  const ns = (await read($, app)).goals.flatMap(x => x.nodes.filter(n => n.draft && n.approved).map(n => ({ sid: x.state, key: n.key, ref: n.draft! })))
-  if (!ns.length) return
-  const here = await hwai($, ['feed:outbox'])
-  const held = new Set(((here.data?.drafts as { ref: string }[] | undefined) ?? []).map(d => d.ref))
-  for (const n of ns.filter(n => held.has(n.ref))) await sendDraft($, c, n.sid, n.key, n.ref)
 }
 // one pull at a time per feed; pausing ends its loop, which stops the CLI
 const running = new Map<string, { stop: boolean }>()
@@ -906,7 +917,7 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }, a
     }))
   } catch (e) { await setFeed($, feed, { status: 'error', note: `Sorting stopped: ${(e as Error).message}. Sync to try again.` }); return 'failed' }
   if (flag.stop) return 'failed'
-  await setFeed($, feed, { phase: 2, pct: 0.5, note: 'Sending what was found to your state and face.' })
+  await setFeed($, feed, { phase: 2, pct: 0.5, note: 'Sending what was found to your goals and face.' })
   // the answers go by standard input: nothing taken from the person's messages is written to disk
   const body = JSON.stringify({ plan: plan.plan, batches: answers, summaries })
   let a = await hwai($, ['feed:pull', feed, '--face', await who($), '--apply', '-', '--stage'], 300_000, body)
@@ -1055,9 +1066,9 @@ async function afterPulls($: Api, c: Ctx) {
   else await set($, { mappingId: sent.agentId ?? null })
   mapping = false
 }
-// SPAWN makes a proposal an ordinary goal; DISMISS deletes it. Then the goals are read again.
+// SPAWN makes a proposal an ordinary goal; CLEAR deletes it. Then the goals are read again.
 async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss') {
-  await set($, { busy: act === 'spawn' ? `Spawning ${y.key}…` : `Dismissing ${y.key}…`, error: null })
+  await set($, { busy: act === 'spawn' ? `Spawning ${y.key}…` : `Clearing ${y.key}…`, error: null })
   const r = act === 'spawn'
     ? await hwai($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])  // spawning takes no --said (the server refuses one on a proposal)
     : await hwai($, ['state:delete', y.key, '--state-id', y.state])
@@ -1174,9 +1185,9 @@ export async function loadChanges($: Api, sid: string) {
   const a = await read($, app)
   await set($, { changes: { ...(a.changes ?? {}), [sid]: list } })
 }
-// ACCEPT writes a proposed change; DISMISS closes it. Then the goals and the changes are read again.
+// ACCEPT writes a proposed change; CLEAR closes it. Then the goals and the changes are read again.
 async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss') {
-  await set($, { busy: ch.task && act === 'accept' ? 'Starting…' : act === 'accept' ? 'Accepting…' : 'Dismissing…', error: null })
+  await set($, { busy: ch.task && act === 'accept' ? 'Starting…' : act === 'accept' ? 'Accepting…' : 'Clearing…', error: null })
   const r = await hwai($, ['state:proposals', act === 'accept' ? '--accept' : '--dismiss', ch.id, '--state-id', ch.state])
   await set($, { busy: null, error: r.ok ? null : r.error })
   // START: the task goes to the agent in this chat, as the TASK button on a premise sends it
@@ -1227,21 +1238,25 @@ async function addSource($: Api, c: Ctx) {
   if (!x || !x.medium || !x.type || !x.title.trim() || x.compile === null) return
   await set($, { addSource: { ...x, busy: 'Uploading…' }, error: null })
   const hw = await hwPath($)
-  const q = (v: string) => JSON.stringify(v)
-  const path = x.path.trim().replace(/^~(?=\/)/, '$HOME').replace(/"/g, '\\"')
-  let cmd: string, stdin: string | undefined
+  // every value goes to sh as an argument ($1 on), never into the command text: a face name, title or
+  // path holding $(...) or a quote stays text. A leading ~/ is the home folder, expanded here.
+  const home = (await $.process.run(['sh', '-c', 'printf %s "$HOME"'], { timeoutMs: 5000 })).stdout
+  const path = x.path.trim().replace(/^~(?=\/)/, home)
+  let cmd: string, args: string[], stdin: string | undefined
   if (x.type === 'document') {
-    const src = x.from === 'editor' ? `--content "$(cat)"` : `--file "${path}"`
-    cmd = `"${hw}" face:doc:create me ${src} --medium ${q(x.medium)} --perspective ${x.perspective ?? 'first-person'} --label ${q(x.title.trim())} --json`
+    const src = x.from === 'editor' ? `--content "$(cat)"` : `--file "$5"`
+    cmd = `"$1" face:doc:create me ${src} --medium "$2" --perspective "$3" --label "$4" --json`
+    args = [hw, x.medium, x.perspective ?? 'first-person', x.title.trim(), path]
     stdin = x.from === 'editor' ? x.content ?? '' : undefined
   } else {
     const me = a.about.name || 'Me'
+    args = [hw, me, x.title.trim(), path]
     if (x.from === 'editor') {
       stdin = JSON.stringify((x.msgs ?? []).filter(m => m.text.trim()).map(m => ({ role: m.me ? 'user' : 'assistant', name: m.name, content: m.text })))
-      cmd = `f=$(mktemp).json && cat > "$f" && "${hw}" face:upload me --file "$f" --kind thread --face-speaker ${q(me)} --label ${q(x.title.trim())} --json; s=$?; rm -f "$f"; exit $s`
-    } else cmd = `"${hw}" face:upload me --file "${path}" --kind thread --face-speaker ${q(me)} --label ${q(x.title.trim())} --json`
+      cmd = `f=$(mktemp).json && cat > "$f" && "$1" face:upload me --file "$f" --kind thread --face-speaker "$2" --label "$3" --json; s=$?; rm -f "$f"; exit $s`
+    } else cmd = `"$1" face:upload me --file "$4" --kind thread --face-speaker "$2" --label "$3" --json`
   }
-  const res = await $.process.run(['sh', '-c', cmd], stdin === undefined ? { timeoutMs: 120_000 } : { timeoutMs: 120_000, stdin })
+  const res = await $.process.run(['sh', '-c', cmd, 'sh', ...args], stdin === undefined ? { timeoutMs: 120_000 } : { timeoutMs: 120_000, stdin })
   let data: Record<string, unknown> = {}
   try { data = JSON.parse(res.stdout) as Record<string, unknown> } catch { /* not JSON */ }
   if (res.exitCode !== 0) {
@@ -1308,7 +1323,7 @@ async function saveSource($: Api, c: Ctx, text: string) {
     const hw = await hwPath($)
     const body = JSON.stringify((o.msgs ?? []).filter(m => m.text.trim()).map(m => ({ role: m.me ? 'user' : 'assistant', name: m.name, content: m.text })))
     try {
-      const res = await $.process.run(['sh', '-c', `f=$(mktemp) && cat > "$f" && "${hw}" face:thread:replace ${JSON.stringify(o.id)} --file "$f" --json; s=$?; rm -f "$f"; exit $s`], { timeoutMs: 60_000, stdin: body })
+      const res = await $.process.run(['sh', '-c', 'f=$(mktemp) && cat > "$f" && "$1" face:thread:replace "$2" --file "$f" --json; s=$?; rm -f "$f"; exit $s', 'sh', hw, o.id], { timeoutMs: 60_000, stdin: body })
       r = res.exitCode === 0 ? { ok: true, error: null } : { ok: false, error: (res.stderr || res.stdout || 'Could not save.').trim().split('\n').slice(-1)[0] }
     } catch (x) { r = { ok: false, error: String(x) } }
   } else r = await hwai($, ['face:doc:edit', o.id, '--content', text])
@@ -1442,7 +1457,10 @@ export async function loadTeams($: Api, c: Ctx, faces?: FaceInfo[]) {
     const inv = x.invite as Record<string, unknown> | undefined
     // the invite list answers only the manager: that is how 3rdI knows who may invite
     const il = inv ? null : await hwai($, ['group:invite', id, '--list'])
-    teams.push({ id, name: String(x.name ?? ''),
+    teams.push({ id, name: String(x.name ?? ''), description: (x.description as string | null | undefined) ?? null,
+      // the team's accounts, as the server counts them (one rule); before that lands, the fallback below
+      members: Array.isArray(x.members) ? (x.members as unknown[]).length : undefined,
+      users: Array.isArray(x.members) ? (x.members as Record<string, unknown>[]).map(u => ({ username: (u.username as string | null) ?? null, manager: !!u.manager, faces: Array.isArray(u.faces) ? (u.faces as unknown[]).map(String) : [] })) : undefined,
       faces: rows.filter(r => r.reachable !== false).map(r => ({ uid: String(r.face_id), alias: String(r.alias ?? ''), mine: mine.has(String(r.alias ?? '')) })),
       states: own, goals,
       invite: inv ? { id: String(inv.id ?? ''), by: (inv.invited_by as string | null) ?? null } : null,
@@ -1466,12 +1484,19 @@ export async function createTeam($: Api, c: Ctx, me: string, name: string, alias
   return null
 }
 // invites by email (a code sent to the address) wait for the server to send them; until then, usernames
-const EMAIL_INVITES = false
+const EMAIL_INVITES = true
 // invite someone to a team (a username or an email), withdraw an invite or decline yours, or take an emailed code
 export async function teamInvite($: Api, c: Ctx, teamId: string, to: string): Promise<string | null> {
   const r = await hwai($, ['group:invite', teamId, to])
   await loadTeams($, c)
   return r.ok ? null : (r.error ?? 'Could not invite.')
+}
+// delete a team you manage; the server refuses (409) while the team owns a state
+export async function deleteTeam($: Api, c: Ctx, teamId: string): Promise<string | null> {
+  const r = await hwai($, ['group:delete', teamId])
+  if (r.ok) await set($, { openTeam: null, teamSettings: null })
+  await loadTeams($, c)
+  return r.ok ? null : (r.error ?? 'Could not delete the team.')
 }
 export async function teamUninvite($: Api, c: Ctx, teamId: string, inviteId: string): Promise<string | null> {
   const r = await hwai($, ['group:invite', teamId, '--cancel', inviteId])
@@ -1489,6 +1514,22 @@ export async function teamFace($: Api, c: Ctx, me: string, teamId: string, alias
     : await hwai($, ['group:remove', teamId, `@${me}~${alias}`])
   await loadTeams($, c)
   return r.ok ? null : (r.error ?? 'Could not change the team.')
+}
+// an admin takes a user off a team: each face it brought comes off
+export async function teamRemoveUser($: Api, c: Ctx, teamId: string, username: string, aliases: string[]): Promise<string | null> {
+  for (const al of aliases) {
+    const r = await hwai($, ['group:remove', teamId, `@${username}~${al}`])
+    if (!r.ok) { await loadTeams($, c); return r.error ?? 'Could not take the user off the team.' }
+  }
+  await loadTeams($, c)
+  return null
+}
+// an admin makes a member an admin, or an admin a member again (#2600)
+export async function teamAdmin($: Api, c: Ctx, teamId: string, username: string, on: boolean): Promise<string | null> {
+  const r = await hwai($, ['group:admin', teamId, username, ...(on ? [] : ['--remove'])])
+  if (!r.ok && /not found|Nonexistent|is not a hwai command/i.test(r.error ?? '')) return 'More than one admin comes with the next hwai release.'
+  await loadTeams($, c)
+  return r.ok ? null : (r.error ?? 'Could not change the admin.')
 }
 // a goal for a face of yours, or for a team: a team without a state gets one, owned by the team
 export async function newGoalFor($: Api, c: Ctx, owner: string, text: string): Promise<string | null> {
@@ -1550,8 +1591,6 @@ export async function background($: Api, c: Ctx, paneShown: boolean) {
     await loadFeeds($, c)
     for (const f of (await read($, app)).feeds) if (f.due && (f.status === 'done' || f.status === 'connected') && !running.has(f.feed)) void pull($, c, f.feed)
   }
-  // drafts approved on another machine and held here go out
-  await sendApproved($, c).catch(() => undefined)
   // with the pane closed only what waits on the person is read: the inbox, in one call
   if (!paneShown) await loadInbox($)
 }
@@ -2031,70 +2070,64 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (width(r) > lead) rows.push(r)
     return rows
   }
-  // TAGS: the face's tags as a cloud, and EDIT TAGS, which opens a box of every tag: this face's lit with ✕,
-  // the rest dim, pressed to add; a new one typed below
-  const tagsSect = (f: FaceInfo) => {
-    const mine = f.tags ?? []
-    const locked = !!a.face?.locked
-    const editing = a.tagsEdit === f.alias && !locked
-    if (!editing) out.push([], [...sp(3), ...(locked ? [] : btn(`tags-edit-${f.alias}`, 'Edit tags', false, async () => { await set($, { tagsEdit: f.alias }) }))])
-    if (editing) {
-      const inner = panelW(C, 'content') - 2, tk = `new-tag-${f.alias}`
-      const others = allTags().filter(t => !mine.includes(t))
-      const on = mine.map(t => [...btn(`tag-off-${t}`, `${t} ✕`, true, () => setTags($, c, f.alias, mine.filter(x => x !== t)), `Remove ${t}`, true), ...sp(1)])
-      const off = others.map(t => [{ t: ` ${t} `, fg: K.dim, bg: K.field, b: true, k: `tag-on-${t}`, name: `Add ${t}`, on: () => setTags($, c, f.alias, [...mine, t]) }, ...sp(1)] as Row)
-      const add = async () => {
-        const v = tagOf(DRAFT.get(tk) ?? ''); if (!v) return false
-        DRAFT.delete(tk); EDGEN.set(tk, (EDGEN.get(tk) ?? 0) + 1)
-        if (!mine.includes(v)) await setTags($, c, f.alias, [...mine, v])
-        return true
-      }
-      const rows: Row[] = [[], ...ptext(mine.length ? `On ~${f.alias}, press one to take it off.` : `~${f.alias} has no tags yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
-        ...(on.length ? flow(on, inner - 2, 1) : []), []]
-      if (others.length) rows.push(...ptext('Your other tags, press one to add it.', inner - 2, K.dim).map(r => [...sp(1), ...r]), ...flow(off, inner - 2, 1), [])
-      rows.push([...sp(1), ...g('New tag  ', K.dim), ...field(tk, '', Math.min(30, inner - 12), async v => { DRAFT.set(tk, v); return add() }, 'a tag, then Enter')], [])
-      out.push([], ...panel(C, 'content', rows, K.line, g(' EDIT TAGS ', K.bright, true), xBtn(`tags-close-${f.alias}`, async () => { DRAFT.delete(tk); await set($, { tagsEdit: null }) })))
-    }
-    out.push([])
-    if (mine.length) out.push([...sp(3), ...g('Press a tag to see every face that has it.', K.dim)], [], ...flow(mine.map(t => tagChip(t, `chip-${f.alias}-${t}`)), C - 3))
-    else if (!editing) out.push([...sp(4), ...g('No tags.', K.dark)])
+  // a SETTINGS box (a face's or a team's ⚙︎): drawn as ADD GOAL is, inside its container's line, sized as the
+  // container's contents are (two columns narrower, nested, then moved back one); rows get the inner width
+  const settingsBox = (title: string, closeKey: string, onClose: () => Promise<void>, build: (iw: number) => Row[]): Row[] => {
+    const wide = C; C = wide - 2; NESTED = true
+    const rows = build(panelW(C, 'content') - 2)
+    const box = panel(C, 'content', [[], ...rows, []], K.line, g(` ${title} `, K.bright, true), xBtn(closeKey, onClose)).map(unindent)
+    C = wide; NESTED = false
+    return box
   }
-  // TEAMS: the teams this face is on, each pressed to open TEAMS on home; EDIT TEAMS opens a box of every team of
-  // yours, this face's lit with ✕ to take it off, the rest pressed to put it on, and a new team's name below
-  const teamsSect = (f: FaceInfo) => {
-    const all = a.teams ?? []
+  const setTxt = (iw: number, t: string, fg: string) => ptext(t, iw - 2, fg).map(r => [...sp(1), ...r])
+  const setHead = (t: string, fg = K.bright) => g(`  ${t}`, fg, true)
+  // FACE SETTINGS: Tags, this face's lit with ✕ (pressed, taken off), the rest dim (pressed, added), a new one typed below
+  const tagsRows = (f: FaceInfo, inner: number): Row[] => {
+    const mine = f.tags ?? [], locked = !!a.face?.locked, tk = `new-tag-${f.alias}`
+    const head: Row = g('  Tags', K.bright, true)
+    if (locked) return [head, ...(mine.length ? flow(mine.map(t => tagChip(t, `chip-${f.alias}-${t}`)), inner - 2, 2) : [[...sp(1), ...g('No tags.', K.dark)]])]
+    const others = allTags().filter(t => !mine.includes(t))
+    const on = mine.map(t => [...btn(`tag-off-${t}`, `${t} ✕`, false, () => setTags($, c, f.alias, mine.filter(x => x !== t)), `Remove ${t}`, true), ...sp(1)])
+    const off = others.map(t => [{ t: ` ${t} `, fg: K.dim, bg: K.field, b: true, k: `tag-on-${t}`, name: `Add ${t}`, on: () => setTags($, c, f.alias, [...mine, t]) }, ...sp(1)] as Row)
+    const add = async () => {
+      const v = tagOf(DRAFT.get(tk) ?? ''); if (!v) return false
+      DRAFT.delete(tk); EDGEN.set(tk, (EDGEN.get(tk) ?? 0) + 1)
+      if (!mine.includes(v)) await setTags($, c, f.alias, [...mine, v])
+      return true
+    }
+    const rows: Row[] = [...ptext(mine.length ? 'Current tags, press one to remove it.' : `~${f.alias} has no tags yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
+      ...(on.length ? flow(on, inner - 2, 2) : [])]
+    if (others.length) rows.push([], ...ptext('Your other tags, press one to add it.', inner - 2, K.dim).map(r => [...sp(1), ...r]), ...flow(off, inner - 2, 2))
+    rows.push([], [...sp(2), ...g('New tag  ', K.dim), ...field(tk, '', Math.min(30, inner - 12), async v => { DRAFT.set(tk, v); return add() }, 'a tag, then Enter')])
+    return rows
+  }
+  // FACE SETTINGS: Teams, this face's lit with ✕ (pressed, taken off), your others dim (pressed, put on), a new team below
+  const teamsRows = (f: FaceInfo, inner: number): Row[] => {
+    const all = a.teams ?? [], tk = `new-team-${f.alias}`
     const on = all.filter(t => t.faces.some(y => y.mine && y.alias === f.alias))
     const et = a.editTeams?.alias === f.alias ? a.editTeams : null
-    const toTeams = async () => { await set($, { filter: 'teams', page: 'home', open: null, openFace: null, selected: null, editTeams: null }) }
-    if (!et) out.push([], [...sp(3), ...btn(`teams-edit-${f.alias}`, 'Edit teams', false, async () => { await set($, { editTeams: { alias: f.alias } }) })])
-    if (et) {
-      const inner = panelW(C, 'content') - 2, tk = `new-team-${f.alias}`
-      const act = async (run: () => Promise<string | null>, busy: string) => {
-        await set($, { editTeams: { alias: f.alias, busy } })
-        const e = await run()
-        await set($, { editTeams: { alias: f.alias, error: e } })
-      }
-      const lit = on.map(t => [...btn(`team-off-${t.id}`, `${t.name} ✕`, true, () => act(() => teamFace($, c, who ?? '', t.id, f.alias, false), 'Taking it off…'), `Take ~${f.alias} off ${t.name}`, true), ...sp(1)] as Row)
-      const off = all.filter(t => !on.includes(t)).map(t => [{ t: ` ${t.name} `, fg: K.dim, bg: K.field, b: true, k: `team-on-${t.id}`, name: `Put ~${f.alias} on ${t.name}`,
-        on: () => act(() => teamFace($, c, who ?? '', t.id, f.alias, true), 'Putting it on…') }, ...sp(1)] as Row)
-      const make = async () => {
-        const v = (DRAFT.get(tk) ?? '').trim(); if (!v) return false
-        DRAFT.delete(tk); EDGEN.set(tk, (EDGEN.get(tk) ?? 0) + 1)
-        await act(() => createTeam($, c, who ?? '', v, [f.alias]), 'Making the team…')
-        return true
-      }
-      const rows: Row[] = [[], ...ptext(on.length ? `~${f.alias} is on these teams; press one to take it off.` : `~${f.alias} is on no team yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
-        ...(lit.length ? flow(lit, inner - 2, 1) : []), []]
-      if (off.length) rows.push(...ptext('Your other teams, press one to put it on.', inner - 2, K.dim).map(r => [...sp(1), ...r]), ...flow(off, inner - 2, 1), [])
-      rows.push(...ptext('A face on a team is shared with everyone on it.', inner - 2, K.dark).map(r => [...sp(1), ...r]), [])
-      rows.push([...sp(1), ...g('New team  ', K.dim), ...field(tk, '', Math.min(30, inner - 13), async v => { DRAFT.set(tk, v); return make() }, 'its name, then Enter')], [])
-      if (et.busy) rows.push([...sp(1), ...g(`◷ ${et.busy}`, K.dim)], [])
-      if (et.error) rows.push(...ptext(et.error, inner - 2, K.alert).map(r => [...sp(1), ...r]), [])
-      out.push([], ...panel(C, 'content', rows, K.line, g(' EDIT TEAMS ', K.bright, true), xBtn(`teams-close-${f.alias}`, async () => { DRAFT.delete(tk); await set($, { editTeams: null }) })))
+    const act = async (run: () => Promise<string | null>, busy: string) => {
+      await set($, { editTeams: { alias: f.alias, busy } })
+      const e = await run()
+      await set($, { editTeams: { alias: f.alias, error: e } })
     }
-    out.push([])
-    if (on.length) out.push([...sp(3), ...g('Press a team to see its goals and faces.', K.dim)], [], ...flow(on.map(t => [{ t: ` ${t.name} `, fg: K.dim, bg: K.field, b: true, k: `team-chip-${f.alias}-${t.id}`, name: `Open ${t.name}`, on: toTeams }] as Row), C - 3))
-    else if (!et) out.push([...sp(4), ...g('No teams.', K.dark)])
+    const lit = on.map(t => [...btn(`team-off-${t.id}`, `${t.name} ✕`, false, () => act(() => teamFace($, c, who ?? '', t.id, f.alias, false), 'Taking it off…'), `Take ~${f.alias} off ${t.name}`, true), ...sp(1)] as Row)
+    const off = all.filter(t => !on.includes(t)).map(t => [{ t: ` ${t.name} `, fg: K.dim, bg: K.field, b: true, k: `team-on-${t.id}`, name: `Put ~${f.alias} on ${t.name}`,
+      on: () => act(() => teamFace($, c, who ?? '', t.id, f.alias, true), 'Putting it on…') }, ...sp(1)] as Row)
+    const make = async () => {
+      const v = (DRAFT.get(tk) ?? '').trim(); if (!v) return false
+      DRAFT.delete(tk); EDGEN.set(tk, (EDGEN.get(tk) ?? 0) + 1)
+      await act(() => createTeam($, c, who ?? '', v, [f.alias]), 'Making the team…')
+      return true
+    }
+    const rows: Row[] = [...ptext(on.length ? 'Current teams, press one to remove from it.' : `~${f.alias} is on no team yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
+      ...(lit.length ? flow(lit, inner - 2, 2) : [])]
+    if (off.length) rows.push([], ...ptext('Your other teams, press one to put it on.', inner - 2, K.dim).map(r => [...sp(1), ...r]), ...flow(off, inner - 2, 2))
+    rows.push([], ...ptext('A face on a team is shared with everyone on it.', inner - 2, K.dark).map(r => [...sp(1), ...r]))
+    rows.push([], [...sp(2), ...g('New team  ', K.dim), ...field(tk, '', Math.min(30, inner - 13), async v => { DRAFT.set(tk, v); return make() }, 'its name, then Enter')])
+    if (et?.busy) rows.push([], [...sp(1), ...g(`◷ ${et.busy}`, K.dim)])
+    if (et?.error) rows.push([], ...ptext(et.error, inner - 2, K.alert).map(r => [...sp(1), ...r]))
+    return rows
   }
   // the FACES home's FILTER: on the left under the top row; its box lists visibility, then every tag
   const facesFilterSect = () => {
@@ -2147,8 +2180,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // a proposed change: what kind, the goal it is in, what it says, why, where it was read; ✓ writes it, ✕ drops it
   const changeBox = (ch: Change, w: number, from = ''): Row[] => {
     const inner = w - 2
-    // DISMISS, then ACCEPT (or START) at the right edge
-    const bs: Row = [...muted(`dis-${ch.id}`, 'Dismiss', () => changeAct($, c, ch, 'dismiss')),
+    // CLEAR, then ACCEPT (or START) at the right edge
+    const bs: Row = [...muted(`dis-${ch.id}`, 'Clear', () => changeAct($, c, ch, 'dismiss')),
       ...(ch.applies ? [...sp(1), ...link(`acc-${ch.id}`, ch.task ? ' START ' : ' ACCEPT ', K.wait, () => changeAct($, c, ch, 'accept'))] : [])]
     const rows: Row[] = [pbtns([...g(` ${changeLabel(ch).toUpperCase()}`, K.dim, true), ...(from ? g(`  from ${from}`, K.dark) : [])], bs, inner)]
     rows.push([])
@@ -2164,18 +2197,67 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (!ch.applies) rows.push(...ptext(`No longer fits the goals as they are${ch.whyNot ? `: ${ch.whyNot}` : ''}.`, inner, K.alert))
     return box(rows, w, K.wait)
   }
-  // the tab's proposals first, as one module: N PROPOSALS in yellow, each box saying where it came from
-  const propsTop = (ps: Prop[], fromOf: (p: Prop) => string) => {
+  // the tab's proposals first: N NEW − (open when the tab loads; + once closed), as on the goals home,
+  // each box saying where it came from. A closed tab is kept as `shut:<tab>:<face>` in propsOpen
+  const propsTop = (ps: Prop[], fromOf: (p: Prop) => string, tab: string) => {
     if (!ps.length) return
-    out.push([], [...sp(3), ...g(`${ps.length} PROPOSAL${ps.length === 1 ? '' : 'S'}`, K.wait, true)])
+    const sk = `shut:${tab}:${openF()?.alias ?? ''}`, shown = !(a.propsOpen ?? []).includes(sk)
+    out.push([], [...sp(3), ...btn(`props-${tab}`, `${ps.length} new ${shown ? '−' : '+'}`, false, async () => {
+      const o = new Set((await read($, app)).propsOpen ?? []); if (shown) o.add(sk); else o.delete(sk); await set($, { propsOpen: [...o] })
+    }, undefined, false, K.wait, K.btn)])
+    if (!shown) return void out.push([])
     const w = panelW(C, 'content')
     for (const p of ps) out.push([], ...(p.goal ? proposalBox(p.goal, w, fromOf(p)) : changeBox(p.change!, w, fromOf(p))).map(r => [...sp(PANEL_IN.content), ...r]))
     out.push([])
   }
+  // a GOALS tab, the one a face and a team both show: ADD GOAL on the left, the filter (all, blocked, open,
+  // done) and the count on the right, ADD GOAL's box in its place while open, then the goals' cards.
+  // owner: a face's alias or `team:<id>`, where a new goal goes and whose filter this is; w wide, lead cells in
+  const goalsTab = (owner: string, all: GoalInfo[], w: number, lead: number): Row[] => {
+    const rows: Row[] = []
+    const ff = a.faceFilter?.[owner] ?? 'all'
+    const listed = all.filter(y => !y.proposed)
+    const gs = listed.filter(y => ff === 'all' || (ff === 'achieved' ? y.achieved : ff === 'blocked' ? !y.achieved && y.waits.length > 0 : !y.achieved))
+    const filt: Row = a.filterOpen
+      // the choices touch: no gap between them
+      ? (['all', 'blocked', 'open', 'achieved'] as const).flatMap(v => [...(ff === v
+        ? btn(`gf-${v}`, FNAME[v], true, async () => { await set($, { filterOpen: false }) })
+        : link(`gf-${v}`, ` ${FNAME[v].toUpperCase()} `, K.dim, async () => { await set($, { faceFilter: { ...(a.faceFilter ?? {}), [owner]: v }, filterOpen: false }) }))])
+      : link('goal-filter', ` ${FNAME[ff].toUpperCase()} ▽ `, K.dim, async () => { await set($, { filterOpen: true }) })
+    const total = listed.length
+    const howMany = ff === 'all' ? `${total} goal${total === 1 ? '' : 's'}` : `${gs.length}/${total} goals`
+    // while the choices are open the count gives them its room
+    const filtRow: Row = total ? [...(a.filterOpen ? [] : [...g(howMany, K.dim), ...sp(2)]), ...filt, ...sp(lead)] : []
+    // while ADD GOAL is open its box takes this row's place, and the filter moves below it
+    if (!a.addGoal) rows.push([], right([...sp(lead), ...btn('add-goal', 'Add goal', false, async () => { await set($, { addGoal: true }) })], filtRow, w))
+    else {
+      const inner = panelW(w, 'content') - 2, gk = 'new-goal'
+      const add = async () => {
+        const v = (DRAFT.get(gk) ?? '').trim(); if (!v) return false
+        await set($, { busy: 'Adding the goal…', error: null })
+        const e = await newGoalFor($, c, owner, v)
+        if (owner.startsWith('team:')) await loadTeams($, c)
+        await set($, { busy: null, error: e })
+        if (e) return false
+        DRAFT.delete(gk); EDGEN.set(gk, (EDGEN.get(gk) ?? 0) + 1)
+        await set($, { addGoal: false, goalTyped: false })
+        return true
+      }
+      const box: Row[] = [[], ...ptext('What do you want to achieve? Write the outcome you want to be true in a single line below.', inner - 2, K.text).map(r => [...sp(1), ...r]), [],
+        [...sp(2), ...field(gk, '', inner - 4, async v => { DRAFT.set(gk, v); return add() }, 'the goal', true, undefined, 120)], [],
+        pbtns(a.busy ? g(` ${a.busy}`, K.dim) : [], a.busy ? [] : a.goalTyped ? btn('goal-add', 'Add', true, add) : g(' ADD ', K.dark, true, K.field), inner)]
+      rows.push([], ...panel(w, 'content', box, K.line, g(' ADD GOAL ', K.bright, true), xBtn('goal-close', async () => { DRAFT.delete(gk); await set($, { addGoal: false, goalTyped: false }) })))
+      if (filtRow.length) rows.push([], right([], filtRow, w))
+    }
+    rows.push([])
+    if (!a.addGoal && !listed.length) rows.push([...sp(lead + 1), ...g('No goals yet.', K.dark)])
+    rows.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), w, 2))
+    return rows
+  }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
     const titleOf = (id: string) => a.feeds.find(f => f.feed === id)?.title ?? ''
-    propsTop(propsOf(openF()).filter(p => p.tab === 'feeds'), p => titleOf(p.at))
+    propsTop(propsOf(openF()).filter(p => p.tab === 'feeds'), p => titleOf(p.at), 'feeds')
     const live = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
     const off = live.filter(f => f.status === 'disabled').length
     const more = a.feeds.filter(f => f.feed !== 'files' && (f.status === 'new' || f.status === 'skipped') && !f.problem)
@@ -2240,7 +2322,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const on = !!ff && ff.status !== 'new' && ff.status !== 'skipped'
     const paths = on ? a.filePaths ?? [] : []
     const busy = a.fileBusy ?? null
-    propsTop(propsOf(openF()).filter(p => p.tab === 'files'), p => p.at ? folderName(p.at) : '')
+    propsTop(propsOf(openF()).filter(p => p.tab === 'files'), p => p.at ? folderName(p.at) : '', 'files')
     out.push([], [...sp(3), ...(busy ? g(busy, K.dim) : btn('add-folder', '+ Add folder', false, () => addFolder($, c)))])
     out.push([])
     if (a.folderPick && a.trustPick === 'folder') {
@@ -2312,7 +2394,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     for (const f of order) out.push(...feedBox(f))
     for (const f of fs.filter(x => x.status === 'skipped' && !x.problem)) out.push(...feedBox({ ...f, status: 'new' }, true))
   }
-  // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or DISMISS (it is deleted)
+  // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or CLEAR (it is deleted)
   const proposalBox = (y: GoalInfo, w: number, from = ''): Row[] => {
     const inner = w - 2
     // ✎ opens its name and description to edit, in place; SAVE writes them, CANCEL leaves them
@@ -2391,7 +2473,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         }
         rows.push([], pbtns([], [...muted(`merge-pick-${ek}`, 'Choose myself', async () => { await set($, { merge: { ...m, step: 'pick', at: goal.number } }) }), ...sp(2),
           ...muted(`merge-talk-${ek}`, 'Discuss', discuss), ...sp(2),
-          ...(sg && m.suggestion!.same ? btn(`merge-drop-${ek}`, a.busy ?? 'Dismiss it', false, async () => { await set($, { merge: null, mergeQ: '' }); await proposalAct($, c, y, 'dismiss') }, undefined, false, K.ink, K.wait)
+          ...(sg && m.suggestion!.same ? btn(`merge-drop-${ek}`, a.busy ?? 'Clear it', false, async () => { await set($, { merge: null, mergeQ: '' }); await proposalAct($, c, y, 'dismiss') }, undefined, false, K.ink, K.wait)
             : sg ? btn(`merge-ok-${ek}`, a.busy ?? 'Place it there', false, () => place(sg.number), undefined, false, K.ink, K.wait) : [])], inner))
         return box(rows, w, K.wait)
       }
@@ -2411,7 +2493,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           ...btn(`merge-here-${ek}`, a.busy ?? 'Place it here', false, () => place(at.number), undefined, false, K.ink, K.wait)], inner))
       return box(rows, w, K.wait)
     }
-    const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Dismiss', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
+    const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Clear', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
       ...muted(`merge-${y.state}-${y.key}`, 'Merge', async () => { DRAFT.delete('merge-q'); await set($, { merge: { ek, step: 'find' }, mergeQ: '' }); await c.focus(fkey('merge-q')).catch(() => undefined) }), ...sp(2),
       ...btn(`spawn-${y.state}-${y.key}`, 'Spawn', false, () => proposalAct($, c, y, 'spawn'), undefined, false, K.ink, K.wait)]
     // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
@@ -2603,8 +2685,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           const body = d === 'loading' ? 'Reading the draft…' : 'error' in d ? (held ? `Held on ${held}: its text is read there.` : d.error) : d.body
           for (const l of body.split('\n').flatMap(l => wrap(l, IW - 4)).slice(0, 12)) rows.push([...sp(3), ...g(l, K.text)])
           rows.push([])
-          if (p.approved) rows.push(right([], [...g(`Approved: ${held ?? 'its machine'} sends it on its next check  `, K.dim), ...btn('discuss-draft', 'Discuss', false, discuss), ...sp(1)], VW - 4))
-          else rows.push(right([], [...g('Ready for you  ', K.wait), ...btn('send-draft', 'Send', false, () => sendDraft($, c, x.state, p.key, p.draft!), undefined, false, K.ink, K.wait), ...sp(2), ...btn('discuss-draft', 'Discuss', false, discuss), ...sp(1)], VW - 4))
+          rows.push(right([], [...g('Ready for you  ', K.wait), ...btn('send-draft', 'Send', false, () => sendDraft($, c, x.state, p.key, p.draft!), undefined, false, K.ink, K.wait), ...sp(2), ...btn('discuss-draft', 'Discuss', false, discuss), ...sp(1)], VW - 4))
         }
         else if (waits) {
           rows.push(right([], [...g(`Blocked on ${kind}  `, K.wait), ...btn('unblock-premise', 'Unblock', false, discuss, undefined, false, K.ink, K.wait), ...sp(1)], VW - 4))  // the box's full inside: the button ends one cell from its line
@@ -3599,7 +3680,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       // ~me's Share sits in its card, by ~me; its box opens under the card
       faceSect(() => { if (sh) shareSect(sh) }, 'card', shareBtn)
       // the rest in tabs: GOALS, SOURCES, DETAILS, FEEDS (sources, details and feeds are ~me's alone for now)
-      const tabs = ['goals', 'sources', 'feeds', 'files', 'details', 'tags', 'teams'] as NonNullable<App['faceTab']>[]
+      const tabs = ['goals', 'sources', 'feeds', 'files', 'details'] as NonNullable<App['faceTab']>[]
       const tab = tabs.includes(a.faceTab ?? 'goals') ? a.faceTab ?? 'goals' : 'goals'
       // the GOALS tab filters by the face's own filter, apart from the one in the top row
       const ff = a.faceFilter?.[f.alias] ?? 'all'
@@ -3609,63 +3690,19 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const filesOn = a.feeds.some(x => x.feed === 'files' && x.status !== 'new' && x.status !== 'skipped')
       const nfiles = filesOn ? (a.filePaths ?? []).length : 0
       const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-      const tabName = (t: string) => t
       // a tab's name is yellow when something in it needs the person: GOALS a goal blocked on them,
       // FEEDS and FILES proposals waiting. Under the pointer it inverts (dark letters on yellow)
       const waiting = propsOf(f)
       const needs = (t: string) => t === 'goals' ? f.goals.some(y => !y.proposed && !y.achieved && y.waits.some(w => w.kind === 'you'))
         : (t === 'feeds' || t === 'files') && waiting.some(p => p.tab === t)
-      const tabBtn = (t: string): Row => link(`tab-${t}`, ` ${tabName(t).toUpperCase()} `, needs(t) ? K.wait : K.dim,
-        async () => { await set($, { faceTab: t as NonNullable<App['faceTab']>, editing: null, addDetail: false, modePick: null }) }, needs(t))
-      out.push([], [...sp(3), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === tab
-        // selected: the grey ground every tab has; yellow letters when there is work in it
-        ? g(` ${tabName(t).toUpperCase()} `, needs(t) ? K.wait : K.bg, needs(t), K.dim)
-        : tabBtn(t))])],
-        [...sp(3), ...g(rp('─', Math.max(0, C - 6)), K.rule)])
-      if (tab === 'goals') {
-        // ADD GOAL on the left; the filter on the right (only once there are goals): the one shown and ▽, opening to all, open, done
-        const filt: Row = a.filterOpen
-          // the choices touch: no gap between them
-          ? (['all', 'blocked', 'open', 'achieved'] as const).flatMap(v => [...(ff === v
-            ? btn(`gf-${v}`, FNAME[v], true, async () => { await set($, { filterOpen: false }) })
-            : link(`gf-${v}`, ` ${FNAME[v].toUpperCase()} `, K.dim, async () => { await set($, { faceFilter: { ...(a.faceFilter ?? {}), [f.alias]: v }, filterOpen: false }) }))])
-          : link('goal-filter', ` ${FNAME[ff].toUpperCase()} ▽ `, K.dim, async () => { await set($, { filterOpen: true }) })
-        const total = f.goals.filter(y => !y.proposed).length
-        const howMany = ff === 'all' ? `${total} goal${total === 1 ? '' : 's'}` : `${gs.length}/${total} goals`
-        // while the choices are open the count gives them its room
-        const filtRow: Row = total ? [...(a.filterOpen ? [] : [...g(howMany, K.dim), ...sp(2)]), ...filt, ...sp(3)] : []
-        // while ADD GOAL is open its box takes this row's place, and the filter moves below it
-        if (!a.addGoal) out.push([], right([...sp(3), ...btn('add-goal', 'Add goal', false, async () => { await set($, { addGoal: true }) })], filtRow, C))
-        if (a.addGoal) {
-          const inner = panelW(C, 'content') - 2, gk = 'new-goal'
-          const add = async () => {
-            const v = (DRAFT.get(gk) ?? '').trim(); if (!v) return false
-            await set($, { busy: 'Adding the goal…', error: null })
-            const sid = f.stateId ?? await ensureState($, c)
-            if (!sid) { await set($, { busy: null }); return false }
-            const r = await hwai($, ['state:add', v, 'not yet', '--kind', 'goal', '--state-id', sid])
-            await set($, { busy: null, error: r.ok ? null : r.error })
-            if (!r.ok) return false
-            DRAFT.delete(gk); EDGEN.set(gk, (EDGEN.get(gk) ?? 0) + 1)
-            await set($, { addGoal: false, goalTyped: false }); await loadHome($, c)
-            return true
-          }
-          const rows: Row[] = [[], ...ptext('What do you want to achieve? Write the outcome you want to be true in a single line below.', inner - 2, K.text).map(r => [...sp(1), ...r]), [],
-            [...sp(2), ...field(gk, '', inner - 4, async v => { DRAFT.set(gk, v); return add() }, 'the goal', true, undefined, 120)], [],
-            pbtns(a.busy ? g(` ${a.busy}`, K.dim) : [], a.busy ? [] : a.goalTyped ? btn('goal-add', 'Add', true, add) : g(' ADD ', K.dark, true, K.field), inner)]
-          out.push([], ...panel(C, 'content', rows, K.line, g(' ADD GOAL ', K.bright, true), xBtn('goal-close', async () => { DRAFT.delete(gk); await set($, { addGoal: false, goalTyped: false }) })))
-          if (filtRow.length) out.push([], right([], filtRow, C))
-        }
-        out.push([])
-        if (!a.addGoal && !f.goals.length) out.push([...sp(4), ...g('No goals yet.', K.dark)])
-        out.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C, 2))
-      }
+      out.push([], ...tabBar(tabs, tab, 'tab', async t => {
+        await set($, { faceTab: t, editing: null, addDetail: false, modePick: null, propsOpen: (a.propsOpen ?? []).filter(k => !k.startsWith('shut:')) })
+      }, 3, C - 6, needs))
+      if (tab === 'goals') out.push(...goalsTab(f.alias, f.goals, C, 3))
       if (tab === 'sources') sourcesSect(true)
       if (tab === 'details') { out.push([]); faceSect(undefined, 'details') }
       if (tab === 'feeds') feedsSect()
       if (tab === 'files') filesSect()
-      if (tab === 'tags') tagsSect(f)
-      if (tab === 'teams') teamsSect(f)
       }
       out.push([])
       C = wide
@@ -3682,36 +3719,50 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       }, undefined, false, K.wait, K.btn)], [])
       if (shown) for (const y of props) inner.push(...proposalBox(y, C - 6).map(r => [...sp(1), ...r]), [])
       if (shown) for (const ch of chs) inner.push(...changeBox(ch, C - 6).map(r => [...sp(1), ...r]), [])
-      const gs = f.goals.filter(y => !y.proposed)
-      if (!gs.length) inner.push([...sp(2), ...g('No goals yet.', K.dark)])
+      const gs = f.goals.filter(y => !y.proposed && !y.achieved)   // the home shows goals still open
+      if (!gs.length) inner.push([...sp(2), ...g('No active goals.', K.dark)])
       inner.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C - 4, 1))  // one cell in from the line, one cell clear of the right line
       inner.push([])
     }
     // ⚙︎ beside the X: the face's settings, in a box above everything else on the board
     if (faceOpen && !isOpen && !a.openSource && a.faceSettings?.alias === f.alias) {
-      // drawn like ADD GOAL: the same panel, a blank row above and below, text one cell in from the title
-      // sized as the face's contents are: two columns wider, nested, then moved back one
-      const wide = C; C = wide - 2; NESTED = true
-      const fs = a.faceSettings, locked = !!a.face?.locked, iw = panelW(C, 'content') - 2
-      const txt = (t: string, fg: string) => ptext(t, iw - 2, fg).map(r => [...sp(1), ...r])
-      const head = (t: string, fg = K.bright) => g(`  ${t}`, fg, true)
-      const rows: Row[] = [[],
-        pbtns(head('Lock'), btn(`face-lock-${f.alias}`, locked ? 'Unlock' : 'Lock', false, () => faceAct($, c, f.alias, locked ? 'unlock' : 'lock')), iw),
-        ...txt(locked ? `~${f.alias} is locked: it still reads and chats, but nothing in it can change until you unlock it.`
-          : `Locking ~${f.alias} keeps it as it is: it still reads and chats, but its sources, goals and details cannot change until you unlock it.`, K.dim), []]
-      if (f.alias === 'me') rows.push(head('Delete'), ...txt('~me is your default face, it cannot be deleted.', K.dim))
-      else if (fs.confirmDelete) rows.push(head('Delete', K.alert), ...txt(`Delete ~${f.alias} for good? Its sources, goals and feeds go with it, and this cannot be undone.`, K.text), [],
-        pbtns([], [...muted(`face-del-no-${f.alias}`, 'Cancel', async () => { await set($, { faceSettings: { alias: f.alias } }) }), ...sp(2),
-          ...btn(`face-del-yes-${f.alias}`, a.busy ?? 'Confirm delete', false, () => faceAct($, c, f.alias, 'delete'), undefined, false, K.ink, K.alert)], iw))
-      else rows.push(pbtns(head('Delete'), muted(`face-del-${f.alias}`, 'Delete', async () => { await set($, { faceSettings: { alias: f.alias, confirmDelete: true } }) }), iw),
-        ...txt(`Deletes ~${f.alias} and everything in it, for good.`, K.dim))
-      rows.push([])
-      const sbox = panel(C, 'content', rows, K.line, g(' FACE SETTINGS ', K.bright, true), xBtn(`face-set-close-${f.alias}`, async () => { await set($, { faceSettings: null }) })).map(unindent)
-      C = wide; NESTED = false
+      const fs = a.faceSettings, locked = !!a.face?.locked
+      const sbox = settingsBox('FACE SETTINGS', `face-set-close-${f.alias}`, async () => { await set($, { faceSettings: null }) }, iw => {
+        const txt = (t: string, fg: string) => setTxt(iw, t, fg)
+        const head = setHead
+        const ed = fs.edit
+        const editBtn = (what: 'teams' | 'tags') => muted(`face-set-edit-${what}-${f.alias}`, 'Edit', async () => { await set($, { faceSettings: { alias: f.alias, edit: what } }) })
+        const doneBtn = muted(`face-set-done-${f.alias}`, 'Done', async () => { await set($, { faceSettings: { alias: f.alias } }) })
+        // editing teams or tags: only that, under its heading, with DONE back to the settings
+        if (ed === 'teams') return [pbtns(head('Teams'), doneBtn, iw), ...teamsRows(f, iw)]
+        if (ed === 'tags' && !locked) return [pbtns(head('Tags'), doneBtn, iw), ...tagsRows(f, iw)]
+        // viewing: each team opens the team, as N USERS + does; each tag shows the faces that have it
+        const myTeams = (a.teams ?? []).filter(t => t.faces.some(y => y.mine && y.alias === f.alias))
+        const teamChips = myTeams.map(t => [...btn(`face-team-${f.alias}-${t.id}`, t.name, false, async () => {
+          await set($, { filter: 'teams', page: 'home', open: null, openFace: null, selected: null, faceSettings: null, openTeam: t.id, teamTab: 'goals', teamSettings: null })
+        }, `Open ${t.name}`, true), ...sp(1)] as Row)
+        const tagChips = (f.tags ?? []).map(t => [...tagChip(t, `face-tag-${f.alias}-${t}`), ...sp(1)] as Row)
+        const rows: Row[] = [pbtns(head('Teams'), editBtn('teams'), iw),
+          ...(teamChips.length ? flow(teamChips, iw - 2, 2) : txt(`~${f.alias} is on no team.`, K.dark)), [],
+          pbtns(head('Tags'), locked ? [] : editBtn('tags'), iw),
+          ...(tagChips.length ? flow(tagChips, iw - 2, 2) : txt(`~${f.alias} has no tags.`, K.dark)), [],
+          [...sp(1), ...g(rp('─', Math.max(0, iw - 2)), K.rule)], [],
+          pbtns(head('Lock', K.dim), muted(`face-lock-${f.alias}`, locked ? 'Unlock' : 'Lock', () => faceAct($, c, f.alias, locked ? 'unlock' : 'lock')), iw),
+          ...txt(locked ? `~${f.alias} is locked: it still reads and chats, but nothing in it can change until you unlock it.`
+            : `Locking ~${f.alias} keeps it as it is: it still reads and chats, but its sources, goals and details cannot change until you unlock it.`, K.dim), []]
+        if (f.alias === 'me') rows.push(head('Delete', K.dim), ...txt('~me is your default face, it cannot be deleted.', K.dim))
+        else if (fs.confirmDelete) rows.push(head('Delete', K.alert), ...txt(`Delete ~${f.alias} for good? Its sources, goals and feeds go with it, and this cannot be undone.`, K.text), [],
+          pbtns([], [...muted(`face-del-no-${f.alias}`, 'Cancel', async () => { await set($, { faceSettings: { alias: f.alias } }) }), ...sp(2),
+            ...btn(`face-del-yes-${f.alias}`, a.busy ?? 'Confirm delete', false, () => faceAct($, c, f.alias, 'delete'), undefined, false, K.ink, K.alert)], iw))
+        else rows.push(pbtns(head('Delete', K.dim), muted(`face-del-${f.alias}`, 'Delete', async () => { await set($, { faceSettings: { alias: f.alias, confirmDelete: true } }) }), iw),
+          ...txt(`Deletes ~${f.alias} and everything in it, for good.`, K.dim))
+        return rows
+      })
       inner.unshift([], ...sbox)
     }
     // a locked face shows LOCKED in the gear's place; pressed, it opens the same settings
-    const gear: Row = [{ t: a.face?.locked ? ' LOCKED ' : ' ⚙︎ ', fg: K.faceText, bg: K.face, b: true, k: `face-set-${f.alias}`, name: 'Settings',
+    const nTeams = (a.teams ?? []).filter(t => t.faces.some(y => y.mine && y.alias === f.alias)).length
+    const gear: Row = [{ t: a.face?.locked ? ' LOCKED ' : nTeams ? ` ⚙︎ ${nTeams} TEAM${nTeams > 1 ? 'S' : ''} ` : ' ⚙︎ ', fg: K.faceText, bg: K.face, b: true, k: `face-set-${f.alias}`, name: 'Settings',
       on: async () => { await set($, { faceSettings: a.faceSettings?.alias === f.alias ? null : { alias: f.alias } }) } }]
     out.push([], ...panel(C, 'screen', inner, K.face, title, faceOpen && !isOpen && !a.openSource ? [...gear, ...sp(1), ...xBtn(`close-face-${f.alias}`, async () => { await set($, { faceSettings: null }); await openFace() }, K.faceText, K.face)]
       : !faceOpen && !isOpen ? [{ t: ' + ', fg: K.faceText, bg: K.face, b: true, k: `face-${f.alias}`, name: `Open ~${f.alias}`, on: openFace }] : undefined))
@@ -3727,10 +3778,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       await set($, { teamAct: { id, open: !e && note ? true : !!e, error: e, note: e ? null : note } })
     }
     // JOIN WITH CODE: the code an invitation email gave (shown once invites by email open)
-    if (EMAIL_INVITES) {
+    if (EMAIL_INVITES && !a.openTeam) {
       const jk = 'team-join-code'
       if (ta?.id === '' && ta.open) {
-        const rows: Row[] = [[...sp(1), ...g('Code  ', K.dim), ...field(jk, '', 24, async v => {
+        const rows: Row[] = [[...sp(1), ...g('Code  ', K.dim), ...field(jk, '', Math.max(12, Math.min(42, C - 18)), async v => {
           const code = v.trim(); if (!code) return false
           DRAFT.delete(jk); EDGEN.set(jk, (EDGEN.get(jk) ?? 0) + 1)
           await tact('', () => joinCode($, c, code), 'Taking the invite…', 'Invited. Join the team below by putting one of your faces on it.')
@@ -3740,11 +3791,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         if (ta.error) rows.push([], ...ptext(ta.error, C - 8, K.alert).map(r => [...sp(1), ...r]))
         if (ta.note) rows.push([], ...ptext(ta.note, C - 8, K.dim).map(r => [...sp(1), ...r]))
         out.push([], ...panel(C, 'content', [[], ...rows, []], K.line, g(' JOIN WITH CODE ', K.bright, true), xBtn('team-join-close', async () => { DRAFT.delete(jk); await set($, { teamAct: null }) })))
-      } else out.push([], [...sp(4), ...btn('team-join', 'Join with code', false, async () => { await set($, { teamAct: { id: '', open: true } }) })])
+      } else out.push([], [...sp(4), ...muted('team-join', 'Join with code', async () => { await set($, { teamAct: { id: '', open: true } }) })])
     }
     if (!ts) out.push([], [...sp(4), ...g('Loading your teams…', K.dark)])
     else if (!ts.length) out.push([], [...sp(4), ...g('No teams yet. NEW, then TEAM, makes one.', K.dark)])
     for (const t of ts ?? []) {
+      if (a.openTeam && a.openTeam !== t.id && (ts ?? []).some(y => y.id === a.openTeam)) continue
       const inner: Row[] = []
       const x = openGoal()
       const me = ta?.id === t.id ? ta : null
@@ -3759,42 +3811,162 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         out.push([], ...panel(C, 'screen', inner, K.line, g(` ${t.name.toUpperCase()} · INVITED `, K.wait, true)))
         continue
       }
+      const opened = a.openTeam === t.id
+      const gs = t.goals.filter(y => !y.proposed && !y.achieved)   // the home shows goals still open
+      const goalGrid = () => {
+        if (!gs.length) inner.push([...sp(2), ...g('No active goals.', K.dark)])
+        else inner.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C - 4, 1))
+      }
       if (x && t.states.some(y => y.id === x.state)) {
         const keep = out.length
         goalView(x, [...link(`crumb-team-${t.id}`, t.name, K.dim, async () => { await set($, { open: null, selected: null }) }, true), ...g(' › ', K.dark)], C - 4)
         inner.push(...out.splice(keep))
+      } else if (!opened) {
+        // on TEAMS: with no goals, the team's description; with goals, its first line (cut with …), then the
+        // goals as GOALS draws a face's: N NEW + (proposals) at the top, then every goal. N USERS + opens it
+        const props = t.goals.filter(y => y.proposed)
+        const chs = t.states.flatMap(st => a.changes?.[st.id] ?? [])
+        const desc = (t.description ?? '').trim()
+        if (!gs.length && !props.length && !chs.length) {
+          inner.push([], ...(desc ? desc.split('\n').flatMap(l => l.trim() ? wrap(l, C - 8) : ['']).map(l => [...sp(2), ...g(l, K.text)]) : [[...sp(2), ...g('No description.', K.dark)]]))
+          inner.push([], [...sp(2), ...g('No active goals.', K.dark)], [])
+        } else {
+          if (desc) {
+            // the first line whole if it fits and is all there is; otherwise cut to the row, ending in …
+            const first = desc.split('\n')[0]!.trim(), w = C - 8, whole = !desc.includes('\n') && len(first) <= w
+            inner.push([], [...sp(2), ...g(whole ? first : [...first].slice(0, w - 1).join('') + '…', K.dim)])
+          }
+          const nProps = props.length + chs.length
+          const pk = `team-${t.id}`, shown = (a.propsOpen ?? []).includes(pk)
+          if (nProps) inner.push([], [...sp(2), ...btn(`props-${pk}`, `${nProps} new ${shown ? '−' : '+'}`, false, async () => {
+            const o = new Set((await read($, app)).propsOpen ?? []); if (shown) o.delete(pk); else o.add(pk); await set($, { propsOpen: [...o] })
+          }, undefined, false, K.wait, K.btn)], [])
+          else inner.push([])
+          if (shown) for (const y of props) inner.push(...proposalBox(y, C - 6).map(r => [...sp(1), ...r]), [])
+          if (shown) for (const ch of chs) inner.push(...changeBox(ch, C - 6).map(r => [...sp(1), ...r]), [])
+          goalGrid()
+          inner.push([])
+        }
       } else {
-        const gs = t.goals.filter(y => !y.proposed)
-        inner.push([], [...sp(2), ...g('GOALS', K.dim, true)])
-        if (!gs.length) inner.push([...sp(2), ...g(t.states.length ? 'No goals yet.' : 'No state yet: NEW, then GOAL, gives the team one.', K.dark)])
-        else inner.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C - 4, 1))
-        inner.push([], [...sp(2), ...g('FACES', K.dim, true)])
-        // your own faces open as cards do; a partner's face shows its card only
-        const fcs: FaceInfo[] = t.faces.map(tf => (tf.mine ? a.faces.find(f => f.alias === tf.alias) : undefined)
-          ?? { alias: tf.alias, name: tf.alias, specialty: '', stateId: null, shared: [], goals: [], tags: [] })
-        if (!fcs.length) inner.push([...sp(2), ...g('No faces yet.', K.dark)])
-        else inner.push(...grid(fcs.map(f => card(f, 25, t.faces.find(y => y.alias === f.alias)?.mine ?? false)), C - 4, 3))
-        if (t.manager) {
-          // INVITE: a username, or an email (sent a code); open invites, each withdrawn with ✕
-          const ik = `team-invite-${t.id}`
-          inner.push([], [...sp(2), ...g('INVITES', K.dim, true)])
-          const pend = (t.invites ?? []).map(v => [...btn(`team-uninv-${v.id}`, `${v.to} ✕`, true, () => tact(t.id, () => teamUninvite($, c, t.id, v.id), 'Withdrawing…'), `Withdraw the invite to ${v.to}`, true), ...sp(1)] as Row)
-          if (pend.length) inner.push(...flow(pend, C - 8, 1).map(r => [...sp(2), ...r]))
-          if (me?.open) {
-            inner.push([...sp(2), ...g('Invite  ', K.dim), ...field(ik, '', Math.min(36, C - 20), async v => {
-              const to = v.trim(); if (!to) return false
-              DRAFT.delete(ik); EDGEN.set(ik, (EDGEN.get(ik) ?? 0) + 1)
-              await tact(t.id, () => teamInvite($, c, t.id, to), 'Inviting…', to.includes('@') ? `Invited ${to}: a code is emailed to them.` : `Invited @${to.replace(/^@/, '')}: they see it under TEAMS.`)
-              return true
-            }, EMAIL_INVITES ? 'a username or an email, then Enter' : 'a username, then Enter'), ...sp(1), ...xBtn(`team-invite-close-${t.id}`, async () => { DRAFT.delete(ik); await set($, { teamAct: null }) })])
-            if (me.busy) inner.push([...sp(2), ...g(`◷ ${me.busy}`, K.dim)])
-            if (me.error) inner.push(...ptext(me.error, C - 8, K.alert).map(r => [...sp(2), ...r]))
-            if (me.note) inner.push(...ptext(me.note, C - 8, K.dim).map(r => [...sp(2), ...r]))
-          } else inner.push([...sp(2), ...btn(`team-invite-${t.id}`, 'Invite', false, async () => { await set($, { teamAct: { id: t.id, open: true } }) })])
+        // the open team: its description, then GOALS and FACES as tabs
+        const tab = a.teamTab ?? 'goals'
+        // Description, as a face's: the manager's ✎ turns it into a field, ↵ (or Return) saves it
+        const dk = `team-desc-${t.id}`, W = C - 8, d = t.description ?? ''
+        const saveDesc = async (v: string) => {
+          const r = await hwai($, ['group:edit', t.id, '--description', v.trim()])
+          if (!r.ok) { await set($, { error: r.error ?? 'Could not save the description.' }); return false }
+          await loadTeams($, c)
+          return true
+        }
+        const dpen: Row = !t.manager ? [] : a.editing === dk
+          ? link(`ed-ok-${dk}`, ' ↵', K.dim, async () => { const v = DRAFT.get(dk); if (v === undefined || await saveDesc(v)) { GROWN.clear(); await set($, { editing: null, editRows: null }) } }).map(z => ({ ...z, name: 'Save' }))
+          : link(`ed-pen-${dk}`, ' ✎', K.dark, async () => { await openEdit(dk) }).map(z => ({ ...z, name: 'Edit description' }))
+        inner.push([], [...sp(2), ...label(dk, 'Description'), ...dpen])
+        if (a.editing === dk) inner.push([...sp(2), ...field(dk, d, W, saveDesc, '', true)])
+        else for (const l of d ? d.split('\n').flatMap(p => p.trim() ? wrap(p, W) : ['']) : ['No description.']) inner.push([...sp(2), ...g(l, d ? K.text : K.dark)])
+        inner.push([])
+        const tabs = ['goals', 'users'] as const
+        const waitsOnYou = t.goals.some(y => !y.proposed && !y.achieved && y.waits.some(w => w.kind === 'you'))
+        inner.push(...tabBar(tabs, tab, `team-tab-${t.id}`, async tb => { await set($, { teamTab: tb, addGoal: false, filterOpen: false }) }, 2, C - 8, tb => tb === 'goals' && waitsOnYou))
+        if (tab === 'goals') inner.push(...goalsTab(`team:${t.id}`, t.goals, C - 4, 2))
+        else {
+          inner.push([])
+          // USERS: each member, and N FACES + opening the faces it brought (your own open as cards do;
+          // a partner's shows its card only). A face someone else put there is under no one: last
+          const cardOf = (tf: TeamFace) => card((tf.mine ? a.faces.find(f => f.alias === tf.alias) : undefined)
+            ?? { alias: tf.alias, name: tf.alias, specialty: '', stateId: null, shared: [], goals: [], tags: [] }, 25, tf.mine)
+          const group = (k: string, who: Row, fs: TeamFace[]) => {
+            const shown = (a.propsOpen ?? []).includes(k)
+            const b: Row = fs.length ? btn(k, `${fs.length} FACE${fs.length === 1 ? '' : 'S'} ${shown ? '−' : '+'}`, false, async () => {
+              const o = new Set((await read($, app)).propsOpen ?? []); if (shown) o.delete(k); else o.add(k); await set($, { propsOpen: [...o] })
+            }) : g('no faces', K.dark)
+            inner.push(pbtns([...sp(2), ...who], [...b, ...sp(1)], C - 4))
+            if (shown && fs.length) inner.push([], ...grid(fs.map(cardOf), C - 4, 3))
+            inner.push([])
+          }
+          // until the server names each user's faces: yours are yours, the rest wait below
+          const users = t.users ?? (who ? [{ username: who, manager: !!t.manager, faces: t.faces.filter(y => y.mine).map(y => y.uid) }] : [])
+          const placed = new Set(users.flatMap(u => u.faces))
+          // ADD USER (an admin's): a box in its place, to invite by username or email, with the open invites
+          if (t.manager) {
+            if (a.teamAdd === t.id) {
+              const ik = `team-invite-${t.id}`, bw = C - 6, iw = bw - 4
+              const pend = (t.invites ?? []).map(v => [...btn(`team-uninv-${v.id}`, `${v.to} ✕`, false, () => tact(t.id, () => teamUninvite($, c, t.id, v.id), 'Withdrawing…'), `Withdraw the invite to ${v.to}`, true), ...sp(1)] as Row)
+              const rows: Row[] = [[], [...sp(1), ...g('Invite  ', K.dim), ...field(ik, '', Math.max(12, Math.min(40, iw - 10)), async v => {
+                const to = v.trim(); if (!to) return false
+                DRAFT.delete(ik); EDGEN.set(ik, (EDGEN.get(ik) ?? 0) + 1)
+                await tact(t.id, () => teamInvite($, c, t.id, to), 'Inviting…', to.includes('@') ? `Invited ${to}: a code is emailed to them (if it does not arrive, it may be in spam).` : `Invited @${to.replace(/^@/, '')}: they see it under TEAMS.`)
+                return true
+              }, EMAIL_INVITES ? 'a username or an email, then Enter' : 'a username, then Enter')]]
+              if (me?.busy) rows.push([], [...sp(1), ...g(`◷ ${me.busy}`, K.dim)])
+              if (me?.error) rows.push([], ...ptext(me.error, iw, K.alert).map(r => [...sp(1), ...r]))
+              if (me?.note) rows.push([], ...ptext(me.note, iw, K.dim).map(r => [...sp(1), ...r]))
+              rows.push([], ...ptext(pend.length ? 'Open invites, press one to withdraw it.' : 'No open invites.', iw, K.dim).map(r => [...sp(1), ...r]))
+              if (pend.length) rows.push(...flow(pend, iw - 2, 1))
+              rows.push([])
+              inner.push(...box(rows, bw, K.line, g(' ADD USER ', K.bright, true), xBtn(`team-add-close-${t.id}`, async () => { await set($, { teamAdd: null, teamAct: null }) })).map(r => [...sp(1), ...r]), [])
+            } else inner.push([...sp(2), ...btn(`team-add-${t.id}`, 'Add user', false, async () => { await set($, { teamAdd: t.id, teamAct: null }) })], [])
+          }
+          for (const u of users) group(`team-user-${t.id}-${u.username ?? ''}`,
+            [...g(u.username ? `@${u.username}` : 'a closed account', u.username ? K.bright : K.dark, true), ...(u.manager ? g(' (admin)', K.dim) : [])],
+            u.faces.map(id => t.faces.find(y => y.uid === id)).filter((y): y is TeamFace => !!y))
+          const rest = t.faces.filter(y => !placed.has(y.uid))
+          if (rest.length) group(`team-user-${t.id}-*`, g(users.length ? 'Added, not yet shared by their owners' : 'Faces', K.dim, true), rest)
+          if (!t.faces.length && !users.length) inner.push([...sp(2), ...g('No users yet.', K.dark)])
         }
         inner.push([])
+        // ⚙︎ beside the X: the team's settings, a box above the rest: invites and delete (the manager's), else a note
+        const ts2 = a.teamSettings?.id === t.id ? a.teamSettings : null
+        if (ts2) {
+          const sbox = settingsBox('TEAM SETTINGS', `team-set-close-${t.id}`, async () => { await set($, { teamSettings: null }) }, iw => {
+          const txt = (v: string, fg: string) => setTxt(iw, v, fg)
+          const head = setHead
+          const rows: Row[] = []
+          {
+            const users = t.users ?? (who ? [{ username: who, manager: !!t.manager, faces: t.faces.filter(y => y.mine).map(y => y.uid) }] : [])
+            const aliasesOf = (u: { faces: string[] }) => u.faces.map(id => t.faces.find(y => y.uid === id)?.alias).filter((x): x is string => !!x)
+            const userRow = (u: { username: string | null; manager: boolean; faces: string[] }) => {
+              const name = u.username ?? ''
+              const nm = g(`  ${u.username ? `@${u.username}` : 'a closed account'}${u.username === who ? ' (you)' : ''}`, K.text)
+              if (!u.username || u.username === who) { rows.push(nm); return }
+              const open = ts2.edit === name
+              rows.push(pbtns(nm, muted(`team-user-edit-${t.id}-${name}`, open ? 'Done' : 'Edit', async () => { await set($, { teamSettings: { id: t.id, edit: open ? undefined : name } }) }), iw))
+              if (!open) return
+              if (ts2.confirmRemove === name) {
+                rows.push(...txt(`Take @${name} off ${t.name}? Their ${u.faces.length === 1 ? 'face comes' : 'faces come'} off the team, and they are no longer shared through it.`, K.text),
+                  pbtns([], [...muted(`team-rm-no-${t.id}-${name}`, 'Cancel', async () => { await set($, { teamSettings: { id: t.id, edit: name } }) }), ...sp(2),
+                    ...btn(`team-rm-yes-${t.id}-${name}`, me?.busy ?? 'Remove', false, () => tact(t.id, () => teamRemoveUser($, c, t.id, name, aliasesOf(u)), 'Removing…'), undefined, false, K.ink, K.alert)], iw), [])
+              } else rows.push(pbtns([], [...muted(`team-rm-${t.id}-${name}`, 'Remove from team', async () => { await set($, { teamSettings: { id: t.id, edit: name, confirmRemove: name } }) }), ...sp(2),
+                ...muted(`team-adm-${t.id}-${name}`, u.manager ? 'Make member' : 'Make admin', () => tact(t.id, () => teamAdmin($, c, t.id, name, !u.manager), u.manager ? 'Changing…' : 'Promoting…'))], iw), [])
+            }
+            const admins = users.filter(u => u.manager), members = users.filter(u => !u.manager)
+            rows.push(head('Admins'))
+            admins.forEach(userRow)
+            rows.push([], head('Members'))
+            if (!members.length) rows.push(...txt('No other members yet. ADD USER, on USERS, invites someone.', K.dark))
+            members.forEach(userRow)
+            if (me?.busy) rows.push([], [...sp(2), ...g(`◷ ${me.busy}`, K.dim)])
+            if (me?.error) rows.push([], ...txt(me.error, K.alert))
+            rows.push([], [...sp(1), ...g(rp('─', Math.max(0, iw - 2)), K.rule)], [])
+            if (ts2.confirmDelete) rows.push(head('Delete', K.alert), ...txt(`Delete ${t.name} for good? Its faces stay with their owners, and are no longer shared through it.`, K.text), [],
+              pbtns([], [...muted(`team-del-no-${t.id}`, 'Cancel', async () => { await set($, { teamSettings: { id: t.id } }) }), ...sp(2),
+                ...btn(`team-del-yes-${t.id}`, me?.busy ?? 'Confirm delete', false, () => tact(t.id, () => deleteTeam($, c, t.id), 'Deleting…'), undefined, false, K.ink, K.alert)], iw))
+            else rows.push(pbtns(head('Delete', K.dim), muted(`team-del-${t.id}`, 'Delete', async () => { await set($, { teamSettings: { id: t.id, confirmDelete: true } }) }), iw),
+              ...txt('Deletes the team. A team that holds goals cannot be deleted.', K.dim))
+          }
+          return rows
+          })
+          inner.unshift([], ...sbox)
+        }
       }
-      out.push([], ...panel(C, 'screen', inner, K.line, g(` ${t.name.toUpperCase()} `, K.bright, true)))
+      // until the API names each face's owner: your faces count as one account
+      const n = t.members ?? (t.faces.some(y => y.mine) ? 1 : 0) + t.faces.filter(y => !y.mine).length
+      const right: Row = opened
+        ? [...(t.manager ? [{ t: ' ⚙︎ ', fg: K.text, bg: K.field, b: true, k: `team-set-${t.id}`, name: 'Team settings', on: async () => { await set($, { teamSettings: a.teamSettings?.id === t.id ? null : { id: t.id } }) } },
+          ...sp(1)] : []), ...xBtn(`team-close-${t.id}`, async () => { await set($, { openTeam: null, teamSettings: null, teamAct: null, open: null, selected: null }) })]
+        : [{ t: ` ${n} USER${n === 1 ? '' : 'S'} + `, fg: K.text, bg: K.field, b: true, k: `team-open-${t.id}`, name: `Open ${t.name}`,
+          on: async () => { await set($, { openTeam: t.id, teamTab: 'goals', teamSettings: null, teamAct: null }) } }]
+      out.push([], ...panel(C, 'screen', inner, K.line, g(` ${t.name.toUpperCase()} `, K.bright, true), right))
     }
   }
   if (view === 'faces' && !focus && a.faces.length) {

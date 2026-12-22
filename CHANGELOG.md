@@ -4,6 +4,17 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.2
+
+- A team's GOALS tab works like a face's: ADD GOAL, the filter, and GOALS turns yellow when a team goal waits on you.
+- Team pages: USERS lists each person with the faces they brought (N FACES +, folding), ADD USER invites from there, and TEAM SETTINGS shows only to a team's admins, with Make admin and Make member (needs the next hwai release).
+- Safer: names, titles and paths you or your feeds write are passed to commands as plain text, never run. Drafts are no longer sent in the background: an agent saves a draft, and you send it.
+- A connector feed is read by one agent at a time, even after a reload.
+
+## 0.10.1
+
+- Invite to a team by email as well as by username: the address is sent a code. JOIN WITH CODE, under TEAMS, takes it. An address is emailed for a team at most once in 10 days. If the email does not arrive, it may be in spam.
+
 ## 0.10.0
 
 - TEAMS on home, beside GOALS and FACES: each team you are on, with its goals and its faces.
