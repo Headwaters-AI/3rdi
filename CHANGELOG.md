@@ -4,6 +4,11 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.10
+
+- A selected premise shows in the colour a task on it would take, and its TASK button is that colour.
+- Task colours never repeat: each task keeps its colour while it runs, and a new one takes the first free colour. The design's six come first, then more in the same style.
+
 ## 0.10.9
 
 - On a goal's map, a premise drawn in half cells can be hovered and pressed like any other, and lights by changing colour, keeping its shape.

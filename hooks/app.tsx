@@ -21,6 +21,35 @@ export const K = {
   feedLine: '#5e6a6e',
 }
 export const TASKS = ['#d9a86c', '#8fc1a9', '#9a8fd1', '#b77a9c', '#c3a9d9', '#a9c48a']
+// a task's colour: the design board's six (--task-1..6), then more in their manner: soft, mid-light, each a
+// golden-angle turn of hue from the last, kept away from the blocked lime and the error salmon
+const hex = (h: number, sat: number, l: number) => {
+  const a = sat * Math.min(l, 1 - l), f = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))) }
+  return `#${[f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, '0')).join('')}`
+}
+export const taskColor = (i: number): string => {
+  if (i < TASKS.length) return TASKS[i]!
+  let h = 25, n = TASKS.length
+  for (;;) { h = (h + 137.508) % 360; if (h < 22 || h > 345 || (h > 58 && h < 100)) continue; if (n++ === i) return hex(h, 0.38, 0.66) }
+}
+// which colour each tasked premise of a state holds: one it keeps while tasked, the lowest free one when it
+// is tasked, given back when its task ends; never two alike. Keyed by the premise's key
+const TASK_SLOTS = new Map<string, Map<string, number>>()
+export function taskSlots(state: string, keys: string[]): Map<string, number> {
+  const was = TASK_SLOTS.get(state) ?? new Map<string, number>()
+  const now = new Map<string, number>()
+  for (const k of keys) if (was.has(k)) now.set(k, was.get(k)!)
+  const used = new Set(now.values())
+  for (const k of keys) if (!now.has(k)) { let n = 0; while (used.has(n)) n++; now.set(k, n); used.add(n) }
+  TASK_SLOTS.set(state, now)
+  return now
+}
+// the colour the next task in a state would take: shown on a selected premise and its TASK button
+export const nextTaskColor = (state: string): string => {
+  const used = new Set(TASK_SLOTS.get(state)?.values() ?? [])
+  let n = 0; while (used.has(n)) n++
+  return taskColor(n)
+}
 const FEEDS_GOAL = 'all feeds up to date'
 const STAGES = 4
 // Set-up is kept on the server, as a goal in ~me's state with one part per step, so any computer signed in to
@@ -406,13 +435,14 @@ const awaitKind = (aw: string): 'you' | 'env' | 'test' =>
 export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
   const ps = items.filter(x => x.type === 'premise')
   const tops = ps.filter(x => x.role === 'goal' && !x.parent && x.key !== FEEDS_GOAL && x.key !== SETUP_GOAL)
+  const slots = taskSlots(stateId, ps.filter(x => x.tasked_to && x.truth !== 'proved').map(x => x.key))
   return tops.map(top => {
     // a proposed goal has no number (it is not in the proof): it is its own one node
     const under = top.number == null ? [top] : ps.filter(x => x.number != null && (x.number === top.number || x.number.startsWith(`${top.number}.`)))
     // a task colours its premise and everything under it; each tasked branch its own colour
     const tasked = under.filter(x => x.tasked_to && x.truth !== 'proved')
     const colorOf = new Map<string, string>()
-    tasked.forEach((x, i) => { for (const y of under) if (y.number === x.number || y.number.startsWith(`${x.number}.`)) colorOf.set(y.number, TASKS[i % TASKS.length]!) })
+    tasked.forEach(x => { for (const y of under) if (y.number === x.number || y.number.startsWith(`${x.number}.`)) colorOf.set(y.number, taskColor(slots.get(x.key) ?? 0)) })
     // a premise whose value points at a draft (hwai feed:send) holds a message waiting to be sent
     const draftOf = (v: unknown) => v && typeof v === 'object' && typeof (v as { draft?: unknown }).draft === 'string'
       ? { draft: (v as { draft: string }).draft } : {}
@@ -2728,10 +2758,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const padTop = Math.max(0, Math.floor((MIN_H - shown.length) / 2))
     // two more rows of room above and below the drawing
     for (let i = 0; i < padTop + 2; i++) out.push([])
+    // a selected premise that is not tasked shows in the colour a task on it would take (its TASK button's
+    // colour), so it stands out and never reads as done; its tasked parts and blocked diamonds keep theirs
+    const tasked = new Set(x.nodes.filter(n => n.color).map(n => n.number))
+    const pick = sel && !tasked.has(sel) ? nextTaskColor(x.state) : null
     for (const line of shown) {
       out.push([...sp(3), ...line.map((s): Sg => {
         const faded = !inSel(s.node)
-        const fg = faded ? K.rule : s.color
+        const fg = faded ? K.rule : pick && s.node && !tasked.has(s.node) && !/[◆ᗧᗣ]/.test(s.text) ? pick : s.color
         // a ground of its own (a blocked step's task colour behind its diamonds), faded like the ink
         const bg = s.bg && !faded ? s.bg : undefined
         // a premise is a button: pressing it selects it
@@ -2864,7 +2898,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           }
           const acts: Row = p.truth === 'proved' ? []
             : held ? [...g(`Tasked to ${held.who}  `, held.color), ...btn('release-premise', 'Release', false, release), ...sp(2)]
-            : [...btn('task-premise', 'Task', false, task), ...sp(2)]
+            : [...btn('task-premise', 'Task', false, task, undefined, false, K.ink, nextTaskColor(x.state)), ...sp(2)]
           rows.push(right([], [...acts, ...btn('discuss-premise', 'Discuss', false, talk), ...sp(1)], VW - 4))
         }
         out.push([])
