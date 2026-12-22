@@ -1141,9 +1141,11 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
     }
   }
   const d = await hwai($, ['state:delete', y.key, '--state-id', y.state])
-  await set($, { busy: null, spawnPick: null, error: d.ok ? null : `It is in ${where}, but the proposal could not be cleared here: ${d.error ?? ''}` })
+  // the goals and the team are read again while it still says Spawning, so the page shows it in one step
+  await set($, { busy: `Spawning into ${where}: showing it…` })
   await reloadGoals($, c, y.state)
   await loadTeams($, c)
+  await set($, { busy: null, spawnPick: null, error: d.ok ? null : `It is in ${where}, but the proposal could not be cleared here: ${d.error ?? ''}` })
 }
 // MERGE: a proposal joins a goal already there, with its parts, at one of its premises: as a part of it
 // (AND) or as another way to it (OR), whichever that premise already is. A proposal cannot move, so it is
