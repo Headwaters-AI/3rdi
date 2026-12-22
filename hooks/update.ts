@@ -59,7 +59,8 @@ const between = (all: Notes[], p: Pair) => all.filter(n => later(n.version, p.ha
 async function sh($: Api, script: string, timeoutMs: number) {
   const hw = await hwPath($)
   const bin = hw.startsWith('/') ? hw.replace(/\/[^/]+$/, '') : ''
-  return $.process.run(['sh', '-c', (bin ? `export PATH="${bin}:$PATH"; ` : '') + script], { timeoutMs })
+  // the folder goes in as an argument ($1), never into the script's text
+  return $.process.run(['sh', '-c', (bin ? 'export PATH="$1:$PATH"; ' : '') + script, 'sh', bin], { timeoutMs })
 }
 
 const MARKET = '"$HOME/.claude/plugins/marketplaces/3rdi"'

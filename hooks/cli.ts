@@ -24,7 +24,7 @@ export async function ensureCli($: Api): Promise<string | null> {
   const at = npm?.stdout.trim() ?? ''
   if (!at.startsWith('/')) return '3rdI needs Node.js 18 or newer for the hwai CLI. Install it from nodejs.org, then press this again.'
   const dir = at.replace(/\/[^/]+$/, '')
-  const r = await $.process.run(['sh', '-c', `export PATH="${dir}:$PATH"; npm i -g @headwaters-ai/cli@latest`], { timeoutMs: 300_000 }).catch(() => null)
+  const r = await $.process.run(['sh', '-c', 'export PATH="$1:$PATH"; npm i -g @headwaters-ai/cli@latest', 'sh', dir], { timeoutMs: 300_000 }).catch(() => null)
   resetHwPath()
   if (!r || r.exitCode !== 0 || !(await hwPath($)).startsWith('/')) return 'The hwai CLI could not be installed. Run: npm i -g @headwaters-ai/cli'
   return null
