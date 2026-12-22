@@ -1120,13 +1120,25 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
       queue.push(k.key)
     }
   }
-  const p = await hwai($, ['state:propose', '--state-id', y.state, '--ops', '-', '--target', at.sid, '--why', `spawned into ${where}`], 60_000, JSON.stringify(ops))
-  if (!p.ok) return fail(/Nonexistent flag|--target/i.test(p.error ?? '') ? 'SPAWN into a team needs a newer hwai CLI: update it on your account page (your @name, top right).' : p.error ?? `Could not put it into ${where}.`)
-  const pid = String((p.data?.proposal as { id?: string } | undefined)?.id ?? '')
-  const ok = await hwai($, ['state:proposals', '--state-id', y.state, '--accept', pid])
-  if (!ok.ok) {
-    await hwai($, ['state:proposals', '--state-id', y.state, '--dismiss', pid])
-    return fail(ok.error ?? `${where} did not take it.`)
+  // a proposal holds at most 20 writes: a bigger goal goes in batches, the goal first, each part after
+  // what holds it. What the team already has is left out, so SPAWN again after a failure sends the rest
+  const there = await hwai($, ['state:get', '--state-id', at.sid])
+  const have = new Set(((there.data?.data as Item[] | undefined) ?? []).map(x => x.key))
+  const todo = ops.filter(o => !have.has(String(o.item.key)))
+  const sent = ops.length - todo.length
+  for (let i = 0; i < todo.length; i += 20) {
+    const batch = todo.slice(i, i + 20)
+    const done = sent + i
+    if (todo.length > 20) await set($, { busy: `Spawning into ${where}: ${done} of ${ops.length} parts…` })
+    const part = done ? `${done} of ${ops.length} parts are in ${where}; SPAWN again to send the rest. ` : ''
+    const p = await hwai($, ['state:propose', '--state-id', y.state, '--ops', '-', '--target', at.sid, '--why', `spawned into ${where}`], 60_000, JSON.stringify(batch))
+    if (!p.ok) return fail(/Nonexistent flag|--target/i.test(p.error ?? '') ? 'SPAWN into a team needs a newer hwai CLI: update it on your account page (your @name, top right).' : part + (p.error ?? `Could not put it into ${where}.`))
+    const pid = String((p.data?.proposal as { id?: string } | undefined)?.id ?? '')
+    const ok = await hwai($, ['state:proposals', '--state-id', y.state, '--accept', pid])
+    if (!ok.ok) {
+      await hwai($, ['state:proposals', '--state-id', y.state, '--dismiss', pid])
+      return fail(part + (ok.error ?? `${where} did not take it.`))
+    }
   }
   const d = await hwai($, ['state:delete', y.key, '--state-id', y.state])
   await set($, { busy: null, spawnPick: null, error: d.ok ? null : `It is in ${where}, but the proposal could not be cleared here: ${d.error ?? ''}` })
@@ -2466,6 +2478,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     for (const f of fs.filter(x => x.status === 'skipped' && !x.problem)) out.push(...feedBox({ ...f, status: 'new' }, true))
   }
   // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or CLEAR (it is deleted)
+  // what a box's action is doing, or why it failed: a line under its buttons, wrapped, never in a button
+  const working = (inner: number): Row[] => a.busy ? [[], ...ptext(`◷ ${a.busy}`, inner, K.dim)]
+    : a.error ? [[], ...ptext(a.error, inner, K.alert)] : []
   const proposalBox = (y: GoalInfo, w: number, from = ''): Row[] => {
     const inner = w - 2
     // the face it was proposed for, and the teams that face is on: where SPAWN can put it
@@ -2491,7 +2506,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const W = inner - 2
       const rows: Row[] = [[...sp(1), ...g('Goal', K.dim)], [...sp(1), ...field(ek, y.key, W, async v => { DRAFT.set(ek, v); await c.focus(fkey(dk)).catch(() => undefined); return false }, 'the goal', true, undefined, 200)], [],
         [...sp(1), ...g('Description', K.dim)], [...sp(1), ...field(dk, y.description, W, async v => { DRAFT.set(dk, v); return false }, 'why, from what was found', true, undefined, 2000)], [],
-        pbtns([], [...muted(`cancel-${ek}`, 'Cancel', cancel), ...sp(2), ...btn(`save-${ek}`, a.busy ?? 'Save', false, save, undefined, false, K.ink, K.wait)], inner)]
+        pbtns([], [...muted(`cancel-${ek}`, 'Cancel', cancel), ...sp(2), ...btn(`save-${ek}`, 'Save', false, save, undefined, false, K.ink, K.wait)], inner), ...working(inner)]
       return box(rows, w, K.wait)
     }
     const edit = link(`pen-${ek}`, ' ✎ ', K.dim, async () => { DRAFT.delete(dk); EDGEN.set(dk, (EDGEN.get(dk) ?? 0) + 1); await openEdit(ek) }).map(x => ({ ...x, name: `Edit ${y.key}` }))
@@ -2547,8 +2562,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         }
         rows.push([], pbtns([], [...muted(`merge-pick-${ek}`, 'Choose myself', async () => { await set($, { merge: { ...m, step: 'pick', at: goal.number } }) }), ...sp(2),
           ...muted(`merge-talk-${ek}`, 'Discuss', discuss), ...sp(2),
-          ...(sg && m.suggestion!.same ? btn(`merge-drop-${ek}`, a.busy ?? 'Clear it', false, async () => { await set($, { merge: null, mergeQ: '' }); await proposalAct($, c, y, 'dismiss') }, undefined, false, K.ink, K.wait)
-            : sg ? btn(`merge-ok-${ek}`, a.busy ?? 'Place it there', false, () => place(sg.number), undefined, false, K.ink, K.wait) : [])], inner))
+          ...(sg && m.suggestion!.same ? btn(`merge-drop-${ek}`, 'Clear it', false, async () => { await set($, { merge: null, mergeQ: '' }); await proposalAct($, c, y, 'dismiss') }, undefined, false, K.ink, K.wait)
+            : sg ? btn(`merge-ok-${ek}`, 'Place it there', false, () => place(sg.number), undefined, false, K.ink, K.wait) : [])], inner), ...working(inner))
         return box(rows, w, K.wait)
       }
       // PICK: where it is now, the way up, and each premise one level down
@@ -2564,7 +2579,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (!kids(at.number).length) rows.push(g('    Nothing under it yet.', K.dark))
       rows.push([], ...ptext(`It goes under "${at.key}", ${kids(at.number).length ? how(at.number) : 'as a part of it (AND)'}.`, inner, K.dim),
         pbtns([], [...muted(`merge-back-${ek}`, 'Back', async () => { await set($, { merge: { ...m, step: 'suggest' } }) }), ...sp(2),
-          ...btn(`merge-here-${ek}`, a.busy ?? 'Place it here', false, () => place(at.number), undefined, false, K.ink, K.wait)], inner))
+          ...btn(`merge-here-${ek}`, 'Place it here', false, () => place(at.number), undefined, false, K.ink, K.wait)], inner), ...working(inner))
       return box(rows, w, K.wait)
     }
     const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Clear', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
@@ -2589,7 +2604,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         return spawnToTeam($, c, y, pick.to.slice(5))
       }
       pr.push([], pbtns([], [...muted(`spawn-cancel-${ek}`, 'Cancel', async () => { await set($, { spawnPick: null }) }), ...sp(2),
-        ...(pick.to ? btn(`spawn-go-${ek}`, a.busy ?? 'Confirm', false, go, undefined, false, K.ink, K.wait) : g(' CONFIRM ', K.dark, true, K.field))], inner), [])
+        ...(pick.to ? btn(`spawn-go-${ek}`, 'Confirm', false, go, undefined, false, K.ink, K.wait) : g(' CONFIRM ', K.dark, true, K.field))], inner), ...working(inner), [])
       pickBox.push(...box(pr, w, K.wait, g(' SPAWN INTO ', K.bright, true)))
     }
     // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
