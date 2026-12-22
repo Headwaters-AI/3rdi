@@ -2599,15 +2599,18 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const opts = [{ k: 'face', label: homeFace ? `~${homeFace.alias}, this face's own goals` : 'this face\'s own goals' },
         ...homeTeams.map(t => ({ k: `team:${t.id}`, label: t.name }))]
       const pr: Row[] = [[], ...ptext('Where does this goal go?', inner, K.text), []]
-      for (const o of opts) pr.push([...sp(1), ...btn(`spawn-to-${ek}-${o.k}`, `${pick.to === o.k ? '●' : '○'} ${o.label}`, false,
-        async () => { await set($, { spawnPick: { ek, to: o.k } }) }, undefined, true)])
+      // while it spawns nothing can be pressed: the choice shows as words, and no buttons
+      const going = !!a.busy
+      for (const o of opts) pr.push([...sp(1), ...(going ? g(` ${pick.to === o.k ? '●' : '○'} ${o.label} `, pick.to === o.k ? K.bright : K.dark, true)
+        : btn(`spawn-to-${ek}-${o.k}`, `${pick.to === o.k ? '●' : '○'} ${o.label}`, false, async () => { await set($, { spawnPick: { ek, to: o.k } }) }, undefined, true))])
       const go = async () => {
         if (!pick.to) return
         if (pick.to === 'face') { await set($, { spawnPick: null }); return proposalAct($, c, y, 'spawn') }
         return spawnToTeam($, c, y, pick.to.slice(5))
       }
-      pr.push([], pbtns([], [...muted(`spawn-cancel-${ek}`, 'Cancel', async () => { await set($, { spawnPick: null }) }), ...sp(2),
-        ...(pick.to ? btn(`spawn-go-${ek}`, 'Confirm', false, go, undefined, false, K.ink, K.wait) : g(' CONFIRM ', K.dark, true, K.field))], inner), ...working(inner))
+      if (!going) pr.push([], pbtns([], [...muted(`spawn-cancel-${ek}`, 'Cancel', async () => { await set($, { spawnPick: null }) }), ...sp(2),
+        ...(pick.to ? btn(`spawn-go-${ek}`, 'Confirm', false, go, undefined, false, K.ink, K.wait) : g(' CONFIRM ', K.dark, true, K.field))], inner))
+      pr.push(...working(inner))
       pickRows.push(...pr)
     }
     // SPAWN as words, the width its button had, so it does not move
