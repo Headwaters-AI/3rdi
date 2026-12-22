@@ -3784,7 +3784,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             inner.push([...sp(2), ...g('Invite  ', K.dim), ...field(ik, '', Math.min(36, C - 20), async v => {
               const to = v.trim(); if (!to) return false
               DRAFT.delete(ik); EDGEN.set(ik, (EDGEN.get(ik) ?? 0) + 1)
-              await tact(t.id, () => teamInvite($, c, t.id, to), 'Inviting…', to.includes('@') ? `Invited ${to}: a code is emailed to them.` : `Invited @${to.replace(/^@/, '')}: they see it under TEAMS.`)
+              await tact(t.id, () => teamInvite($, c, t.id, to), 'Inviting…', to.includes('@') ? `Invited ${to}: a code is emailed to them (if it does not arrive, it may be in spam).` : `Invited @${to.replace(/^@/, '')}: they see it under TEAMS.`)
               return true
             }, EMAIL_INVITES ? 'a username or an email, then Enter' : 'a username, then Enter'), ...sp(1), ...xBtn(`team-invite-close-${t.id}`, async () => { DRAFT.delete(ik); await set($, { teamAct: null }) })])
             if (me.busy) inner.push([...sp(2), ...g(`◷ ${me.busy}`, K.dim)])

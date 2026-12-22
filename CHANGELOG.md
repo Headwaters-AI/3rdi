@@ -6,7 +6,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 ## 0.10.1
 
-- Invite to a team by email as well as by username: the address is sent a code. JOIN WITH CODE, under TEAMS, takes it. An address is emailed for a team at most once in 10 days.
+- Invite to a team by email as well as by username: the address is sent a code. JOIN WITH CODE, under TEAMS, takes it. An address is emailed for a team at most once in 10 days. If the email does not arrive, it may be in spam.
 
 ## 0.10.0
 
