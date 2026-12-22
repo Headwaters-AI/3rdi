@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.8
+
+- SPAWN into a team refuses, sending nothing, when a step of the goal has the name of something already in the team that this spawn did not put there. It used to skip that step and put the steps under it beneath the team's own.
+
 ## 0.10.7
 
 - SPAWN's choice opens inside the proposal itself: the heading and the goal stay, SPAWN stays where it was, and where it goes is chosen under the goal.
