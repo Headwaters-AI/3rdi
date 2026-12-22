@@ -785,7 +785,10 @@ export async function setMode($: Api, c: Ctx, feed: string, mode: string) {
   await set($, { modePick: null })
   await loadFeeds($, c)
   if (code !== 0) {
-    const err = String(json(lines.join('\n')).error ?? lines.at(-1) ?? '')
+    // the CLI's --json error is an object ({ message, ... }) or a line: its words either way
+    const e = json(lines.join('\n')).error as unknown
+    const err = (typeof e === 'string' ? e : e && typeof e === 'object' ? String((e as { message?: unknown }).message ?? '') : '')
+      || (lines.at(-1) ?? '').replace(/^\s*›?\s*Error:\s*/, '')
     await setFeed($, feed, { note: browser
       ? `Failed to get the ${MODE_WORD[mode]} sign-in${/5 minutes/.test(err) ? ' in time' : ''}: ${title} stays on ${MODE_WORD[was]}.`
       : `Could not change the mode: ${err}` })
