@@ -400,7 +400,7 @@ const uris = (refs: unknown): string[] => Array.isArray(refs) ? refs.map(r => (r
 let ME_NAME: string | null = null
 export const setMeName = (u: string | null) => { ME_NAME = u ? u.replace(/^@/, '') : null }
 const awaitKind = (aw: string): 'you' | 'env' | 'test' =>
-  aw === 'authority' || aw === 'human' || (aw.startsWith('@') && !!ME_NAME && aw.slice(1) === ME_NAME) ? 'you'
+  aw === 'authority' || aw === 'human' || (aw.startsWith('@') && !!ME_NAME && aw.slice(1).toLowerCase() === ME_NAME.toLowerCase()) ? 'you'
     : aw === 'environment' || aw.startsWith('@') ? 'env' : 'test'
 export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
   const ps = items.filter(x => x.type === 'premise')
@@ -3472,7 +3472,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // a + near the top left opens it, as on a goal card. To let it straddle the top edge, the edge
     // drops to the middle of the first row (lower half blocks) and the chamfer steps down over two rows
     // a face with blocked goals shows how many in neon yellow in place of the +; it opens the face just the same
-    const onOwner = (w: GoalInfo['waits'][number]) => scope!.mine ? w.kind === 'you' : !!scope!.owner && w.who === scope!.owner
+    const onOwner = (w: GoalInfo['waits'][number]) => scope!.mine ? w.kind === 'you' : !!scope!.owner && w.who?.toLowerCase() === scope!.owner.toLowerCase()
     const nb = scope
       ? scope.goals.filter(y => !y.proposed && !y.achieved && y.waits.some(onOwner)).length
       : f.goals.filter(y => !y.proposed && !y.achieved && y.waits.length).length
