@@ -1094,6 +1094,26 @@ async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss'
 // accepting it writes them there in one go, as you (a key the team already has is refused before anything
 // is written; a retry writes nothing twice). Only then is the old proposal cleared from the face. What it
 // was read from (its refs, links to your own mail and messages) is not sent: none of your feeds reaches the team
+// what a spawn still has to send. A key the team already has counts as sent only when this spawn sent it
+// (a resume): the goal is there with the same value, and each part sits under the parent this spawn gives
+// it. A key anyone else wrote refuses the spawn, so no part lands under someone else's premise
+export type SpawnOp = { op: 'add'; item: Record<string, unknown> }
+export function spawnPlan(ops: SpawnOp[], team: { key: string; parent: string | null; value?: unknown }[], where: string): { todo: SpawnOp[] } | { error: string } {
+  const have = new Map(team.map(x => [x.key, x]))
+  const rootKey = String(ops[0]?.item.key ?? '')
+  const root = have.get(rootKey)
+  const clash = (k: string) => ({ error: `"${k}" is already in ${where}, written there separately: rename it here, then SPAWN again.` })
+  if (!root) {
+    const k = ops.find(o => have.has(String(o.item.key)))
+    return k ? clash(String(k.item.key)) : { todo: ops }
+  }
+  if (root.parent || String(root.value ?? '') !== String(ops[0]!.item.value ?? '')) return clash(rootKey)
+  for (const o of ops.slice(1)) {
+    const t = have.get(String(o.item.key))
+    if (t && t.parent !== String(o.item.and ?? o.item.or ?? '')) return clash(String(o.item.key))
+  }
+  return { todo: ops.filter(o => !have.has(String(o.item.key))) }
+}
 async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
   const t = ((await read($, app)).teams ?? []).find(x => x.id === teamId)
   const where = t?.name ?? 'the team'
@@ -1110,7 +1130,7 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
   const item = (x: Item, extra: Record<string, unknown>) => ({ type: 'premise', key: x.key,
     value: typeof x.value === 'string' && x.value.trim() ? x.value : 'not yet',
     ...(x.description ? { description: x.description } : {}), ...(typeof x.await === 'string' && x.await ? { await: x.await } : {}), ...extra })
-  const ops: { op: 'add'; item: Record<string, unknown> }[] = [{ op: 'add', item: item(root, { kind: 'goal', status: 'proposed' }) }]
+  const ops: SpawnOp[] = [{ op: 'add', item: item(root, { kind: 'goal', status: 'proposed' }) }]
   // its parts, each under what holds it, as an AND or OR part as that one already is
   const queue = [root.key]
   while (queue.length) {
@@ -1121,10 +1141,12 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
     }
   }
   // a proposal holds at most 20 writes: a bigger goal goes in batches, the goal first, each part after
-  // what holds it. What the team already has is left out, so SPAWN again after a failure sends the rest
+  // what holds it. What this spawn already sent is left out, so SPAWN again after a failure sends the rest
   const there = await hwai($, ['state:get', '--state-id', at.sid])
-  const have = new Set(((there.data?.data as Item[] | undefined) ?? []).map(x => x.key))
-  const todo = ops.filter(o => !have.has(String(o.item.key)))
+  if (!there.ok) return fail(there.error ?? `Could not read ${where}.`)
+  const plan = spawnPlan(ops, ((there.data?.data as Item[] | undefined) ?? []).filter(x => x.key), where)
+  if ('error' in plan) return fail(plan.error)
+  const todo = plan.todo
   const sent = ops.length - todo.length
   for (let i = 0; i < todo.length; i += 20) {
     const batch = todo.slice(i, i + 20)
