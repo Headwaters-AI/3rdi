@@ -4,6 +4,12 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.7
+
+- SPAWN's choice opens inside the proposal itself: the heading and the goal stay, SPAWN stays where it was, and where it goes is chosen under the goal.
+- SPAWN into a team takes a goal of any size: more than 20 parts go in batches. If one fails, what is already in the team stays, and SPAWN again sends the rest.
+- What a proposal's buttons are doing shows on a line under them, never inside a button. An error there reads ✕ ERROR:, like every other, and ✕ clears it.
+
 ## 0.10.6
 
 - Team invitations: N INVITES +, in yellow beside JOIN WITH CODE, opens them above your teams.
