@@ -9,7 +9,7 @@ import type { Seg } from './blocks'
 import { stateAt, WAIT } from './sim'
 import { APP0 } from './app'
 import { background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive } from './app'
-import { checkUpdates, doUpdate, pending as updPending } from './app'
+import { checkUpdates, doUpdate, pending as updPending, setMeName } from './app'
 import { resetApp, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import type { Ctx } from './app'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -64,7 +64,7 @@ let askingMe = false
 const loadMe = async ($: Api) => {
   if (askingMe) return
   askingMe = true
-  try { const r = await hwai($, ['account:whoami']); const u = r.data?.username; if (typeof u === 'string') await update($, me, () => u) }
+  try { const r = await hwai($, ['account:whoami']); const u = r.data?.username; if (typeof u === 'string') { setMeName(u); await update($, me, () => u) } }
   finally { askingMe = false }
 }
 // Checkout: the link the CLI gives for the chosen plan, whether the browser was opened, and whether
@@ -618,7 +618,7 @@ export const register: Register = on => {
     const go = (to: Screen) => async () => {
       await update($, checked, () => ({}))
       // leaving for login drops what was typed: sign-up starts empty every time
-      if (to === 'login') { typed = { username: '', email: '', password: '' }; await update($, me, () => null); await update($, acct, () => false); await update($, chosen, () => null); await update($, learned, () => 0); await resetCheckout($)
+      if (to === 'login') { typed = { username: '', email: '', password: '' }; setMeName(null); await update($, me, () => null); await update($, acct, () => false); await update($, chosen, () => null); await update($, learned, () => 0); await resetCheckout($)
         await update($, activationUrl, () => null); await update($, serverError, () => null) }
       await update($, screen, () => to)
       // the form takes the keyboard at once, so the cursor waits in Username
@@ -1097,6 +1097,7 @@ export const register: Register = on => {
       // the top row: the sky, and the account in the far right corner: @username opens its page
       const who = await read($, me)
       if (!who) void loadMe($)
+      else setMeName(who)   // the module's copy starts over on a reload; the stored name does not
       const OUT = ` @${who ?? '\u2026'} `
       // a newer CLI or 3rdI shows here too, before the app: a tester stuck early still gets fixes (looked up by the clock)
       const upd = (await read($, appAtom)).upd
@@ -1532,7 +1533,7 @@ export const register: Register = on => {
         const res = await hwai($, ['account:register', '--username', typed.username, '--email', typed.email, '--password', typed.password])
         await update($, busy, () => null)
         if (!res.ok) { await update($, serverError, () => res.error); return }
-        await update($, me, () => typed.username.replace(/^@/, ''))
+        setMeName(typed.username); await update($, me, () => typed.username.replace(/^@/, ''))
         const act = res.data?.checkout_url
         await update($, activationUrl, () => typeof act === 'string' ? act : null)
         await update($, screen, () => 'plan')

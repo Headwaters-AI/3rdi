@@ -24,6 +24,8 @@ export type Folder = { path: string; mode: string; goals: string }
 /** a change proposed to a goal that exists (hwai state:proposals): accepted, it is written; dismissed, it is not */
 export type Change = { state: string; id: string; kind: string; note: string | null; author: string | null
   goal: string | null; what: string; refs: string[]; applies: boolean; whyNot: string | null
+  /** a proposal held in your own state for another state (a team's): that state's id */
+  target?: string | null
   /** for each op, the premise and what each change does in words (#2578) */
   says: { key: string | null; changes: { what: string; text: string }[] }[]
   /** a task proposal: the step to work on and what to do */
@@ -37,7 +39,7 @@ export type GoalInfo = { state: string; key: string; number: string; premises: n
   /** who wrote it (a feed signs its proposals feed:<id>), and the sources it was read from (file:// URIs) */
   by?: string | null; refs?: string[]
   /** a proposed goal's parts, waiting with it: sub-goals, conditions and questions (ask), by depth */
-  parts?: { key: string; ask: boolean; depth: number }[]; active: { who: string; on: string; color: string }[]; waits: { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string }[] }
+  parts?: { key: string; ask: boolean; depth: number }[]; active: { who: string; on: string; color: string }[]; waits: { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string; who?: string }[] }
 export type Hit = { alias: string; owner: string; name: string; specialty: string; description: string; fit?: number }
 export type FaceInfo = { alias: string; name: string; specialty: string; stateId: string | null; shared: string[]; published?: boolean; goals: GoalInfo[]
   /** the face's tags (hwai face:edit --tag) */

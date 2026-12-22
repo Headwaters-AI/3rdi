@@ -341,9 +341,10 @@ export const creature = (title: string, growth: number, w: number, h: number, re
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function unblockDraft($: any, x: GoalInfo, ws = x.waits) {
   const on = { you: 'me', env: 'something in the world', test: 'a test' }
-  const lines = ws.map(w => `- "${w.what}" (premise ${w.on}), blocked on ${on[w.kind]}`)
+  const onWho = (w: GoalInfo['waits'][number]) => w.who && w.kind !== 'you' ? `@${w.who}` : on[w.kind]
+  const lines = ws.map(w => `- "${w.what}" (premise ${w.on}), blocked on ${onWho(w)}`)
   const text = ws.length === 1
-    ? `I want to discuss "${ws[0]!.what}" (premise ${ws[0]!.on} of the goal "${x.key}", state ${x.state}). It is blocked on ${on[ws[0]!.kind]}: help me unblock it.`
+    ? `I want to discuss "${ws[0]!.what}" (premise ${ws[0]!.on} of the goal "${x.key}", state ${x.state}). It is blocked on ${onWho(ws[0]!)}: help me unblock it.`
     : `I want to unblock the goal "${x.key}" (state ${x.state}). These premises are blocked:\n${lines.join('\n')}\nHelp me unblock them.`
   const f = await fillChat($, { text, act: 'unblock' })
   if (!f.isFilled) $.ui.toast('Could not reach the chat box')
@@ -395,6 +396,12 @@ const partsOf = (ps: Item[], root: string, depth = 0): { key: string; ask: boole
   ps.filter(x => x.parent === root && x.status === 'proposed').flatMap(x => [{ key: x.key, ask: !!x.await, depth }, ...partsOf(ps, x.key, depth + 1)])
 // the URIs in a premise's refs ([{uri, version}])
 const uris = (refs: unknown): string[] => Array.isArray(refs) ? refs.map(r => (r as { uri?: unknown })?.uri).filter((u): u is string => typeof u === 'string') : []
+// the signed-in username: a step waiting on @it waits on you (#2601's named waits)
+let ME_NAME: string | null = null
+export const setMeName = (u: string | null) => { ME_NAME = u ? u.replace(/^@/, '') : null }
+const awaitKind = (aw: string): 'you' | 'env' | 'test' =>
+  aw === 'authority' || aw === 'human' || (aw.startsWith('@') && !!ME_NAME && aw.slice(1) === ME_NAME) ? 'you'
+    : aw === 'environment' || aw.startsWith('@') ? 'env' : 'test'
 export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
   const ps = items.filter(x => x.type === 'premise')
   const tops = ps.filter(x => x.role === 'goal' && !x.parent && x.key !== FEEDS_GOAL && x.key !== SETUP_GOAL)
@@ -424,8 +431,10 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
       ...(top.status === 'proposed' ? { parts: partsOf(ps, top.key), by: top.written_by ?? null, refs: uris(top.refs) } : {}),
       active: tasked.map(t => ({ who: String((t.tasked_to as { author?: string } | string | null) && typeof t.tasked_to === 'object' ? (t.tasked_to as { author?: string }).author ?? 'an agent' : t.tasked_to), on: t.number, color: colorOf.get(t.number)! })),
       // what it waits on, in a word: a person who decides (you), the world outside, or a test
-      waits: under.filter(x => x.await && x.truth !== 'proved').map(x => ({ what: x.key, on: x.number, kind: x.await === 'authority' || x.await === 'human' ? 'you' : x.await === 'environment' ? 'env' : 'test',
-        ...(x.await !== 'authority' && x.await !== 'human' && x.await !== 'environment' && x.await !== 'test' ? { test: String(x.await) } : {}) })),
+      // a step on a named account (@username) waits on you when it is you, and on them otherwise
+      waits: under.filter(x => x.await && x.truth !== 'proved').map(x => ({ what: x.key, on: x.number, kind: awaitKind(String(x.await)),
+        ...(String(x.await).startsWith('@') ? { who: String(x.await).slice(1) }
+          : x.await !== 'authority' && x.await !== 'human' && x.await !== 'environment' && x.await !== 'test' ? { test: String(x.await) } : {}) })),
     }
   })
 }
@@ -712,6 +721,8 @@ async function useConnector($: Api, c: Ctx, server: string) {
 }
 // connector feeds being read, by the agent reading each: the poll marks the feed done once its agent ends
 const CONNECTOR_READS = new Map<string, string>()
+// ~me first in any list of faces; the rest keep their order
+const meFirst = <T extends { alias: string }>(fs: T[]): T[] => [...fs.filter(f => f.alias === 'me'), ...fs.filter(f => f.alias !== 'me')]
 async function readConnector($: Api, c: Ctx, feed: string) {
   const server = feed.slice('connector:'.length)
   // one reader per feed: an agent already reading it (started before a reload too, which empties the map,
@@ -1178,7 +1189,7 @@ export async function loadChanges($: Api, sid: string) {
       const t = ops.length === 1 && ops[0]!.op === 'task' ? ops[0]! : undefined
       return { state: sid, id: String(p.id), kind: String(p.kind ?? ''), note: (p.note as string | null) ?? null, author: (p.author as string | null) ?? null,
         goal: ((p.goal as { key?: string } | null)?.key) ?? null, what: what(ops), refs: ops.flatMap(o => uris(o.item?.refs ?? o.fields?.refs)),
-        applies: p.applies !== false, whyNot: (p.why_not as string | null) ?? null,
+        applies: p.applies !== false, whyNot: (p.why_not as string | null) ?? null, target: (p.target_state as string | null) ?? null,
         says: Array.isArray(p.says) ? p.says as Said[] : ops.map(o => saysOf(o as Parameters<typeof saysOf>[0])),
         ...(t ? { task: { key: String(t.key ?? ''), prompt: t.prompt ?? null } } : {}) }
     })
@@ -2665,7 +2676,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const waits = p.truth === 'waits'
         const wt = x.waits.find(w => w.on === p.number)
         // what it is blocked on, a test by its key when it names one
-        const kind = wt?.test ? `test: ${wt.test}` : wt?.kind ?? 'you'
+        const kind = wt?.test ? `test: ${wt.test}` : wt?.who && wt.kind !== 'you' ? `@${wt.who}` : wt?.kind ?? 'you'
         // every line wraps as far as it needs; a wrapped line lines up with its text, not its mark
         const IW = VW - 6
         const rows: Row[] = wrap(`${p.number} ${p.key}`, IW - 4).map((l, i) => [...sp(1), ...(i ? sp(2) : sw(p)), ...named(`pk${i}`, l, K.bright, true)])
@@ -3451,17 +3462,23 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   }
   // home: one board per face with a state, its goals as cards; faces without a state as cards after
   // a face's punched card (a face without a state on home, and a new face as it is made)
-  const card = (f: FaceInfo, CW = 25, plus = false) => {
+  // in a team (scope), a face's counts are the team's: the team's goals blocked on the face's owner,
+  // and the proposals held in the face's state for the team's states
+  type Scope = { goals: GoalInfo[]; states: Set<string>; owner: string | null; mine: boolean }
+  const card = (f: FaceInfo, CW = 25, plus = false, scope?: Scope) => {
     const spec = wrap(f.specialty.toUpperCase(), CW - 4).slice(0, 4)
     const cr = (r: Row) => pad([...g('  ', K.faceText, false, K.face), ...r], CW).map(s => ({ ...s, bg: K.face }))
     const toggle = () => openFaceAt($, c, a.openFace === f.alias ? null : f.alias)
     // a + near the top left opens it, as on a goal card. To let it straddle the top edge, the edge
     // drops to the middle of the first row (lower half blocks) and the chamfer steps down over two rows
     // a face with blocked goals shows how many in neon yellow in place of the +; it opens the face just the same
-    const nb = f.goals.filter(y => !y.proposed && !y.achieved && y.waits.length).length
+    const onOwner = (w: GoalInfo['waits'][number]) => scope!.mine ? w.kind === 'you' : !!scope!.owner && w.who === scope!.owner
+    const nb = scope
+      ? scope.goals.filter(y => !y.proposed && !y.achieved && y.waits.some(onOwner)).length
+      : f.goals.filter(y => !y.proposed && !y.achieved && y.waits.length).length
     const badge = nb ? { t: ` ${nb} BLOCKS `, fg: K.ink, bg: K.wait, b: true } : { t: ' + ', fg: K.bright, bg: K.btn, b: true }
     // proposals waiting: a grey button as the +, with a yellow dot, before it; it opens FEEDS (FILES when only folders have them)
-    const waiting = propsOf(f)
+    const waiting = scope ? propsOf(f).filter(p => !!p.change?.target && scope.states.has(p.change.target)) : propsOf(f)
     const toProps = async () => {
       await openFaceAt($, c, f.alias)
       await set($, { faceTab: waiting.some(p => p.tab === 'feeds') ? 'feeds' : 'files' })
@@ -3873,15 +3890,18 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           inner.push([])
           // USERS: each member, and N FACES + opening the faces it brought (your own open as cards do;
           // a partner's shows its card only). A face someone else put there is under no one: last
-          const cardOf = (tf: TeamFace) => card((tf.mine ? a.faces.find(f => f.alias === tf.alias) : undefined)
-            ?? { alias: tf.alias, name: tf.alias, specialty: '', stateId: null, shared: [], goals: [], tags: [] }, 25, tf.mine)
-          const group = (k: string, who: Row, fs: TeamFace[]) => {
+          const teamStates = new Set(t.states.map(s => s.id))
+          const cardOf = (tf: TeamFace, owner: string | null) => card((tf.mine ? a.faces.find(f => f.alias === tf.alias) : undefined)
+            ?? { alias: tf.alias, name: tf.alias, specialty: '', stateId: null, shared: [], goals: [], tags: [] }, 25, tf.mine,
+            { goals: t.goals, states: teamStates, owner, mine: tf.mine })
+          const group = (k: string, who: Row, fs0: TeamFace[], owner: string | null = null) => {
+            const fs = meFirst(fs0)
             const shown = (a.propsOpen ?? []).includes(k)
             const b: Row = fs.length ? btn(k, `${fs.length} FACE${fs.length === 1 ? '' : 'S'} ${shown ? '−' : '+'}`, false, async () => {
               const o = new Set((await read($, app)).propsOpen ?? []); if (shown) o.delete(k); else o.add(k); await set($, { propsOpen: [...o] })
             }) : g('no faces', K.dark)
             inner.push(pbtns([...sp(2), ...who], [...b, ...sp(1)], C - 4))
-            if (shown && fs.length) inner.push([], ...grid(fs.map(cardOf), C - 4, 3))
+            if (shown && fs.length) inner.push([], ...grid(fs.map(y => cardOf(y, owner)), C - 4, 3))
             inner.push([])
           }
           // until the server names each user's faces: yours are yours, the rest wait below
@@ -3909,7 +3929,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           }
           for (const u of users) group(`team-user-${t.id}-${u.username ?? ''}`,
             [...g(u.username ? `@${u.username}` : 'a closed account', u.username ? K.bright : K.dark, true), ...(u.manager ? g(' (admin)', K.dim) : [])],
-            u.faces.map(id => t.faces.find(y => y.uid === id)).filter((y): y is TeamFace => !!y))
+            u.faces.map(id => t.faces.find(y => y.uid === id)).filter((y): y is TeamFace => !!y), u.username)
           const rest = t.faces.filter(y => !placed.has(y.uid))
           if (rest.length) group(`team-user-${t.id}-*`, g(users.length ? 'Added, not yet shared by their owners' : 'Faces', K.dim, true), rest)
           if (!t.faces.length && !users.length) inner.push([...sp(2), ...g('No users yet.', K.dark)])
