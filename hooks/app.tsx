@@ -1466,7 +1466,7 @@ export async function createTeam($: Api, c: Ctx, me: string, name: string, alias
   return null
 }
 // invites by email (a code sent to the address) wait for the server to send them; until then, usernames
-const EMAIL_INVITES = false
+const EMAIL_INVITES = true
 // invite someone to a team (a username or an email), withdraw an invite or decline yours, or take an emailed code
 export async function teamInvite($: Api, c: Ctx, teamId: string, to: string): Promise<string | null> {
   const r = await hwai($, ['group:invite', teamId, to])
