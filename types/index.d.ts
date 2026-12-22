@@ -160,6 +160,7 @@ export type App = {
   openTeam?: string | null
   teamTab?: 'goals' | 'users'
   teamSettings?: { id: string; confirmDelete?: boolean; edit?: string; confirmRemove?: string } | null  // edit: the username whose row is open
+  teamJoin?: { id: string; aliases: string[] } | null   // an invited team: the faces picked to join it with
   teamAdd?: string | null   // the team whose ADD USER box is open
   teamAct?: { id: string; open?: boolean; busy?: string | null; error?: string | null; note?: string | null } | null  // a team's INVITE row, or (id '') JOIN WITH CODE
   /** the list of speakers under + MESSAGE is open */
