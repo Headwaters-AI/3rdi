@@ -2560,7 +2560,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Clear', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
       ...muted(`merge-${y.state}-${y.key}`, 'Merge', async () => { DRAFT.delete('merge-q'); await set($, { merge: { ek, step: 'find' }, mergeQ: '' }); await c.focus(fkey('merge-q')).catch(() => undefined) }), ...sp(2),
-      ...btn(`spawn-${y.state}-${y.key}`, 'Spawn', false, async () => {
+      // ▾: SPAWN opens a choice (the face or one of its teams); on no team it spawns at once
+      ...btn(`spawn-${y.state}-${y.key}`, homeTeams.length ? `SPAWN ${a.spawnPick?.ek === ek ? '▴' : '▾'}` : 'Spawn', false, async () => {
         if (!homeTeams.length) return proposalAct($, c, y, 'spawn')
         await set($, { spawnPick: a.spawnPick?.ek === ek ? null : { ek, to: null } })
       }, undefined, false, K.ink, K.wait)]
