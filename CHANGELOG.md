@@ -4,6 +4,12 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.3
+
+- On a team's page, each face shows only that team's work: N BLOCKS counts the team's goals waiting on its owner, and N NEW the proposals for the team's goals.
+- ~me comes first in every list of faces.
+- A step waiting on someone by name shows their @name, and counts as yours when it names you.
+
 ## 0.10.2
 
 - A team's GOALS tab works like a face's: ADD GOAL, the filter, and GOALS turns yellow when a team goal waits on you.
