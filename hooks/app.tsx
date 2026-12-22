@@ -1465,6 +1465,8 @@ export async function createTeam($: Api, c: Ctx, me: string, name: string, alias
   await loadTeams($, c)
   return null
 }
+// invites by email (a code sent to the address) wait for the server to send them; until then, usernames
+const EMAIL_INVITES = false
 // invite someone to a team (a username or an email), withdraw an invite or decline yours, or take an emailed code
 export async function teamInvite($: Api, c: Ctx, teamId: string, to: string): Promise<string | null> {
   const r = await hwai($, ['group:invite', teamId, to])
@@ -3724,8 +3726,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const e = await run()
       await set($, { teamAct: { id, open: !e && note ? true : !!e, error: e, note: e ? null : note } })
     }
-    // JOIN WITH CODE: the code an invitation email gave
-    {
+    // JOIN WITH CODE: the code an invitation email gave (shown once invites by email open)
+    if (EMAIL_INVITES) {
       const jk = 'team-join-code'
       if (ta?.id === '' && ta.open) {
         const rows: Row[] = [[...sp(1), ...g('Code  ', K.dim), ...field(jk, '', 24, async v => {
@@ -3784,7 +3786,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
               DRAFT.delete(ik); EDGEN.set(ik, (EDGEN.get(ik) ?? 0) + 1)
               await tact(t.id, () => teamInvite($, c, t.id, to), 'Inviting…', to.includes('@') ? `Invited ${to}: a code is emailed to them.` : `Invited @${to.replace(/^@/, '')}: they see it under TEAMS.`)
               return true
-            }, 'a username or an email, then Enter'), ...sp(1), ...xBtn(`team-invite-close-${t.id}`, async () => { DRAFT.delete(ik); await set($, { teamAct: null }) })])
+            }, EMAIL_INVITES ? 'a username or an email, then Enter' : 'a username, then Enter'), ...sp(1), ...xBtn(`team-invite-close-${t.id}`, async () => { DRAFT.delete(ik); await set($, { teamAct: null }) })])
             if (me.busy) inner.push([...sp(2), ...g(`◷ ${me.busy}`, K.dim)])
             if (me.error) inner.push(...ptext(me.error, C - 8, K.alert).map(r => [...sp(2), ...r]))
             if (me.note) inner.push(...ptext(me.note, C - 8, K.dim).map(r => [...sp(2), ...r]))
