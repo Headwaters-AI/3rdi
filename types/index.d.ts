@@ -44,7 +44,10 @@ export type FaceInfo = { alias: string; name: string; specialty: string; stateId
   tags?: string[] }
 // a team (a group of kind "team"): its faces, shared with its members, and the states it owns with their goals
 export type TeamFace = { uid: string; alias: string; mine: boolean }
-export type TeamInfo = { id: string; name: string; faces: TeamFace[]; states: { id: string; name: string | null }[]; goals: GoalInfo[] }
+export type TeamInfo = { id: string; name: string; faces: TeamFace[]; states: { id: string; name: string | null }[]; goals: GoalInfo[]
+  invite?: { id: string; by: string | null } | null   // you are invited and have not joined
+  manager?: boolean                                    // you manage it: you may invite
+  invites?: { id: string; to: string }[] }             // its open invites (manager only)
 /** the FACES home's filter: any of these visibilities, and any of these tags (each group empty: no condition) */
 export type FaceFilter = { vis: ('private' | 'shared' | 'public')[]; tags: string[]; without?: boolean }  // without: the tags chosen are left out
 export type Source = { id: string; type: 'document' | 'thread'; title: string; from: string; kind: string; tokens: number; status: string; pct: number
@@ -147,6 +150,7 @@ export type App = {
   // NEW: what to make, FACE, GOAL or TEAM; for a goal, whose (a face's alias or team:<id>); for a team, its name and faces
   newPick?: { kind: 'pick' | 'goal' | 'team'; owner?: string; faces?: string[]; busy?: string | null; error?: string | null } | null
   editTeams?: { alias: string; busy?: string | null; error?: string | null } | null  // a face's EDIT TEAMS box
+  teamAct?: { id: string; open?: boolean; busy?: string | null; error?: string | null; note?: string | null } | null  // a team's INVITE row, or (id '') JOIN WITH CODE
   /** the list of speakers under + MESSAGE is open */
   addMsg?: boolean
   /** the + DETAIL list is open */
