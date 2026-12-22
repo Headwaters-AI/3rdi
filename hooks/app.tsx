@@ -3,7 +3,7 @@
 // reads or writes goes through the hwai CLI, so any agent harness can do the same with hwai alone.
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
-import type { Alerts, App, Change, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source } from '../types'
+import type { Alerts, App, Change, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwPath } from './cli'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF } from './update'
@@ -1415,10 +1415,108 @@ async function readHome($: Api, c: Ctx) {
     }
   }))
   await set($, { faces })
+  void loadTeams($, c, faces)
   // only a whole read says what is new: a face that failed to load would come back as news
   // what waits on the person comes from the inbox, one call; it says on its own what is new
   void whole
   await loadInbox($)
+}
+
+// the account's teams (#2584): each team's faces (its members' own faces, shared with every member) and the
+// states it owns, with their goals. Read beside home; a CLI too old for teams leaves the list empty
+export async function loadTeams($: Api, c: Ctx, faces?: FaceInfo[]) {
+  const mine = new Set((faces ?? (await read($, app)).faces).map(f => f.alias))
+  const l = await hwai($, ['group:list'])
+  if (!l.ok) return
+  const groups = ((Array.isArray(l.data) ? l.data : []) as Record<string, unknown>[]).filter(x => x.kind === 'team')
+  const s = groups.length ? await hwai($, ['state:list', '--limit', '100']) : null
+  const states = ((s?.ok ? (s.data?.data as Record<string, unknown>[] | undefined) : undefined) ?? [])
+  const teams: TeamInfo[] = []
+  for (const x of groups) {
+    const id = String(x.id)
+    const m = await hwai($, ['group:members', id])
+    const rows = (m.ok ? ((m.data?.data as Record<string, unknown>[] | undefined) ?? []) : [])
+    const own = states.filter(y => y.team === id).map(y => ({ id: String(y.id), name: (y.name as string | null) ?? null }))
+    const goals: GoalInfo[] = []
+    for (const st of own) { const g2 = await loadGoals($, c, st.id); if (g2) goals.push(...g2.goals) }
+    const inv = x.invite as Record<string, unknown> | undefined
+    // the invite list answers only the manager: that is how 3rdI knows who may invite
+    const il = inv ? null : await hwai($, ['group:invite', id, '--list'])
+    teams.push({ id, name: String(x.name ?? ''),
+      faces: rows.filter(r => r.reachable !== false).map(r => ({ uid: String(r.face_id), alias: String(r.alias ?? ''), mine: mine.has(String(r.alias ?? '')) })),
+      states: own, goals,
+      invite: inv ? { id: String(inv.id ?? ''), by: (inv.invited_by as string | null) ?? null } : null,
+      manager: !!il?.ok,
+      invites: il?.ok ? (((il.data?.data as Record<string, unknown>[] | undefined) ?? []).map(r => ({ id: String(r.id), to: String(r.to ?? '') }))) : [] })
+  }
+  teams.sort((p, q) => p.name.localeCompare(q.name))
+  await set($, { teams })
+}
+
+// a team made here (#2584): made as a team, then each face of yours put on it, which shares it with the members
+export async function createTeam($: Api, c: Ctx, me: string, name: string, aliases: string[]): Promise<string | null> {
+  const r = await hwai($, ['group:create', '--name', name, '--kind', 'team'])
+  if (!r.ok) return r.error ?? 'Could not make the team.'
+  const id = String((r.data as Record<string, unknown> | undefined)?.id ?? '')
+  if (id && aliases.length) {
+    const a2 = await hwai($, ['group:add', id, ...aliases.flatMap(x => ['--face', `@${me}~${x}`])])
+    if (!a2.ok) return a2.error ?? 'The team was made, but its faces could not be added.'
+  }
+  await loadTeams($, c)
+  return null
+}
+// invites by email (a code sent to the address) wait for the server to send them; until then, usernames
+const EMAIL_INVITES = false
+// invite someone to a team (a username or an email), withdraw an invite or decline yours, or take an emailed code
+export async function teamInvite($: Api, c: Ctx, teamId: string, to: string): Promise<string | null> {
+  const r = await hwai($, ['group:invite', teamId, to])
+  await loadTeams($, c)
+  return r.ok ? null : (r.error ?? 'Could not invite.')
+}
+export async function teamUninvite($: Api, c: Ctx, teamId: string, inviteId: string): Promise<string | null> {
+  const r = await hwai($, ['group:invite', teamId, '--cancel', inviteId])
+  await loadTeams($, c)
+  return r.ok ? null : (r.error ?? 'Could not withdraw the invite.')
+}
+export async function joinCode($: Api, c: Ctx, code: string): Promise<string | null> {
+  const r = await hwai($, ['group:join', code])
+  await loadTeams($, c)
+  return r.ok ? null : (r.error ?? 'That code did not work.')
+}
+// put one of your faces on a team, or take it off (off, with your last face, you leave the team)
+export async function teamFace($: Api, c: Ctx, me: string, teamId: string, alias: string, on: boolean): Promise<string | null> {
+  const r = on ? await hwai($, ['group:add', teamId, '--face', `@${me}~${alias}`])
+    : await hwai($, ['group:remove', teamId, `@${me}~${alias}`])
+  await loadTeams($, c)
+  return r.ok ? null : (r.error ?? 'Could not change the team.')
+}
+// a goal for a face of yours, or for a team: a team without a state gets one, owned by the team
+export async function newGoalFor($: Api, c: Ctx, owner: string, text: string): Promise<string | null> {
+  const a = await read($, app)
+  let sid: string | null = null
+  if (owner.startsWith('team:')) {
+    const t = (a.teams ?? []).find(x => x.id === owner.slice(5))
+    if (!t) return 'That team is gone.'
+    sid = t.states[0]?.id ?? null
+    if (!sid) {
+      const r = await hwai($, ['state:create', '--team', t.id, '--name', t.name])
+      if (!r.ok) return r.error ?? 'Could not give the team a state.'
+      sid = String((r.data as Record<string, unknown> | undefined)?.id ?? '') || null
+    }
+  } else {
+    const f = a.faces.find(x => x.alias === owner)
+    sid = f?.stateId ?? null
+    if (!sid && f) {
+      const r = await hwai($, ['state:create', '--face', f.alias, '--name', f.name])
+      if (!r.ok) return r.error ?? 'Could not give the face a state.'
+      sid = String((r.data as Record<string, unknown> | undefined)?.id ?? '') || null
+    }
+  }
+  if (!sid) return 'Could not find where the goal goes.'
+  const r = await hwai($, ['state:add', text, 'not yet', '--kind', 'goal', '--state-id', sid])
+  if (!r.ok) return r.error ?? 'Could not add the goal.'
+  await loadHome($, c)
+  return null
 }
 
 // a session started as 3rdI's own (HWAI_3RDI=1, /3rdI focus, or Focus on the account page): it takes 3rdI's look
@@ -1740,12 +1838,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         // ' ∴ ' lights with whichever of GOALS and FACES is under the pointer (GOALS takes no space of its own before it)
         // both drawn dim; the one under the pointer and the ∴ light dark on bright. The terminal inverts the button
         // under the pointer, so its lit colours are given inverted (bright on dark) to show as dark on bright
-        ? [{ t: ' ∴ ', fg: K.dim, follow: ['hv-goals', 'hv-faces'], litBy: { 'hv-goals': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright } } },
-          ...(['goals', 'faces'] as const).flatMap(f => [
-          ...link(`f-${f}`, f === 'goals' ? 'GOALS ' : ' FACES ', K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
+        ? [{ t: ' ∴ ', fg: K.dim, follow: ['hv-goals', 'hv-faces', 'hv-teams'], litBy: { 'hv-goals': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright }, 'hv-teams': { fg: K.bg, bg: K.bright } } },
+          ...(['goals', 'faces', 'teams'] as const).flatMap(f => [
+          ...link(`f-${f}`, f === 'goals' ? 'GOALS ' : ` ${f.toUpperCase()} `, K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
             .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
         : link('top-filter', ` ∴ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
-      [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...btn('new-face', 'New face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) { DRAFT.delete(k); GROWN.delete(k); EDGEN.set(k, (EDGEN.get(k) ?? 0) + 1) }; await set($, { newFace: true, page: 'home', open: null, openFace: null, error: null }) }, undefined, false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
+      [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...btn('new', 'New', false, async () => { await set($, { newPick: a.newPick ? null : { kind: 'pick' }, newFace: false, page: 'home', open: null, openFace: null, error: null }) }, 'Make a face, a goal or a team', false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
     : right([], [...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
   // a newer CLI or 3rdI: a banner at the top of Home with UPDATE; Later puts it away until a newer one comes
@@ -1960,6 +2058,43 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([])
     if (mine.length) out.push([...sp(3), ...g('Press a tag to see every face that has it.', K.dim)], [], ...flow(mine.map(t => tagChip(t, `chip-${f.alias}-${t}`)), C - 3))
     else if (!editing) out.push([...sp(4), ...g('No tags.', K.dark)])
+  }
+  // TEAMS: the teams this face is on, each pressed to open TEAMS on home; EDIT TEAMS opens a box of every team of
+  // yours, this face's lit with ✕ to take it off, the rest pressed to put it on, and a new team's name below
+  const teamsSect = (f: FaceInfo) => {
+    const all = a.teams ?? []
+    const on = all.filter(t => t.faces.some(y => y.mine && y.alias === f.alias))
+    const et = a.editTeams?.alias === f.alias ? a.editTeams : null
+    const toTeams = async () => { await set($, { filter: 'teams', page: 'home', open: null, openFace: null, selected: null, editTeams: null }) }
+    if (!et) out.push([], [...sp(3), ...btn(`teams-edit-${f.alias}`, 'Edit teams', false, async () => { await set($, { editTeams: { alias: f.alias } }) })])
+    if (et) {
+      const inner = panelW(C, 'content') - 2, tk = `new-team-${f.alias}`
+      const act = async (run: () => Promise<string | null>, busy: string) => {
+        await set($, { editTeams: { alias: f.alias, busy } })
+        const e = await run()
+        await set($, { editTeams: { alias: f.alias, error: e } })
+      }
+      const lit = on.map(t => [...btn(`team-off-${t.id}`, `${t.name} ✕`, true, () => act(() => teamFace($, c, who ?? '', t.id, f.alias, false), 'Taking it off…'), `Take ~${f.alias} off ${t.name}`, true), ...sp(1)] as Row)
+      const off = all.filter(t => !on.includes(t)).map(t => [{ t: ` ${t.name} `, fg: K.dim, bg: K.field, b: true, k: `team-on-${t.id}`, name: `Put ~${f.alias} on ${t.name}`,
+        on: () => act(() => teamFace($, c, who ?? '', t.id, f.alias, true), 'Putting it on…') }, ...sp(1)] as Row)
+      const make = async () => {
+        const v = (DRAFT.get(tk) ?? '').trim(); if (!v) return false
+        DRAFT.delete(tk); EDGEN.set(tk, (EDGEN.get(tk) ?? 0) + 1)
+        await act(() => createTeam($, c, who ?? '', v, [f.alias]), 'Making the team…')
+        return true
+      }
+      const rows: Row[] = [[], ...ptext(on.length ? `~${f.alias} is on these teams; press one to take it off.` : `~${f.alias} is on no team yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
+        ...(lit.length ? flow(lit, inner - 2, 1) : []), []]
+      if (off.length) rows.push(...ptext('Your other teams, press one to put it on.', inner - 2, K.dim).map(r => [...sp(1), ...r]), ...flow(off, inner - 2, 1), [])
+      rows.push(...ptext('A face on a team is shared with everyone on it.', inner - 2, K.dark).map(r => [...sp(1), ...r]), [])
+      rows.push([...sp(1), ...g('New team  ', K.dim), ...field(tk, '', Math.min(30, inner - 13), async v => { DRAFT.set(tk, v); return make() }, 'its name, then Enter')], [])
+      if (et.busy) rows.push([...sp(1), ...g(`◷ ${et.busy}`, K.dim)], [])
+      if (et.error) rows.push(...ptext(et.error, inner - 2, K.alert).map(r => [...sp(1), ...r]), [])
+      out.push([], ...panel(C, 'content', rows, K.line, g(' EDIT TEAMS ', K.bright, true), xBtn(`teams-close-${f.alias}`, async () => { DRAFT.delete(tk); await set($, { editTeams: null }) })))
+    }
+    out.push([])
+    if (on.length) out.push([...sp(3), ...g('Press a team to see its goals and faces.', K.dim)], [], ...flow(on.map(t => [{ t: ` ${t.name} `, fg: K.dim, bg: K.field, b: true, k: `team-chip-${f.alias}-${t.id}`, name: `Open ${t.name}`, on: toTeams }] as Row), C - 3))
+    else if (!et) out.push([...sp(4), ...g('No teams.', K.dark)])
   }
   // the FACES home's FILTER: on the left under the top row; its box lists visibility, then every tag
   const facesFilterSect = () => {
@@ -2540,7 +2675,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const openGoal = () => {
     if (!a.open) return null
     // the faces' goals first: they are read again on every visit to Home, set-up's list only during set-up
-    const pool = [...a.faces.flatMap(f => f.goals), ...a.goals].filter(x => x.state === a.open!.state)
+    const pool = [...a.faces.flatMap(f => f.goals), ...(a.teams ?? []).flatMap(t => t.goals), ...a.goals].filter(x => x.state === a.open!.state)
     return (a.open.key ? pool.find(x => x.key === a.open!.key) : undefined) ?? pool.find(x => x.number === a.open!.number) ?? null
   }
 
@@ -3261,6 +3396,59 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     return rows
   }
   if (!a.faces.length) out.push([], [...sp(3), ...g('Loading your faces…', K.dark)])
+  // NEW: what to make. FACE goes on to NEW FACE; GOAL asks whose (a face of yours or a team), then the goal; TEAM
+  // asks its name and which of your faces go on it (a face on a team is shared with everyone on it)
+  const np = a.newPick
+  if (np && a.page === 'home' && !a.newFace) {
+    const iw = panelW(C, 'content') - 2
+    const txt = (t: string, fg = K.text) => ptext(t, iw - 2, fg).map(r => [...sp(1), ...r])
+    const done = async (e: string | null) => { await set($, e ? { newPick: { ...np, busy: null, error: e } } : { newPick: null }) }
+    const rows: Row[] = [[]]
+    if (np.kind === 'pick') {
+      rows.push(...txt('What do you want to make?'), [], [...sp(1),
+        ...btn('np-face', 'Face', false, async () => { for (const k of ['nf-spec', 'nf-alias', 'nf-name', 'nf-age', 'nf-gender', 'nf-desc']) { DRAFT.delete(k); GROWN.delete(k); EDGEN.set(k, (EDGEN.get(k) ?? 0) + 1) }; await set($, { newPick: null, newFace: true }) }), ...sp(2),
+        ...btn('np-goal', 'Goal', false, async () => { await set($, { newPick: { kind: 'goal' } }) }), ...sp(2),
+        ...btn('np-team', 'Team', false, async () => { await set($, { newPick: { kind: 'team', faces: [] } }) })], [])
+    } else if (np.kind === 'goal') {
+      const owners = [...a.faces.map(f => ({ k: f.alias, label: `~${f.alias}` })), ...(a.teams ?? []).map(t => ({ k: `team:${t.id}`, label: t.name }))]
+      rows.push(...txt('Whose goal is it? One of your faces, or a team.'), [],
+        ...flow(owners.map(o => o.k === np.owner ? [...btn(`np-own-${o.k}`, o.label, true, async () => { await set($, { newPick: { ...np, owner: undefined } }) }, undefined, true), ...sp(1)] as Row
+          : [{ t: ` ${o.label} `, fg: K.dim, bg: K.field, b: true, k: `np-own-${o.k}`, name: `For ${o.label}`, on: async () => { await set($, { newPick: { ...np, owner: o.k } }) } }, ...sp(1)] as Row), iw - 2, 1), [])
+      if (np.owner) {
+        const gk = 'np-goal-text'
+        const add = async () => {
+          const v = (DRAFT.get(gk) ?? '').trim(); if (!v) return false
+          await set($, { newPick: { ...np, busy: 'Adding the goal…', error: null } })
+          const e = await newGoalFor($, c, np.owner!, v)
+          if (!e) { DRAFT.delete(gk); EDGEN.set(gk, (EDGEN.get(gk) ?? 0) + 1) }
+          await done(e)
+          return !e
+        }
+        rows.push(...txt('What do you want to achieve? Write the outcome you want to be true in a single line below.'), [],
+          [...sp(2), ...field(gk, '', iw - 4, async v => { DRAFT.set(gk, v); return add() }, 'the goal, then Enter', true, undefined, 120)], [])
+      }
+    } else {
+      const picked = np.faces ?? []
+      const tk = 'np-team-name'
+      const make = async () => {
+        const v = (DRAFT.get(tk) ?? '').trim(); if (!v) return false
+        await set($, { newPick: { ...np, busy: 'Making the team…', error: null } })
+        const e = await createTeam($, c, who ?? '', v, picked)
+        if (!e) { DRAFT.delete(tk); EDGEN.set(tk, (EDGEN.get(tk) ?? 0) + 1); await set($, { filter: 'teams' }) }
+        await done(e)
+        return !e
+      }
+      rows.push(...txt('Which of your faces go on it? Each is shared with everyone on the team. Partners join by putting their own faces on it.'), [],
+        ...flow(a.faces.map(f => picked.includes(f.alias)
+          ? [...btn(`np-tf-${f.alias}`, `~${f.alias} ✕`, true, async () => { await set($, { newPick: { ...np, faces: picked.filter(x => x !== f.alias) } }) }, undefined, true), ...sp(1)] as Row
+          : [{ t: ` ~${f.alias} `, fg: K.dim, bg: K.field, b: true, k: `np-tf-${f.alias}`, name: `Put ~${f.alias} on it`, on: async () => { await set($, { newPick: { ...np, faces: [...picked, f.alias] } }) } }, ...sp(1)] as Row), iw - 2, 1), [],
+        [...sp(1), ...g('Name  ', K.dim), ...field(tk, '', Math.min(40, iw - 9), async v => { DRAFT.set(tk, v); return make() }, 'the team, then Enter')], [])
+    }
+    if (np.busy) rows.push([...sp(1), ...g(`◷ ${np.busy}`, K.dim)], [])
+    if (np.error) rows.push(...txt(np.error, K.alert), [])
+    const title = np.kind === 'goal' ? ' NEW GOAL ' : np.kind === 'team' ? ' NEW TEAM ' : ' NEW '
+    out.push([], ...panel(C, 'content', rows, K.line, g(title, K.bright, true), xBtn('np-close', async () => { await set($, { newPick: null }) })))
+  }
   // NEW FACE: a face being made opens as a face without a state does. Everything is asked: its speciality and
   // alias in place on its card, its name, age and gender beside it; Create at the bottom right
   // SEARCH: one field; your goals and faces that match every word, found here as you type (goal, its
@@ -3411,7 +3599,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       // ~me's Share sits in its card, by ~me; its box opens under the card
       faceSect(() => { if (sh) shareSect(sh) }, 'card', shareBtn)
       // the rest in tabs: GOALS, SOURCES, DETAILS, FEEDS (sources, details and feeds are ~me's alone for now)
-      const tabs = ['goals', 'sources', 'feeds', 'files', 'details', 'tags'] as NonNullable<App['faceTab']>[]
+      const tabs = ['goals', 'sources', 'feeds', 'files', 'details', 'tags', 'teams'] as NonNullable<App['faceTab']>[]
       const tab = tabs.includes(a.faceTab ?? 'goals') ? a.faceTab ?? 'goals' : 'goals'
       // the GOALS tab filters by the face's own filter, apart from the one in the top row
       const ff = a.faceFilter?.[f.alias] ?? 'all'
@@ -3477,6 +3665,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (tab === 'feeds') feedsSect()
       if (tab === 'files') filesSect()
       if (tab === 'tags') tagsSect(f)
+      if (tab === 'teams') teamsSect(f)
       }
       out.push([])
       C = wide
@@ -3527,6 +3716,87 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([], ...panel(C, 'screen', inner, K.face, title, faceOpen && !isOpen && !a.openSource ? [...gear, ...sp(1), ...xBtn(`close-face-${f.alias}`, async () => { await set($, { faceSettings: null }); await openFace() }, K.faceText, K.face)]
       : !faceOpen && !isOpen ? [{ t: ' + ', fg: K.faceText, bg: K.face, b: true, k: `face-${f.alias}`, name: `Open ~${f.alias}`, on: openFace }] : undefined))
   }
+  // TEAMS: each team a board, its goals first (from the states it owns), then its faces as cards. A goal opened
+  // from a team opens in the team's board
+  if (view === 'teams' && !focus) {
+    const ts = a.teams
+    const ta = a.teamAct
+    const tact = async (id: string, run: () => Promise<string | null>, busy: string, note: string | null = null) => {
+      await set($, { teamAct: { id, open: true, busy } })
+      const e = await run()
+      await set($, { teamAct: { id, open: !e && note ? true : !!e, error: e, note: e ? null : note } })
+    }
+    // JOIN WITH CODE: the code an invitation email gave (shown once invites by email open)
+    if (EMAIL_INVITES) {
+      const jk = 'team-join-code'
+      if (ta?.id === '' && ta.open) {
+        const rows: Row[] = [[...sp(1), ...g('Code  ', K.dim), ...field(jk, '', 24, async v => {
+          const code = v.trim(); if (!code) return false
+          DRAFT.delete(jk); EDGEN.set(jk, (EDGEN.get(jk) ?? 0) + 1)
+          await tact('', () => joinCode($, c, code), 'Taking the invite…', 'Invited. Join the team below by putting one of your faces on it.')
+          return true
+        }, 'from the invitation email, then Enter')]]
+        if (ta.busy) rows.push([], [...sp(1), ...g(`◷ ${ta.busy}`, K.dim)])
+        if (ta.error) rows.push([], ...ptext(ta.error, C - 8, K.alert).map(r => [...sp(1), ...r]))
+        if (ta.note) rows.push([], ...ptext(ta.note, C - 8, K.dim).map(r => [...sp(1), ...r]))
+        out.push([], ...panel(C, 'content', [[], ...rows, []], K.line, g(' JOIN WITH CODE ', K.bright, true), xBtn('team-join-close', async () => { DRAFT.delete(jk); await set($, { teamAct: null }) })))
+      } else out.push([], [...sp(4), ...btn('team-join', 'Join with code', false, async () => { await set($, { teamAct: { id: '', open: true } }) })])
+    }
+    if (!ts) out.push([], [...sp(4), ...g('Loading your teams…', K.dark)])
+    else if (!ts.length) out.push([], [...sp(4), ...g('No teams yet. NEW, then TEAM, makes one.', K.dark)])
+    for (const t of ts ?? []) {
+      const inner: Row[] = []
+      const x = openGoal()
+      const me = ta?.id === t.id ? ta : null
+      if (t.invite) {
+        // invited: join by putting a face of yours on the team, or decline
+        inner.push([], ...ptext(`${t.invite.by ? `@${t.invite.by}` : 'Someone'} invited you to this team. Join it by putting one of your faces on it: that face is shared with everyone on the team.`, C - 8, K.dim).map(r => [...sp(2), ...r]), [])
+        const mineF = a.faces.map(f => [...btn(`team-join-${t.id}-${f.alias}`, `~${f.alias}`, false, () => tact(t.id, () => teamFace($, c, who ?? '', t.id, f.alias, true), 'Joining…'), `Join with ~${f.alias}`), ...sp(1)] as Row)
+        inner.push(...flow(mineF, C - 8, 1).map(r => [...sp(2), ...r]), [])
+        inner.push([...sp(2), ...muted(`team-decline-${t.id}`, 'Decline', () => tact(t.id, () => teamUninvite($, c, t.id, t.invite?.id ?? ''), 'Declining…'))], [])
+        if (me?.busy) inner.push([...sp(2), ...g(`◷ ${me.busy}`, K.dim)], [])
+        if (me?.error) inner.push(...ptext(me.error, C - 8, K.alert).map(r => [...sp(2), ...r]), [])
+        out.push([], ...panel(C, 'screen', inner, K.line, g(` ${t.name.toUpperCase()} · INVITED `, K.wait, true)))
+        continue
+      }
+      if (x && t.states.some(y => y.id === x.state)) {
+        const keep = out.length
+        goalView(x, [...link(`crumb-team-${t.id}`, t.name, K.dim, async () => { await set($, { open: null, selected: null }) }, true), ...g(' › ', K.dark)], C - 4)
+        inner.push(...out.splice(keep))
+      } else {
+        const gs = t.goals.filter(y => !y.proposed)
+        inner.push([], [...sp(2), ...g('GOALS', K.dim, true)])
+        if (!gs.length) inner.push([...sp(2), ...g(t.states.length ? 'No goals yet.' : 'No state yet: NEW, then GOAL, gives the team one.', K.dark)])
+        else inner.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C - 4, 1))
+        inner.push([], [...sp(2), ...g('FACES', K.dim, true)])
+        // your own faces open as cards do; a partner's face shows its card only
+        const fcs: FaceInfo[] = t.faces.map(tf => (tf.mine ? a.faces.find(f => f.alias === tf.alias) : undefined)
+          ?? { alias: tf.alias, name: tf.alias, specialty: '', stateId: null, shared: [], goals: [], tags: [] })
+        if (!fcs.length) inner.push([...sp(2), ...g('No faces yet.', K.dark)])
+        else inner.push(...grid(fcs.map(f => card(f, 25, t.faces.find(y => y.alias === f.alias)?.mine ?? false)), C - 4, 3))
+        if (t.manager) {
+          // INVITE: a username, or an email (sent a code); open invites, each withdrawn with ✕
+          const ik = `team-invite-${t.id}`
+          inner.push([], [...sp(2), ...g('INVITES', K.dim, true)])
+          const pend = (t.invites ?? []).map(v => [...btn(`team-uninv-${v.id}`, `${v.to} ✕`, true, () => tact(t.id, () => teamUninvite($, c, t.id, v.id), 'Withdrawing…'), `Withdraw the invite to ${v.to}`, true), ...sp(1)] as Row)
+          if (pend.length) inner.push(...flow(pend, C - 8, 1).map(r => [...sp(2), ...r]))
+          if (me?.open) {
+            inner.push([...sp(2), ...g('Invite  ', K.dim), ...field(ik, '', Math.min(36, C - 20), async v => {
+              const to = v.trim(); if (!to) return false
+              DRAFT.delete(ik); EDGEN.set(ik, (EDGEN.get(ik) ?? 0) + 1)
+              await tact(t.id, () => teamInvite($, c, t.id, to), 'Inviting…', to.includes('@') ? `Invited ${to}: a code is emailed to them.` : `Invited @${to.replace(/^@/, '')}: they see it under TEAMS.`)
+              return true
+            }, EMAIL_INVITES ? 'a username or an email, then Enter' : 'a username, then Enter'), ...sp(1), ...xBtn(`team-invite-close-${t.id}`, async () => { DRAFT.delete(ik); await set($, { teamAct: null }) })])
+            if (me.busy) inner.push([...sp(2), ...g(`◷ ${me.busy}`, K.dim)])
+            if (me.error) inner.push(...ptext(me.error, C - 8, K.alert).map(r => [...sp(2), ...r]))
+            if (me.note) inner.push(...ptext(me.note, C - 8, K.dim).map(r => [...sp(2), ...r]))
+          } else inner.push([...sp(2), ...btn(`team-invite-${t.id}`, 'Invite', false, async () => { await set($, { teamAct: { id: t.id, open: true } }) })])
+        }
+        inner.push([])
+      }
+      out.push([], ...panel(C, 'screen', inner, K.line, g(` ${t.name.toUpperCase()} `, K.bright, true)))
+    }
+  }
   if (view === 'faces' && !focus && a.faces.length) {
     facesFilterSect()
     const shown = a.faces.filter(f => passes(f, a.facesFilter))
@@ -3544,7 +3814,7 @@ let LEAVE: (() => Promise<void>) | null = null
 // what each goals filter is called on screen: a goal that is true is done
 const FNAME = { all: 'all', blocked: 'blocked', open: 'open', achieved: 'done' } as const
 // home's view; an older saved filter (all, open, done) reads as goals
-const homeView = (a: App) => a.filter === 'faces' ? 'faces' : 'goals'
+const homeView = (a: App) => a.filter === 'faces' ? 'faces' : a.filter === 'teams' ? 'teams' : 'goals'
 const DRAFT = new Map<string, string>()
 
 // ---- search
