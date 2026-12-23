@@ -39,9 +39,11 @@ export async function hwai($: Api, args: readonly string[], timeoutMs = 60_000, 
 }
 
 async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdin?: string): Promise<Hw> {
-  let res: { exitCode: number | null; stdout: string; stderr: string }
+  let res: { exitCode: number | null; stdout: string; stderr: string; isStdoutTruncated?: boolean }
   try { res = await $.process.run([await hwPath($), ...args, '--json'], stdin === undefined ? { timeoutMs } : { timeoutMs, stdin }) }
   catch { return { ok: false, data: null, error: 'The hwai CLI could not be run. Install it with: npm i -g @headwaters-ai/cli' } }
+  // only the first 4 MB of an answer reach 3rdI: a cut one is a failed read, never an empty one
+  if (res.isStdoutTruncated) return { ok: false, data: null, error: 'The answer was too large to read (over 4 MB).' }
   let data: Record<string, unknown> | null = null
   try { data = JSON.parse(res.stdout) as Record<string, unknown> } catch {
     // JSON with a line of something else around it (a warning, a progress line): the object from its first { to its last }

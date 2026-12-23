@@ -4,6 +4,12 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.16
+
+- Goals no longer vanish when a read of them fails or is too large: what was on screen stays.
+- 3rdI reads a large set of goals one read at a time, instead of starting another every 5 seconds.
+- A list not read yet says "Loading goals…", not "No goals yet."
+
 ## 0.10.15
 
 - Opening a face shows its specialty, description and details at once, from what the home list already holds, instead of blank until they load.
