@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.13
+
+- In a team's USERS tab, a face's N BLOCKS opens the team's GOALS with the blocked goals showing, since those blocks are the team's.
+
 ## 0.10.12
 
 - A team's USERS tab shows each person's own faces: another member's ~me is no longer drawn as yours.
