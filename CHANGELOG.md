@@ -4,6 +4,12 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.11.0
+
+- Goals are now plots: the few big things in your life you want to stay true. Everything you had is still there, under the new name.
+- A sync can propose a broader plot that takes in smaller ones. Its card says BROADER PLOT, what it is about, and the whole tree it takes in, with anything new marked +. ACCEPT moves them all at once, with their steps.
+- When a plot you already have can take in others, the card says MERGE PLOTS.
+
 ## 0.10.16
 
 - Goals no longer vanish when a read of them fails or is too large: what was on screen stays.

@@ -1,6 +1,6 @@
 # 3rdI
 
-3rdI is a Claude Code mod: a pane beside the chat that shows your Headwaters faces and their goals as
+3rdI is a Claude Code mod: a pane beside the chat that shows your Headwaters faces and their plots as
 maps that grow. It is the app for using the Headwaters tools: it signs in, reads and writes through the
 `hwai` CLI, so 3rdI and `hwai` share one sign-in.
 
@@ -34,8 +34,8 @@ claude --plugin-dir ./3rdi
 | Path | What it is |
 | --- | --- |
 | `hooks/register.tsx` | the mod's entry: sign-in, sign-up, the pane, the `/3rdI` command |
-| `hooks/app.tsx` | the app once signed in: set-up, home, faces, goals, sources, feeds, account |
-| `hooks/blocks.ts` | the goal map drawing |
+| `hooks/app.tsx` | the app once signed in: set-up, home, faces, plots, sources, feeds, account |
+| `hooks/blocks.ts` | the plot map drawing |
 | `hooks/cli.ts` | runs `hwai` (every call adds `--json`) |
 | `hooks/art.ts` | the logo and title, made by `tools/gen.py` |
 | `types/index.d.ts` | the mod's state contract |

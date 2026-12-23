@@ -2,7 +2,7 @@
 name: 3rdi-task
 license: MIT
 description: >
-  Use when a message starts with "[3rdI task]": the person hands a premise of their goals to you, the
+  Use when a message starts with "[3rdI task]": the person hands a premise of their plots to you, the
   agent, to make true. Claims it, does the work, and gives the result back for their review, with the
   hwai CLI.
 ---

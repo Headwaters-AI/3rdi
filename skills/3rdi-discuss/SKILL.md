@@ -2,17 +2,17 @@
 name: 3rdi-discuss
 license: MIT
 description: >
-  Use when a message starts with "[3rdI discuss]": the person wants to talk through a premise or a goal
+  Use when a message starts with "[3rdI discuss]": the person wants to talk through a premise or a plot
   of theirs. Reads it with the hwai CLI and helps them decide the next step.
 ---
 
 # [3rdI discuss]
 
-Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premise or goal with its parts.
+Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premise or plot with its parts.
 
 - **A premise:** help the person decide the next step: answer it, split it into parts
   (`hwai state:add "<part>" "<value>" --and "<key>"`), mark who it waits on, or hand it to an agent
   (TASK in 3rdI).
-- **A goal:** say in a few lines where it stands and what blocks it, and ask what they want to do.
+- **A plot:** say in a few lines where it stands and what blocks it, and ask what they want to do.
 
 Act on what they write under the `===`.

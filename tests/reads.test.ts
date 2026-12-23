@@ -31,10 +31,10 @@ test('an answer that is not a list of items is a failed read', async () => {
 })
 
 test('an empty list says it is loading until the state has been read', async () => {
-  expect(noGoals(['fresh'], 'No goals yet.')).toBe('Loading goals…')
+  expect(noGoals(['fresh'], 'No plots yet.')).toBe('Loading plots…')
   await loadGoals(api(() => whole('{"data":[]}')).$, c, 'fresh')
-  expect(noGoals(['fresh'], 'No goals yet.')).toBe('No goals yet.')
-  expect(noGoals([null], 'No goals yet.')).toBe('No goals yet.')
+  expect(noGoals(['fresh'], 'No plots yet.')).toBe('No plots yet.')
+  expect(noGoals([null], 'No plots yet.')).toBe('No plots yet.')
 })
 
 test('the 5-second check never starts a second read of a state while one runs', async () => {
