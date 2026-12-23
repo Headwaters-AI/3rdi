@@ -94,8 +94,8 @@ async function setupStage($: Api, c: Ctx): Promise<number | null> {
     return 0
   }
   const r = await hwai($, ['state:get', '--state-id', sid])
-  if (!r.ok) return null
-  const items = (r.data?.data as Item[] | undefined) ?? []
+  const items = itemsOf(r)
+  if (!items) return null
   if (!items.some(x => x.type === 'premise' && x.key === SETUP_GOAL)) { SETUP_MARKED = STAGES; return STAGES }
   const done = SETUP_STEPS.map(k => items.find(x => x.key === k)?.status === 'verified')
   // what the account itself shows counts too: about you filled in, a feed connected
@@ -1169,8 +1169,8 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
   const at = await stateFor($, `team:${teamId}`)
   if ('error' in at) return fail(at.error)
   const r = await hwai($, ['state:get', '--state-id', y.state])
-  if (!r.ok) return fail(r.error ?? 'Could not read the proposal.')
-  const items = (r.data?.data as Item[] | undefined) ?? []
+  const items = itemsOf(r)
+  if (!items) return fail(r.error || 'Could not read the proposal.')
   const byKey = new Map(items.map(x => [x.key, x]))
   const root = byKey.get(y.key)
   if (!root) return fail('That proposal is gone.')
@@ -1190,8 +1190,9 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
   // a proposal holds at most 20 writes: a bigger goal goes in batches, the goal first, each part after
   // what holds it. What this spawn already sent is left out, so SPAWN again after a failure sends the rest
   const there = await hwai($, ['state:get', '--state-id', at.sid])
-  if (!there.ok) return fail(there.error ?? `Could not read ${where}.`)
-  const plan = spawnPlan(ops, ((there.data?.data as Item[] | undefined) ?? []).filter(x => x.key), where)
+  const has = itemsOf(there)
+  if (!has) return fail(there.error || `Could not read ${where}.`)
+  const plan = spawnPlan(ops, has.filter(x => x.key), where)
   if ('error' in plan) return fail(plan.error)
   const todo = plan.todo
   const sent = ops.length - todo.length
@@ -1349,13 +1350,38 @@ async function reloadGoals($: Api, c: Ctx, sid: string) {
     await set($, { goals: a.stateId === sid ? g2.goals : a.goals, faces: a.faces.map(f => f.stateId === sid ? { ...f, goals: g2.goals } : f) })
   }
 }
-export async function loadGoals($: Api, c: Ctx, stateId: string) {
-  const r = await hwai($, ['state:get', '--state-id', stateId])
-  if (!r.ok) return null
-  const items = (r.data?.data as Item[] | undefined) ?? []
+// a state's items, or null when the read failed: an answer without its list is a failed read, not an empty state
+export const itemsOf = (r: { ok: boolean; data: Record<string, unknown> | null }): Item[] | null =>
+  r.ok && Array.isArray(r.data?.data) ? r.data.data as Item[] : null
+type Goals = { goals: GoalInfo[]; done: boolean; asks: number }
+// the newest read of each state: a slow read that ends after one started later gives the later one's answer
+const NEWEST = new Map<string, { n: number; v: Goals }>()
+let READ_N = 0
+/** whether a state's goals have been read since 3rdI loaded: until then an empty list means "not read yet" */
+export const goalsRead = (stateId: string | null) => !stateId || NEWEST.has(stateId)
+/** what an empty goal list says: that it is empty, once its states have been read */
+export const noGoals = (states: (string | null)[], empty: string) => states.every(goalsRead) ? empty : 'Loading goals…'
+// the 5-second check reads a state one read at a time, and rests after each for twice as long as it took: a
+// big state takes many seconds, and a read every 5 seconds piled up until they all timed out
+const RESTS = new Map<string, number>()
+export async function checkGoals($: Api, c: Ctx, stateId: string): Promise<Goals | null> {
+  const t0 = Date.now()
+  if (t0 < (RESTS.get(stateId) ?? 0)) return null
+  RESTS.set(stateId, Infinity)
+  try { return await loadGoals($, c, stateId) } finally { RESTS.set(stateId, Date.now() + 2 * (Date.now() - t0)) }
+}
+/** A state's goals, or null when they could not be read: the caller keeps what it shows. */
+export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals | null> {
+  const n = ++READ_N
+  const items = itemsOf(await hwai($, ['state:get', '--state-id', stateId]))
+  const last = NEWEST.get(stateId)
+  if (last && last.n > n) return last.v
+  if (!items) return null
   const done = items.find(x => x.key === REFLECTS)?.status === 'verified'
   const asks = items.filter(x => (x as { await?: string | null }).await && x.status !== 'verified').length
-  return { goals: goalsOf(stateId, items), done, asks }
+  const v = { goals: goalsOf(stateId, items), done, asks }
+  NEWEST.set(stateId, { n, v })
+  return v
 }
 const KIND: Record<string, string> = { document: 'note', thread: 'thread' }
 // the media a document can be (hwai media:list), read once
@@ -1569,7 +1595,10 @@ async function readHome($: Api, c: Ctx) {
   const todo = faces.filter(f => f.stateId)
   await Promise.all(Array.from({ length: Math.min(8, todo.length) }, async () => {
     for (let f = todo.shift(); f; f = todo.shift()) {
-      const g2 = await loadGoals($, c, f.stateId!); if (!g2) whole = false; f.goals = g2?.goals ?? []
+      const g2 = await loadGoals($, c, f.stateId!); if (!g2) whole = false
+      // a read that failed leaves the goals already shown
+      const was = prev.get(f.alias)
+      f.goals = g2?.goals ?? (was?.stateId === f.stateId ? was.goals : [])
     }
   }))
   await set($, { faces })
@@ -1590,13 +1619,15 @@ export async function loadTeams($: Api, c: Ctx, faces?: FaceInfo[]) {
   const s = groups.length ? await hwai($, ['state:list', '--limit', '100']) : null
   const states = ((s?.ok ? (s.data?.data as Record<string, unknown>[] | undefined) : undefined) ?? [])
   const teams: TeamInfo[] = []
+  // a team state that fails to load keeps the goals it showed
+  const shown = ((await read($, app)).teams ?? []).flatMap(t => t.goals)
   for (const x of groups) {
     const id = String(x.id)
     const m = await hwai($, ['group:members', id])
     const rows = (m.ok ? ((m.data?.data as Record<string, unknown>[] | undefined) ?? []) : [])
     const own = states.filter(y => y.team === id).map(y => ({ id: String(y.id), name: (y.name as string | null) ?? null }))
     const goals: GoalInfo[] = []
-    for (const st of own) { const g2 = await loadGoals($, c, st.id); if (g2) goals.push(...g2.goals) }
+    for (const st of own) { const g2 = await loadGoals($, c, st.id); goals.push(...(g2?.goals ?? shown.filter(y => y.state === st.id))) }
     const inv = x.invite as Record<string, unknown> | undefined
     // a face is mine when the server lists it under my account: an alias alone is not enough, as
     // every account has a ~me
@@ -1927,7 +1958,7 @@ export async function poll($: Api, c: Ctx) {
   // the goal mapper: once it is no longer running, the flag goes, the goals are read again, and a pull
   // that finished meanwhile gets its own mapping (the flag was never cleared, so only the first sync ever mapped)
   const m = await read($, app)
-  if (m.mapping && m.stateId) { const r = await loadGoals($, c, m.stateId); if (r) await set($, { goals: r.goals }) }
+  if (m.mapping && m.stateId) { const r = await checkGoals($, c, m.stateId); if (r) await set($, { goals: r.goals }) }
   // while the goal agent is being started it has no id yet: that is not an agent that ended
   if (m.mapping && !mapping) {
     // the agent is over only once it says so (completed, failed, killed), or once it is missing from two looks
@@ -1963,14 +1994,14 @@ export async function poll($: Api, c: Ctx) {
   // they stand change under it (an answer, a rename), and Home's full read is too slow to carry that
   if (a.open) {
     const st = a.open.state
-    const [r, th] = await Promise.all([loadGoals($, c, st), loadThings($, st)])
+    const [r, th] = await Promise.all([checkGoals($, c, st), loadThings($, st)])
     if (th) await update($, app, x => ({ ...x, things: { ...(x.things ?? {}), [st]: th } }))
     if (r) await update($, app, x => ({ ...x,
       faces: x.faces.map(f => (f.stateId === st ? { ...f, goals: r.goals } : f)),
       goals: x.stateId === st ? r.goals : x.goals }))
   }
   if (a.page === 'goals' || a.page === 'face') {
-    if (a.stateId) { const r = await loadGoals($, c, a.stateId); if (r) await set($, { goals: r.goals }) }
+    if (a.stateId) { const r = await checkGoals($, c, a.stateId); if (r) await set($, { goals: r.goals }) }
     if (a.page === 'face') await loadSources($, c)
   } else if (a.page === 'home' && Date.now() - HOME_AT > 30_000) await loadHome($, c)
 }
@@ -2392,7 +2423,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // a GOALS tab, the one a face and a team both show: ADD GOAL on the left, the filter (all, blocked, open,
   // done) and the count on the right, ADD GOAL's box in its place while open, then the goals' cards.
   // owner: a face's alias or `team:<id>`, where a new goal goes and whose filter this is; w wide, lead cells in
-  const goalsTab = (owner: string, all: GoalInfo[], w: number, lead: number): Row[] => {
+  const goalsTab = (owner: string, all: GoalInfo[], states: (string | null)[], w: number, lead: number): Row[] => {
     const rows: Row[] = []
     const ff = a.faceFilter?.[owner] ?? 'all'
     const listed = all.filter(y => !y.proposed)
@@ -2429,7 +2460,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (filtRow.length) rows.push([], right([], filtRow, w))
     }
     rows.push([])
-    if (!a.addGoal && !listed.length) rows.push([...sp(lead + 1), ...g('No goals yet.', K.dark)])
+    if (!a.addGoal && !listed.length) rows.push([...sp(lead + 1), ...g(noGoals(states, 'No goals yet.'), K.dark)])
     rows.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), w, 2))
     return rows
   }
@@ -3930,7 +3961,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       out.push([], ...tabBar(tabs, tab, 'tab', async t => {
         await set($, { faceTab: t, editing: null, addDetail: false, modePick: null, propsOpen: (a.propsOpen ?? []).filter(k => !k.startsWith('shut:')) })
       }, 3, C - 6, needs))
-      if (tab === 'goals') out.push(...goalsTab(f.alias, f.goals, C, 3))
+      if (tab === 'goals') out.push(...goalsTab(f.alias, f.goals, [f.stateId], C, 3))
       if (tab === 'sources') sourcesSect(true)
       if (tab === 'details') { out.push([]); faceSect(undefined, 'details') }
       if (tab === 'feeds') feedsSect()
@@ -3952,7 +3983,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (shown) for (const y of props) inner.push(...proposalBox(y, C - 6).map(r => [...sp(1), ...r]), [])
       if (shown) for (const ch of chs) inner.push(...changeBox(ch, C - 6).map(r => [...sp(1), ...r]), [])
       const gs = f.goals.filter(y => !y.proposed && !y.achieved)   // the home shows goals still open
-      if (!gs.length) inner.push([...sp(2), ...g('No active goals.', K.dark)])
+      if (!gs.length) inner.push([...sp(2), ...g(noGoals([f.stateId], 'No active goals.'), K.dark)])
       inner.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C - 4, 1))  // one cell in from the line, one cell clear of the right line
       inner.push([])
     }
@@ -4075,7 +4106,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const opened = openT === t.id
       const gs = t.goals.filter(y => !y.proposed && !y.achieved)   // the home shows goals still open
       const goalGrid = () => {
-        if (!gs.length) inner.push([...sp(2), ...g('No active goals.', K.dark)])
+        if (!gs.length) inner.push([...sp(2), ...g(noGoals(t.states.map(x => x.id), 'No active goals.'), K.dark)])
         else inner.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), C - 4, 1))
       }
       if (x && t.states.some(y => y.id === x.state)) {
@@ -4090,7 +4121,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const desc = (t.description ?? '').trim()
         if (!gs.length && !props.length && !chs.length) {
           inner.push([], ...(desc ? desc.split('\n').flatMap(l => l.trim() ? wrap(l, C - 8) : ['']).map(l => [...sp(2), ...g(l, K.text)]) : [[...sp(2), ...g('No description.', K.dark)]]))
-          inner.push([], [...sp(2), ...g('No active goals.', K.dark)], [])
+          inner.push([], [...sp(2), ...g(noGoals(t.states.map(x => x.id), 'No active goals.'), K.dark)], [])
         } else {
           if (desc) {
             // the first line whole if it fits and is all there is; otherwise cut to the row, ending in …
@@ -4129,7 +4160,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const tabs = ['goals', 'users'] as const
         const waitsOnYou = t.goals.some(y => !y.proposed && !y.achieved && y.waits.some(w => w.kind === 'you'))
         inner.push(...tabBar(tabs, tab, `team-tab-${t.id}`, async tb => { await set($, { teamTab: tb, addGoal: false, filterOpen: false }) }, 2, C - 8, tb => tb === 'goals' && waitsOnYou))
-        if (tab === 'goals') inner.push(...goalsTab(`team:${t.id}`, t.goals, C - 4, 2))
+        if (tab === 'goals') inner.push(...goalsTab(`team:${t.id}`, t.goals, t.states.map(x => x.id), C - 4, 2))
         else {
           inner.push([])
           // USERS: each member, and N FACES + opening the faces it brought (your own open as cards do;
