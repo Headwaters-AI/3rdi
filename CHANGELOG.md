@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.12
+
+- A team's USERS tab shows each person's own faces: another member's ~me is no longer drawn as yours.
+
 ## 0.10.11
 
 - GOALS and TEAMS list the most recently changed first: faces and teams by their newest goal, and goals by their newest step. Needs the server's `updated_at`, which ships with it.
