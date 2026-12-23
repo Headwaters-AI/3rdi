@@ -1584,13 +1584,19 @@ export async function loadTeams($: Api, c: Ctx, faces?: FaceInfo[]) {
     const goals: GoalInfo[] = []
     for (const st of own) { const g2 = await loadGoals($, c, st.id); if (g2) goals.push(...g2.goals) }
     const inv = x.invite as Record<string, unknown> | undefined
+    // a face is mine when the server lists it under my account: an alias alone is not enough, as
+    // every account has a ~me
+    const mem = Array.isArray(x.members) ? (x.members as Record<string, unknown>[]) : null
+    const me = mem && ME_NAME ? mem.find(u => String(u.username ?? '').toLowerCase() === ME_NAME!.toLowerCase()) : undefined
+    const myIds = me && Array.isArray(me.faces) ? new Set((me.faces as unknown[]).map(String)) : null
+    const isMine = (r: Record<string, unknown>) => myIds ? myIds.has(String(r.face_id)) : mine.has(String(r.alias ?? ''))
     // the invite list answers only the manager: that is how 3rdI knows who may invite
     const il = inv ? null : await hwai($, ['group:invite', id, '--list'])
     teams.push({ id, name: String(x.name ?? ''), description: (x.description as string | null | undefined) ?? null,
       // the team's accounts, as the server counts them (one rule); before that lands, the fallback below
       members: Array.isArray(x.members) ? (x.members as unknown[]).length : undefined,
       users: Array.isArray(x.members) ? (x.members as Record<string, unknown>[]).map(u => ({ username: (u.username as string | null) ?? null, manager: !!u.manager, faces: Array.isArray(u.faces) ? (u.faces as unknown[]).map(String) : [] })) : undefined,
-      faces: rows.filter(r => r.reachable !== false).map(r => ({ uid: String(r.face_id), alias: String(r.alias ?? ''), mine: mine.has(String(r.alias ?? '')) })),
+      faces: rows.filter(r => r.reachable !== false).map(r => ({ uid: String(r.face_id), alias: String(r.alias ?? ''), mine: isMine(r) })),
       states: own, goals,
       invite: inv ? { id: String(inv.id ?? ''), by: (inv.invited_by as string | null) ?? null } : null,
       manager: !!il?.ok,
