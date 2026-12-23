@@ -484,9 +484,16 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
 // open a face on home (or close it, alias null): its card, details, sources and feeds are loaded for it.
 // Closing reloads ~me's, which set-up and the state id rely on
 export async function openFaceAt($: Api, c: Ctx, alias: string | null) {
-  // a face always opens on its GOALS tab
+  // a face always opens on its GOALS tab. What the home list already holds of it is drawn at once; face:get
+  // (loadAbout) then refreshes it
+  const known = alias ? (await read($, app)).faces.find(x => x.alias === alias) : undefined
+  if (known) for (const k of ['name', 'age', 'gender']) GEN.set(k, (GEN.get(k) ?? 0) + 1)
   await set($, { openFace: alias, open: null, selected: null, addFeed: false, addPick: null, addGoal: false, ...(alias ? { faceTab: 'goals' } : {}),
-    ...(alias ? { sources: [], feeds: [], feedsLoaded: false, face: null, stateId: null } : {}) })
+    ...(alias ? { sources: [], feeds: [], feedsLoaded: false, face: null, stateId: null } : {}),
+    ...(known ? {
+      face: { specialty: known.specialty, description: known.description ?? '', attributes: known.attributes ?? {}, locked: !!known.locked },
+      about: { name: known.name, age: known.attributes?.age ?? '', gender: known.attributes?.gender ?? '' },
+      stateId: known.stateId } : {}) })
   void loadAbout($, c)
   if (alias) { void loadSources($, c); void loadFeeds($, c) }
   const sid = alias ? (await read($, app)).faces.find(x => x.alias === alias)?.stateId : null
@@ -1550,7 +1557,9 @@ async function readHome($: Api, c: Ctx) {
     return { alias: String(f.alias), name: String(f.name ?? f.alias), specialty: String(f.specialty ?? ''),
       stateId: ((f.state as { id?: string } | null | undefined)?.id) ?? null,
       shared: ((f.shared_with as { username?: string }[] | undefined) ?? []).map(x => `@${x.username ?? x}`),
-      published: !!f.published, goals: [], tags: ((f.tags as string[] | null | undefined) ?? []).filter(Boolean) }
+      published: !!f.published, goals: [], tags: ((f.tags as string[] | null | undefined) ?? []).filter(Boolean),
+      description: String(f.description ?? ''), locked: !!f.read_only,
+      attributes: Object.fromEntries(Object.entries((f.attributes ?? {}) as Record<string, unknown>).filter(([, v]) => typeof v === 'string' && v)) as Record<string, string> }
   })
   // ~me first
   faces.sort((a, b) => (a.alias === 'me' ? -1 : b.alias === 'me' ? 1 : a.alias.localeCompare(b.alias)))
@@ -3984,8 +3993,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       inner.unshift([], ...sbox)
     }
     // a locked face shows LOCKED in the gear's place; pressed, it opens the same settings
-    const nTeams = (a.teams ?? []).filter(t => t.faces.some(y => y.mine && y.alias === f.alias)).length
-    const gear: Row = [{ t: a.face?.locked ? ' LOCKED ' : nTeams ? ` ⚙︎ ${nTeams} TEAM${nTeams > 1 ? 'S' : ''} ` : ' ⚙︎ ', fg: K.faceText, bg: K.face, b: true, k: `face-set-${f.alias}`, name: 'Settings',
+    const gear: Row = [{ t: a.face?.locked ? ' LOCKED ' : ' ⚙︎ ', fg: K.faceText, bg: K.face, b: true, k: `face-set-${f.alias}`, name: 'Settings',
       on: async () => { await set($, { faceSettings: a.faceSettings?.alias === f.alias ? null : { alias: f.alias } }) } }]
     out.push([], ...panel(C, 'screen', inner, K.face, title, faceOpen && !isOpen && !a.openSource ? [...gear, ...sp(1), ...xBtn(`close-face-${f.alias}`, async () => { await set($, { faceSettings: null }); await openFace() }, K.faceText, K.face)]
       : !faceOpen && !isOpen ? [{ t: ' + ', fg: K.faceText, bg: K.face, b: true, k: `face-${f.alias}`, name: `Open ~${f.alias}`, on: openFace }] : undefined))

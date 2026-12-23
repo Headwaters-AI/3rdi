@@ -4,6 +4,11 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.15
+
+- Opening a face shows its specialty, description and details at once, from what the home list already holds, instead of blank until they load.
+- A face's settings button is just the gear (LOCKED when locked), without the team count.
+
 ## 0.10.14
 
 - When 3rdI opens above the prompt because Claude Code is not in fullscreen, a FULLSCREEN notice explains why. FIX asks your agent to turn fullscreen on for you (it takes a restart), and DISMISS hides the notice for good.

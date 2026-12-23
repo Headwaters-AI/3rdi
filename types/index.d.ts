@@ -45,7 +45,9 @@ export type GoalInfo = { state: string; key: string; number: string; premises: n
 export type Hit = { alias: string; owner: string; name: string; specialty: string; description: string; fit?: number }
 export type FaceInfo = { alias: string; name: string; specialty: string; stateId: string | null; shared: string[]; published?: boolean; goals: GoalInfo[]
   /** the face's tags (hwai face:edit --tag) */
-  tags?: string[] }
+  tags?: string[]
+  /** what the list already says of it, so opening it draws at once: its description, attributes and lock */
+  description?: string; attributes?: Record<string, string>; locked?: boolean }
 // a team (a group of kind "team"): its faces, shared with its members, and the states it owns with their goals
 export type TeamFace = { uid: string; alias: string; mine: boolean }
 export type TeamInfo = { id: string; name: string; description?: string | null; faces: TeamFace[]
