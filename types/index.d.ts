@@ -26,7 +26,7 @@ export type Change = { state: string; id: string; kind: string; note: string | n
   goal: string | null; what: string; refs: string[]; applies: boolean; whyNot: string | null
   /** a proposal held in your own state for another state (a team's): that state's id */
   target?: string | null
-  /** set when it is a consolidation: the plot, and the tree it takes in (moved there, or new) */
+  /** set when it is a consolidation: the goal, and the tree it takes in (moved there, or new) */
   broad?: { into: string; isNew: boolean; about: string | null; parts: { key: string; depth: number; isNew: boolean }[] } | null
   /** for each op, the premise and what each change does in words (#2578) */
   says: { key: string | null; changes: { what: string; text: string }[] }[]

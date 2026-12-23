@@ -15,5 +15,5 @@ Read `rules.md` in this skill's folder first.
   (`hwai feed:status --face <alias>`; reconnecting is done in 3rdI).
 - **A source text:** say what it is, whether it is compiled, and what they can do.
 - **`@alias`** is the face `~alias` (`hwai face:get <alias>`).
-- **`#"<key>"`** is a premise of one of the person's plots: find it with
+- **`#"<key>"`** is a premise of one of the person's goals: find it with
   `hwai state:get "<key>" --state-id <fs_...>`.

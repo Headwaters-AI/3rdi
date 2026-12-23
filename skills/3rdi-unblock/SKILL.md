@@ -2,7 +2,7 @@
 name: 3rdi-unblock
 license: MIT
 description: >
-  Use when a message starts with "[3rdI unblock]": a premise of the person's plots is blocked on them,
+  Use when a message starts with "[3rdI unblock]": a premise of the person's goals is blocked on them,
   or on the world, and they want to unblock it. Records their answer with the hwai CLI.
 ---
 
@@ -18,7 +18,7 @@ hwai state:edit "<key>" --state-id <fs_...> --value "<the answer>" --status veri
 ```
 
 If the answer shows it is false: `--status refuted --await none`. When the answer brings next steps,
-add each under the same plot: what is done as verified (with `--said`), what is still to do marked by
+add each under the same goal: what is done as verified (with `--said`), what is still to do marked by
 who it waits on (rules.md).
 
 **Blocked on something in the world, or a test.** Say what would settle it; for a test, offer to run it
