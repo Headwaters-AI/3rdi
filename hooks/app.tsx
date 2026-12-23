@@ -3644,7 +3644,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // a face's punched card (a face without a state on home, and a new face as it is made)
   // in a team (scope), a face's counts are the team's: the team's goals blocked on the face's owner,
   // and the proposals held in the face's state for the team's states
-  type Scope = { goals: GoalInfo[]; states: Set<string>; owner: string | null; mine: boolean }
+  // a face drawn inside a team: its counts are the team's, and its BLOCKS open the team's goals
+  type Scope = { goals: GoalInfo[]; states: Set<string>; owner: string | null; mine: boolean; team?: string }
   const card = (f: FaceInfo, CW = 25, plus = false, scope?: Scope) => {
     const spec = wrap(f.specialty.toUpperCase(), CW - 4).slice(0, 4)
     const cr = (r: Row) => pad([...g('  ', K.faceText, false, K.face), ...r], CW).map(s => ({ ...s, bg: K.face }))
@@ -3657,6 +3658,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ? scope.goals.filter(y => !y.proposed && !y.achieved && y.waits.some(onOwner)).length
       : f.goals.filter(y => !y.proposed && !y.achieved && y.waits.length).length
     const badge = nb ? { t: ` ${nb} BLOCKS `, fg: K.ink, bg: K.wait, b: true } : { t: ' + ', fg: K.bright, bg: K.btn, b: true }
+    // in a team, the blocks are the team's: they open its GOALS, showing the blocked ones
+    const onBadge = nb && scope?.team
+      ? async () => { await set($, { teamTab: 'goals', addGoal: false, filterOpen: false, faceFilter: { ...(a.faceFilter ?? {}), [`team:${scope.team}`]: 'blocked' } }) }
+      : toggle
     // proposals waiting: a grey button as the +, with a yellow dot, before it; it opens FEEDS (FILES when only folders have them)
     const waiting = scope ? propsOf(f).filter(p => !!p.change?.target && scope.states.has(p.change.target)) : propsOf(f)
     const toProps = async () => {
@@ -3665,7 +3670,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     const dotBtn: Row = waiting.length ? [{ t: ` ${waiting.length} NEW `, fg: K.wait, bg: K.btn, b: true, k: `props-new-${f.alias}`, on: toProps, name: `Proposals for ~${f.alias}` }, ...g('▄', K.face)] : []
     const rows: Row[] = plus
-      ? [[...g('▄', K.face), ...dotBtn, { ...badge, k: `lone-plus-${f.alias}`, on: toggle, name: `Open ~${f.alias}` }, ...g(rp('▄', Math.max(1, CW - 3 - badge.t.length - width(dotBtn))), K.face), ...g('▖ ', K.face)]]
+      ? [[...g('▄', K.face), ...dotBtn, { ...badge, k: `lone-plus-${f.alias}`, on: onBadge, name: nb && scope?.team ? 'Show the blocked goals' : `Open ~${f.alias}` }, ...g(rp('▄', Math.max(1, CW - 3 - badge.t.length - width(dotBtn))), K.face), ...g('▖ ', K.face)]]
       : [[...g(rp(' ', CW - 2), K.faceText, false, K.face), ...g('▙▖', K.face)]]
     const cut = (r: Row) => [...pad([...g('  ', K.faceText, false, K.face), ...r], CW - 1).map(x => ({ ...x, bg: K.face })), ...g('▙', K.face)]
     if (plus) rows.push(cut([]))
@@ -4104,7 +4109,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           const teamStates = new Set(t.states.map(s => s.id))
           const cardOf = (tf: TeamFace, owner: string | null) => card((tf.mine ? a.faces.find(f => f.alias === tf.alias) : undefined)
             ?? { alias: tf.alias, name: tf.alias, specialty: '', stateId: null, shared: [], goals: [], tags: [] }, 25, tf.mine,
-            { goals: t.goals, states: teamStates, owner, mine: tf.mine })
+            { goals: t.goals, states: teamStates, owner, mine: tf.mine, team: t.id })
           const group = (k: string, who: Row, fs0: TeamFace[], owner: string | null = null) => {
             const fs = meFirst(fs0)
             const shown = (a.propsOpen ?? []).includes(k)
