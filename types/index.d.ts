@@ -108,6 +108,8 @@ export type App = {
   addFilter?: string
   // updates (hooks/update.ts): the installed and newest CLI and 3rdI, when they were last checked, the update
   // running, and the versions whose banner was put away with Later
+  /** 3rdI opened above the prompt (Claude Code not in fullscreen): the notice offering to fix it */
+  dock?: 'ask' | 'fixing' | null
   upd?: { cli: UpdPair | null; mod: UpdPair | null; skill?: SkillAt | null; checked: number
     busy: string | null; error: string | null; restart: boolean; later: string | null; notesOpen?: boolean }
   goalTyped?: boolean                  // ADD GOAL's field holds something, so Add is live

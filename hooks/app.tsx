@@ -140,6 +140,11 @@ const sid = (sc: string) => {
 // what 3rdI puts in the chat box opens with [3rdI], so the agent knows where it came from, and ends with a
 // line of ===, under which the person writes their own words (an answer, more to go on)
 // [3rdI unblock], [3rdI discuss] and [3rdI task] each load their own skill; feeds and sources are plain [3rdI]
+// what FIX asks the agent: turn on Claude Code's fullscreen layout, where 3rdI docks on the right
+const DOCK_PROMPT = `3rdI opens above my prompt instead of docked on the right, because Claude Code is not in fullscreen mode. Fix it:
+1. Add \`export CLAUDE_CODE_NO_FLICKER=1\` to my shell's startup file (~/.zshrc for zsh, ~/.bashrc for bash), unless it is already there. Change nothing else in the file.
+2. Tell me to quit Claude Code and start it again in a new terminal window, then run /3rdI.
+3. Tell me the window must be at least 110 columns wide for 3rdI to dock on the right.`
 function fillChat($: Api, o: { text: string; act?: 'unblock' | 'discuss' | 'task' }) { return $.prompt.fill({ text: `[3rdI${o.act ? ` ${o.act}` : ''}] ${o.text}\n===\n` }) }
 // ---- rows of segments
 // a colour moved part of the way to white: a tasked cell's ground, lit
@@ -2058,6 +2063,21 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const close = !u.busy && !pending(u) ? xBtn('upd-close', async () => { await set($, { upd: { ...u, restart: false, error: null } }) }) : undefined
     out.push([], ...panel(C, 'content', [[], ...ptext(say, inner - 2, u.error ? K.alert : K.text).map(r => [...sp(1), ...r]), ...notes, ...(btns.length ? [[], pbtns([], btns, inner)] : [])],
       K.line, g(' UPDATE ', K.bright, true), close))
+  }
+  // not in fullscreen: 3rdI sits above the prompt. FIX hands the agent the change; it takes a restart
+  if (a.dock) {
+    const inner = panelW(C, 'content') - 2
+    const say = a.dock === 'fixing'
+      ? 'Your agent is adding it. Then quit Claude Code and start it again in a new terminal window, and run /3rdI: it docks on the right when the window is at least 110 columns wide.'
+      : '3rdI docks on the right when Claude Code runs in fullscreen, which is off here. FIX asks your agent to turn it on for you; it takes a restart.'
+    const btns: Row = a.dock === 'fixing' ? [] : [...muted('dock-dismiss', 'Dismiss', async () => { await $.store.set('dock.dismissed', true); await set($, { dock: null }) }), ...sp(2),
+      ...btn('dock-fix', 'Fix', true, async () => {
+        await set($, { dock: 'fixing' })
+        await $.prompt.submit({ text: DOCK_PROMPT })
+      })]
+    const close = a.dock === 'fixing' ? xBtn('dock-close', async () => { await set($, { dock: null }) }) : undefined
+    out.push([], ...panel(C, 'content', [[], ...ptext(say, inner - 2, K.text).map(r => [...sp(1), ...r]), ...(btns.length ? [[], pbtns([], btns, inner)] : [])],
+      K.line, g(' FULLSCREEN ', K.bright, true), close))
   }
   // the brown note: SET UP, a square per stage, the words, and an optional button
   const note = (words: string, button?: Row) => {
