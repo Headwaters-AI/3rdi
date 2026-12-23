@@ -4,6 +4,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.10.14
+
+- When 3rdI opens above the prompt because Claude Code is not in fullscreen, a FULLSCREEN notice explains why. FIX asks your agent to turn fullscreen on for you (it takes a restart), and DISMISS hides the notice for good.
+
 ## 0.10.13
 
 - In a team's USERS tab, a face's N BLOCKS opens the team's GOALS with the blocked goals showing, since those blocks are the team's.

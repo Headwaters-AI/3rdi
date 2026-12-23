@@ -549,6 +549,9 @@ export const register: Register = on => {
       return { text: 'This is now a 3rdI session: its look, its welcome, and your goals in what your agent knows.' }
     }
     await $.ui.open({ id: PANE, title: '3rdI', backgroundColor: PAL.ground })
+    // outside fullscreen the pane sits above the prompt; it docks on the right only in fullscreen (a launch
+    // setting, CLAUDE_CODE_NO_FLICKER=1), so offer the fix once, unless the person put the offer away
+    if (!e.presentation?.isFullscreen && !(await $.store.get('dock.dismissed'))) await update($, appAtom, x => ({ ...x, dock: x.dock ?? 'ask' }))
     return { text: '3rdI opened.' }
   })
 
