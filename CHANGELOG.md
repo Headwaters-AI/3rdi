@@ -4,6 +4,12 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 
 
+## 0.11.0
+
+- Goals are thought of as the few big things in your life you want to stay true, and a sync looks for those instead of errands.
+- A sync can propose a broader goal that takes in smaller ones. Its card says BROADER GOAL, what it is about, and the whole tree it takes in, with anything new marked +. ACCEPT moves them all at once, with their steps.
+- When a goal you already have can take in others, the card says MERGE GOALS.
+
 ## 0.10.16
 
 - Goals no longer vanish when a read of them fails or is too large: what was on screen stays.
