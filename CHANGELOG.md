@@ -2,7 +2,14 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.12.0
 
+- **Your face learns from what you do.** Set its trust to SOME or FULL and, once a night after 3am (or when you next open your laptop), an agent writes down what you chose that day, tests your face on it, then compiles it. It also compiles texts you have waiting, up to about 20,000 tokens a night. At NONE it learns only from what you compile. Set-up now asks which you want. FULL does the same as SOME for now.
+- **TRUST and Fidelity on every face,** beside its card, under the name. Fidelity shows how often a face chooses what its person would; press the i for the score and what it means.
+- **A long name shows two lines,** and the pen still opens all of it.
+- **Your choices are recorded as yours:** spawning, clearing, merging and adding a goal now name you, so your face learns from your choices and not from an agent's.
+- **CHAT and trust are back in the usual button colours,** with the ghost. Orange is a task colour again.
+- Needs the `hwai` CLI 0.3.27 and the Headwaters skill 0.0.12: update both from your account page.
 
 ## 0.11.1
 
