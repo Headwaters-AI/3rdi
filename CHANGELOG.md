@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.13.1
+
+- A face's ⚙︎ opens FACE SETTINGS with four tabs: DETAILS (moved here from the face's page), TAGS, TEAMS and ADMIN (lock and delete). A locked face opens on ADMIN, where UNLOCK is.
+
 ## 0.13.0
 
 - Waiting is not blocked. A step with nothing to do before a date, or that waits on someone else, is a grey diamond in the map and listed under WAITING with its date. BLOCKED is only what needs you now, and a step moves there by itself when its day comes.
