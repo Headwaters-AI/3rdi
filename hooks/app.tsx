@@ -16,13 +16,13 @@ export type Ctx = { logout: () => Promise<void>; focus: (key: string) => Promise
 // ---- the palette (dark), the design's tokens
 export const K = {
   bg: '#1c262a', text: '#a4a8aa', bright: '#dfe1e1', dim: '#82888a', dark: '#60676a', accent: '#c9d7dc', ink: '#1c262a',
-  btn: '#334248', line: '#40494c', rule: '#354044', field: '#2a383e', wait: '#c8ff37', alert: '#e08a76', agent: '#e08a76', white: '#eef1f2',
+  btn: '#334248', line: '#40494c', rule: '#354044', field: '#2a383e', wait: '#c8ff37', alert: '#e08a76', white: '#eef1f2',
   share: '#7f9cf5', face: '#534c4c', faceText: '#cbc8c7', prog: '#56676e', track: '#323d42',
   feedLine: '#5e6a6e',
 }
-export const TASKS = ['#8fc1a9', '#9a8fd1', '#b77a9c', '#c3a9d9', '#a9c48a']
-// a task's colour: the design board's, less its orange (orange is the agent's), then more in their manner: soft,
-// mid-light, each a golden-angle turn of hue from the last, kept away from the agent's orange and the blocked lime
+export const TASKS = ['#8fc1a9', '#9a8fd1', '#b77a9c', '#c3a9d9', '#a9c48a', '#d9a86c']
+// a task's colour: the design board's six (--task-1..6), then more in their manner: soft, mid-light, each a
+// golden-angle turn of hue from the last, kept away from the blocked lime and the error salmon
 const hex = (h: number, sat: number, l: number) => {
   const a = sat * Math.min(l, 1 - l), f = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))) }
   return `#${[f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, '0')).join('')}`
@@ -30,7 +30,7 @@ const hex = (h: number, sat: number, l: number) => {
 export const taskColor = (i: number): string => {
   if (i < TASKS.length) return TASKS[i]!
   let h = 25, n = TASKS.length
-  for (;;) { h = (h + 137.508) % 360; if (h < 100 || h > 345) continue; if (n++ === i) return hex(h, 0.38, 0.66) }
+  for (;;) { h = (h + 137.508) % 360; if (h < 22 || h > 345 || (h > 58 && h < 100)) continue; if (n++ === i) return hex(h, 0.38, 0.66) }
 }
 // which colour each tasked premise of a state holds: one it keeps while tasked, the lowest free one when it
 // is tasked, given back when its task ends; never two alike. Keyed by the premise's key
@@ -228,11 +228,11 @@ const unindent = (r: Row): Row => {
 export const right = (l: Row, r: Row, n: number): Row => [...l, ...sp(n - width(l) - width(r)), ...r]
 export const btn = (key: string, label: string, primary: boolean, on: () => unknown, name?: string, keepCase = false, fg?: string, bg?: string): Row =>
   [{ t: ` ${keepCase ? label : label.toUpperCase()} `, fg: fg ?? (primary ? K.ink : K.bright), bg: bg ?? (primary ? K.accent : K.btn), b: true, k: key, on, name: name ?? label }]
-// what has to do with the person's agent (CHAT, trust) wears the agent's orange and its figure, the ghost that
-// works on the goal map; TASK has the figure, in the colour its task would take on the map. Errors share the colour and always start with ✕ ERROR
+// what has to do with the person's agent (CHAT, trust) carries its figure, the ghost that works on the goal map,
+// in a button's usual colours; TASK has the figure too, in the colour its task would take on the map
 export const AGENT = 'ᗣ'
-export const agentBtn = (key: string, label: string, on: () => unknown): Row => btn(key, `${AGENT} ${label}`, false, on, label, false, K.agent)
-const agentHead = (t: string): Row => g(`${AGENT} ${t}`, K.agent, true)
+export const agentBtn = (key: string, label: string, on: () => unknown): Row => btn(key, `${AGENT} ${label}`, false, on, label)
+const agentHead = (t: string): Row => g(`${AGENT} ${t}`, K.text, true)
 const muted = (key: string, label: string, on: () => unknown): Row => [{ t: ` ${label.toUpperCase()} `, fg: K.dim, bg: K.field, b: true, k: key, on, name: label }]
 const link = (key: string, t: string, fg: string, on: () => unknown, b = false): Row => [{ t, fg, b, k: key, on, name: t.trim() }]
 // what a premise names: #things and @owner~faces, as the server reads them (utils/mentions.py)
@@ -710,6 +710,7 @@ const FACE_TRUST: Record<string, string> = {
   some: 'It learns every night from what you did and wrote, and advises your agents. Changes to your goals still follow each feed\'s trust.',
   full: 'It also decides for you when it\'s confident, and asks you about the rest. You can undo what it decided.' }
 // a face's trust and tests, from its last read, so opening it again draws them at once
+const TRUST_ASKED = new Set<string>()
 const FACE_KEPT = new Map<string, { trust: string; fidelity: number | null; tests: number }>()
 async function setFaceTrust($: Api, alias: string, t: string) {
   await set($, { busy: 'Saving…', error: null })
@@ -1157,8 +1158,8 @@ async function afterPulls($: Api, c: Ctx) {
 async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss') {
   await set($, { busy: act === 'spawn' ? `Spawning ${y.key}…` : `Clearing ${y.key}…`, error: null })
   const r = act === 'spawn'
-    ? await hwai($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])  // spawning takes no --said (the server refuses one on a proposal)
-    : await hwai($, ['state:delete', y.key, '--state-id', y.state])
+    ? await hwaiPressed($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])  // spawning takes no --said (the server refuses one on a proposal)
+    : await hwaiPressed($, ['state:delete', y.key, '--state-id', y.state])
   await set($, { busy: null, error: r.ok ? null : r.error })
   await reloadGoals($, c, y.state)
 }
@@ -1248,8 +1249,8 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
 // accepted first and then moved; if the move is refused it stays a goal of its own
 async function mergeInto($: Api, c: Ctx, y: GoalInfo, into: { key: string; op?: 'and' | 'or' | null }) {
   await set($, { busy: 'Placing…', error: null })
-  const ok = await hwai($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])
-  const r = ok.ok ? await hwai($, ['state:edit', y.key, '--state-id', y.state, into.op === 'or' ? '--or' : '--and', into.key]) : ok
+  const ok = await hwaiPressed($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])
+  const r = ok.ok ? await hwaiPressed($, ['state:edit', y.key, '--state-id', y.state, into.op === 'or' ? '--or' : '--and', into.key]) : ok
   DRAFT.delete('merge-q')
   await set($, { busy: null, merge: null, mergeQ: '', error: r.ok ? null : ok.ok ? `It was accepted, but could not join "${into.key}": ${r.error}` : r.error })
   await reloadGoals($, c, y.state)
@@ -1792,7 +1793,7 @@ export async function newGoalFor($: Api, c: Ctx, owner: string, text: string): P
   const at = await stateFor($, owner)
   if ('error' in at) return at.error
   const sid = at.sid
-  const r = await hwai($, ['state:add', text, 'not yet', '--kind', 'goal', '--state-id', sid])
+  const r = await hwaiPressed($, ['state:add', text, 'not yet', '--kind', 'goal', '--state-id', sid])
   if (!r.ok) return r.error ?? 'Could not add the goal.'
   await loadHome($, c)
   return null
@@ -1994,6 +1995,11 @@ export async function poll($: Api, c: Ctx) {
       if (want === 'face' || want === 'feeds' || want === 'goals') void loadFeeds($, c)
       if (want === 'home') void loadHome($, c)
     }
+  }
+  // a face left open while a newer 3rdI loaded was read without its trust: read it again, once
+  {
+    const x = await read($, app), al = x.openFace
+    if (al && x.face && !x.face.trust && !TRUST_ASKED.has(al)) { TRUST_ASKED.add(al); void loadAbout($, c) }
   }
   if (CONNECTOR_READS.size) {
     const agents = await $.agent.list().catch(() => [])
@@ -2208,12 +2214,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   let errInBox = false
   const err = () => { if (errInBox) return; for (const r of errRows(C - 8)) out.push([...sp(3), ...r]) }
 
-  // TRUST, a line each: ● on the one chosen, its word in the agent's orange, what it lets agents do beside it
+  // TRUST, a line each: ● on the one chosen, what it lets agents do beside it
   const trustLines = (key: string, now: string, kind: 'send' | 'files' | 'read' | 'face', inner: number, pick: (t: string) => unknown): Row[] =>
     TRUST.flatMap(t => {
       const lead = `${t === now ? '●' : '○'} ${TRUST_WORD[t]}: `
       return ptext(trustHint(t, kind), inner - 3 - lead.length, K.dim).map((r, i) => i === 0
-        ? [...sp(1), { t: lead, fg: t === now ? K.agent : K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
+        ? [...sp(1), { t: lead, fg: K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
         : [...sp(1 + lead.length), ...r])
     })
   // what agents may do with a feed: each mode, the one in force lit, and what full means
@@ -2271,7 +2277,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         ? [...btn(`signin-${key}`, 'Sign in', true, () => connect($, c, f.feed)), ...sp(2), ...talk]
         : [...btn(`sync-${key}`, 'Sync', true, () => pull($, c, f.feed)), ...sp(2), ...talk]
     const busyNow = f.status === 'running' || f.status === 'paused'
-    // ⚙︎ and what agents may do, in plain words (the agent's orange: yellow is kept for what needs the person)
+    // ⚙︎ and what agents may do, in plain words
     // open, it stays lit as under the pointer, its ⚙︎ a ✕ that closes it
     const setOpen = a.modePick === key
     const trustNow = trustOf(goalsNow, modeNow, modesAll)
@@ -2279,8 +2285,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const gearTxt = ` ${setOpen ? '✕' : AGENT} ${trustNow === 'none' ? 'NO' : TRUST_WORD[trustNow]} TRUST `
     const gearGo = async () => { await set($, { modePick: setOpen ? null : key }) }
     const gear: Row = busyNow ? [] : [...sp(2), ...(setOpen
-      ? [{ t: gearTxt, fg: K.bg, bg: K.agent, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
-      : link(`feed-set-${key}`, gearTxt, K.agent, gearGo, true))]
+      ? [{ t: gearTxt, fg: K.bg, bg: K.text, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
+      : link(`feed-set-${key}`, gearTxt, K.text, gearGo, true))]
     // the four phase segments share what the row has left after the name and the buttons: up to 12 cells each,
     // as few as 2 on a narrow pane, so the bar never pushes the buttons off the row
     const room = inner - width(boxName) - 2 - width(rt) - 1 - 2
@@ -2626,7 +2632,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const faceBoxSect = (alias: string) => {
     const inner = panelW(C, 'screen') - 2, x = (k: string) => xBtn(k, async () => { await set($, { faceBox: null }) })
     if (a.faceBox === 'trust' && a.face?.trust) out.push([], ...panel(C, 'screen',
-      [[], ...trustLines('face', a.face.trust, 'face', inner, t => setFaceTrust($, alias, t)), []], K.agent, g(` ${AGENT} TRUST LEVEL `, K.agent, true), x('close-face-trust')))
+      [[], ...trustLines('face', a.face.trust, 'face', inner, t => setFaceTrust($, alias, t)), []], K.line, g(` ${AGENT} TRUST LEVEL `, K.text, true), x('close-face-trust')))
     if (a.faceBox === 'fidelity') out.push([], ...panel(C, 'screen',
       [[], ...ptext(`How often this face chooses what ${alias === 'me' ? 'you' : 'this person'} would. Each new text is turned into questions with four possible answers, and the face picks one before it learns from the text. The score covers its last 100 answers. Guessing would score 25%.`, inner, K.dim), []],
       K.line, g(' FIDELITY ', K.text, true), x('close-fidelity')))
