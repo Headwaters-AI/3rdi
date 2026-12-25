@@ -601,7 +601,10 @@ const nextSync = (at: number | null) => {
   const m = Math.round(ms / 60000), h = Math.floor(m / 60)
   return `Next sync in ${h ? `${h}h ` : ''}${m % 60}m.`
 }
+// our own feeds whose place a connector takes: connecting it goes on from where ours had read to, and ends ours
+const TAKES_OVER: Record<string, string> = { claude_ai_Gmail: 'gmail' }
 export async function loadFeeds($: Api, c: Ctx) {
+  void loadConnectors($)
   const [l, s] = await Promise.all([hwai($, ['feed:list']), hwai($, ['feed:status', '--face', await who($)])])
   if (!l.ok) { await set($, { error: l.error }); return }
   await set($, { feedsLoaded: true })
@@ -611,7 +614,8 @@ export async function loadFeeds($: Api, c: Ctx) {
   // GitHub is not a feed but one for each repository: ADD FEED's picker connects them
   const gh = all.find(f => f.feed === 'github' && f.each)
   await update($, app, x => ({ ...x, github: gh ? { ...x.github, problem: gh.problem } : null }))
-  const list = all.filter(f => !f.each)
+  const held = new Set(((s.data?.feeds as { feed: string }[] | undefined) ?? []).map(x => x.feed))
+  const list = all.filter(f => !f.each && (held.has(f.feed) || !Object.values(TAKES_OVER).includes(f.feed)))
     .map(f => f.problem && /run hwai feed:connect\b/.test(f.problem) ? { ...f, problem: null } : f)
   const modes = await feedModes($)
   const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; every_seconds?: number | null; folders?: Folder[]; goal?: { key: string; state: string } | null }[] | undefined) ?? [])
@@ -807,7 +811,45 @@ export async function loadConnectors($: Api) {
   }).filter(x => x.server !== '3rdi' && !/^plugin_3rdi_/.test(x.server)).sort((x, y) => x.name.localeCompare(y.name))
   await set($, { connectors: list })
 }
-// a connector as a feed: connector:<server>, read by an agent through the connector on the feed's schedule
+// a connector's tool, called by 3rdI itself: its answer goes to hwai as it came, and no model reads it. Claude
+// Code keeps an answer over its size limit in a file of its own: read here, then deleted
+type Given = { tool: string; args: Record<string, unknown>; result: unknown }
+const SAVED = /(\/[^\n]*?\/\.claude\/projects\/[^\n]*?\/tool-results\/[\w-]+\.(?:txt|json))/
+export async function connectorCall($: Api, server: string, tool: string, args: Record<string, unknown>): Promise<unknown> {
+  const r = await $.mcp.call(server, tool, args)
+  const text = String((r.content.at(-1) as { text?: string } | undefined)?.text ?? '')
+  if (r.isError) throw new Error(text.slice(0, 200) || 'it gave no reason')
+  if (r.structuredContent !== undefined) return r.structuredContent
+  try { return JSON.parse(text) } catch { /* not the answer itself: where it was saved */ }
+  const file = SAVED.exec(text)?.[1]
+  if (!file) throw new Error(text.slice(0, 200) || 'an empty answer')
+  const kept = await $.process.run(['cat', file], { timeoutMs: 20_000 })
+  await $.process.run(['rm', '-f', file], { timeoutMs: 5000 })
+  if (kept.exitCode !== 0 || kept.isStdoutTruncated) throw new Error('an answer too big to read')
+  return JSON.parse(kept.stdout)
+}
+// a feed's sorting plan. A connector's comes in rounds: hwai says which calls it needs, 3rdI makes them, until
+// it has what it needs
+export async function planOfFeed($: Api, feed: string, flag: { stop: boolean }): Promise<{ p: Awaited<ReturnType<typeof hwai>>; given?: Given[] }> {
+  const args = ['feed:pull', feed, '--face', await who($), '--plan']
+  if (!feed.startsWith('connector:')) return { p: await hwai($, args, 180_000) }
+  const given: Given[] = [], server = feed.slice('connector:'.length)
+  let failed = ''
+  for (let round = 0; round < 60 && !flag.stop; round++) {
+    const p = await hwai($, [...args, '--given', '-'], 180_000, JSON.stringify(given))
+    const calls = p.data?.calls as Omit<Given, 'result'>[] | undefined
+    if (!p.ok || !calls?.length) return { p, given }
+    const left = [...calls]
+    await Promise.all(Array.from({ length: Math.min(6, left.length) }, async () => {
+      for (let x = left.shift(); x && !failed && !flag.stop; x = left.shift())
+        try { given.push({ tool: x.tool, args: x.args, result: await connectorCall($, server, x.tool, x.args) }) } catch (e) { failed = String((e as Error).message ?? e) }
+    }))
+    if (failed) break
+  }
+  return { p: { ok: false, data: null, error: failed ? `The connector did not answer: ${failed.replace(/[.\s]+$/, '')}. Check it with /mcp, then SYNC.` : 'The connector had more to read than one sync takes. SYNC to try again.' }, given }
+}
+// a connector as a feed: connector:<server>. hwai reads those it knows (Gmail, Google Calendar) from what 3rdI
+// asks the connector; any other is read by an agent through the connector, on the feed's schedule
 async function useConnector($: Api, c: Ctx, server: string) {
   const id = await ensureState($, c)
   if (!id) return
@@ -816,8 +858,14 @@ async function useConnector($: Api, c: Ctx, server: string) {
   await set($, { busy: 'Connecting…', error: null, trustPick: null, addTrust: null, addFeed: false })
   const r = await hwai($, ['feed:connect', `connector:${server}`, '--face', await who($), '--window', '30d'])
   if (r.ok) await hwai($, ['feed:goals', `connector:${server}`, ['ask', 'settle', 'edit'][i]!])
+  const ours = TAKES_OVER[server]
+  if (r.ok && ours && a0.feeds.some(f => f.feed === ours && f.status !== 'new' && f.status !== 'skipped')) await disconnect($, c, ours)
   await set($, { busy: null, error: r.ok ? null : /No feed called connector:/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to use a connector as a feed.' : r.error })
   await loadFeeds($, c)
+  if (!r.ok) return
+  void pull($, c, `connector:${server}`)
+  const a = await read($, app)
+  if (a.page === 'feeds') await set($, { page: 'goals', stage: Math.max(a.stage, 2), open: null, selected: null })
 }
 // GITHUB in ADD FEED: the person's repositories, to pick from (any public one can be typed)
 async function openGithub($: Api, pick: string | null = null) {
@@ -923,12 +971,27 @@ export async function setMode($: Api, c: Ctx, feed: string, mode: string) {
 }
 // a drafted message: what it says, read on this machine (from the outbox, or the channel's own drafts); never stored
 const DRAFTS = new Map<string, { to: string; subject: string; body: string } | { error: string } | 'loading'>()
+// a draft in a connector's own drafts: connector:<server>-draft:<id>
+const viaConnector = (ref: string) => {
+  const m = /^connector:(\S+?)-draft:(\S+)$/.exec(ref)
+  return m ? { server: m[1]!, id: m[2]! } : null
+}
+async function readDraft($: Api, ref: string): Promise<{ to: string; subject: string; body: string } | { error: string }> {
+  const via = viaConnector(ref)
+  if (via) try {
+    const d = await connectorCall($, via.server, 'get_draft', { draftId: via.id }) as Record<string, unknown>
+    const x = d as { toRecipients?: string[]; subject?: string; plaintextBody?: string }
+    return { to: (x.toRecipients ?? []).join(', '), subject: x.subject ?? '', body: x.plaintextBody ?? '' }
+  } catch (e) { return { error: String((e as Error).message ?? e) } }
+  const r = await hwai($, ['feed:outbox', ref])
+  return r.ok ? { to: String(r.data?.to ?? r.data?.thread ?? ''), subject: String(r.data?.subject ?? ''), body: String(r.data?.body ?? '') } : { error: r.error }
+}
 export function draftText($: Api, ref: string) {
   const d = DRAFTS.get(ref)
   if (d) return d
   DRAFTS.set(ref, 'loading')
-  void hwai($, ['feed:outbox', ref]).then(async r => {
-    DRAFTS.set(ref, r.ok ? { to: String(r.data?.to ?? r.data?.thread ?? ''), subject: String(r.data?.subject ?? ''), body: String(r.data?.body ?? '') } : { error: r.error })
+  void readDraft($, ref).then(async d => {
+    DRAFTS.set(ref, d)
     await set($, {})
   })
   return 'loading' as const
@@ -938,7 +1001,10 @@ export function draftText($: Api, ref: string) {
 // with nobody there)
 export async function sendDraft($: Api, c: Ctx, sid: string, key: string, ref: string) {
   await set($, { busy: 'Sending…' })
-  const r = await hwai($, ['feed:release', ref], 120_000)
+  const via = viaConnector(ref)
+  const r: { ok: boolean; error: string } = via
+    ? await connectorCall($, via.server, 'send_message', { draftId: via.id }).then(() => ({ ok: true, error: '' }), e => ({ ok: false, error: String((e as Error).message ?? e) }))
+    : await hwai($, ['feed:release', ref], 120_000)
   if (r.ok) {
     DRAFTS.delete(ref)
     await hwai($, ['state:edit', key, '--state-id', sid, '--value', JSON.stringify({ sent: ref }), '--status', 'verified', '--await', 'none', '--said', 'I sent it.'])
@@ -991,15 +1057,17 @@ type Plan = { plan: string; conversations: number; system: Record<'route' | 'sep
 // the CLI then checks the answers and does the rest (--apply). Nothing goes through Headwaters to sort.
 async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }, again = true): Promise<'ok' | 'failed' | 'unsupported'> {
   await setFeed($, feed, { status: 'running', phase: 0, pct: 0, note: 'Reading on this computer.' })
-  const p = await hwai($, ['feed:pull', feed, '--face', await who($), '--plan'], 180_000)
+  const { p, given } = await planOfFeed($, feed, flag)
+  if (flag.stop) return 'failed'
   if (!p.ok) {
+    if (/read by your agent/i.test(p.error)) return 'unsupported'
     if (/nonexistent flag|unknown flag|--plan/i.test(p.error)) return 'unsupported'
     await setFeed($, feed, { status: 'error', note: /feed:connect/.test(p.error) ? 'Google has ended this sign-in. Sign in again to keep reading.' : p.error }); return 'failed'
   }
   const plan = p.data as unknown as Plan
   if (!plan.batches?.length) {
     // nothing to sort: applying no answers still records the read, or the feed stays due and is read again at every check
-    const e = await hwai($, ['feed:pull', feed, '--face', await who($), '--apply', '-', '--stage'], 120_000, JSON.stringify({ plan: plan.plan, batches: [] }))
+    const e = await hwai($, ['feed:pull', feed, '--face', await who($), '--apply', '-', '--stage'], 120_000, JSON.stringify({ plan: plan.plan, batches: [], given }))
     if (!e.ok) { await setFeed($, feed, { status: 'error', note: e.error }); return 'failed' }
     await setFeed($, feed, { status: 'done', phase: 3, pct: 1, found: 0, note: 'Nothing new since the last read.' }); return 'ok'
   }
@@ -1060,7 +1128,7 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }, a
   if (flag.stop) return 'failed'
   await setFeed($, feed, { phase: 2, pct: 0.5, note: 'Sending what was found to your goals and face.' })
   // the answers go by standard input: nothing taken from the person's messages is written to disk
-  const body = JSON.stringify({ plan: plan.plan, batches: answers, summaries })
+  const body = JSON.stringify({ plan: plan.plan, batches: answers, summaries, given })
   let a = await hwai($, ['feed:pull', feed, '--face', await who($), '--apply', '-', '--stage'], 300_000, body)
   if (!a.ok && /--stage/.test(a.error)) a = await hwai($, ['feed:pull', feed, '--face', await who($), '--apply', '-'], 300_000, body)
   // the feed moved while it was being sorted (a message came in): read and sort it again, once
@@ -1091,8 +1159,6 @@ async function pull($: Api, c: Ctx, feed: string) {
       else if (/^Read \d+ items/.test(m)) await setFeed($, feed, { phase: 2, pct: 1, note: m })
       else if (m && !m.startsWith('{')) await setFeed($, feed, { note: m.replace(/(\d{4}-\d\d-\d\d)T(\d\d:\d\d)[0-9:.]*Z/g, '$1 $2').replace(/[^.…]$/, c => `${c}.`) })
     }
-    // a connector feed: an agent reads it through the connector, and the poll sees it finish
-    if (feed.startsWith('connector:')) { await readConnector($, c, feed); return }
     // sorted here first, by this session's own model on the person's own plan; a CLI without --plan sorts itself
     const here = await sortHere($, c, feed, flag)
     if (here !== 'unsupported') {
@@ -1101,6 +1167,8 @@ async function pull($: Api, c: Ctx, feed: string) {
       if (here === 'ok') { await feedDone($, feed); running.delete(feed); void afterPulls($, c) }
       return
     }
+    // a connector hwai has no reader for: an agent reads it through the connector, and the poll sees it finish
+    if (feed.startsWith('connector:')) { await readConnector($, c, feed); return }
     // --stage keeps what is worth compiling for the person to answer; a CLI without it reports instead
     let code = await stream($, c, ['feed:pull', feed, '--face', await who($), '--stage'], onLine, flag)
     if (code !== 0 && !flag.stop) code = await stream($, c, ['feed:pull', feed, '--face', await who($)], onLine, flag)
@@ -2441,6 +2509,21 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     ...ptext(MODE_HINT[now] ?? '', inner, K.dim),
   ]
   // a feed: not connected (connect / skip), being read (bar, pause), paused (disconnect, sync), done (next sync)
+  // the connectors in this session that are not feeds yet, or the one being added: its trust, then CONNECT
+  const MAIL = /^connector:.*mail/i   // agents can draft and send through it
+  const connectorRows = (theirs: NonNullable<App['connectors']>, one: boolean, inner: number): Row[] => theirs.flatMap(x => {
+    const id = `connector:${x.server}`, choosing = a.trustPick === id, ours = a.feeds.find(f => f.feed === TAKES_OVER[x.server] && f.status !== 'new' && f.status !== 'skipped')
+    const act = !x.signedIn ? btn(`conn-in-${x.server}`, 'Sign in', false, async () => { await $.command.run({ command: 'mcp' }) })
+      : choosing ? [...muted(`conn-no-${x.server}`, 'Cancel', async () => { await set($, { trustPick: null, addTrust: null }) }), ...sp(1),
+          ...btn(`conn-go-${x.server}`, 'Connect', true, () => useConnector($, c, x.server))]
+      : btn(`conn-use-${x.server}`, 'Use', false, async () => { await set($, { trustPick: id, addTrust: 'some' }) })
+    return [pbtns([...sp(1), ...g(` ${x.name.toUpperCase()} `, K.dim, true), ...g(` ${x.source}`, K.dark)], act, inner),
+      ...(choosing && ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : []),
+      ...(choosing ? [[], ...trustLines(`conn-${x.server}`, a.addTrust ?? 'some', MAIL.test(id) ? 'send' : 'read', inner, async t => { await set($, { addTrust: t }) })] : []),
+      ...(one ? [[]] : [])] as Row[]
+  })
+  const newConnectors = () => (a.connectors ?? []).filter(x => !a.feeds.some(f => f.feed === `connector:${x.server}` && f.status !== 'new'))
+  const pickedConnector = () => a.trustPick?.startsWith('connector:') ? (a.connectors ?? []).find(x => `connector:${x.server}` === a.trustPick) : undefined
   const feedBox = (f0: FeedRow, adding = false, folder?: Folder): Row[] => {
     // the sync flows into goal-writing: the bar's last section works until the goal agent is done
     const writing = a.mapping && f0.status === 'done'
@@ -2494,7 +2577,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // open, it stays lit as under the pointer, its ⚙︎ a ✕ that closes it
     const setOpen = a.modePick === key
     const trustNow = trustOf(goalsNow, modeNow, modesAll)
-    const trustKind = fo || f.feed === 'files' ? 'files' : modesAll.length > 1 ? 'send' : 'read'
+    const trustKind = fo || f.feed === 'files' ? 'files' : modesAll.length > 1 || MAIL.test(f.feed) ? 'send' : 'read'
     const gearTxt = ` ${setOpen ? '✕' : AGENT} ${trustNow === 'none' ? 'NO' : TRUST_WORD[trustNow]} TRUST `
     const gearGo = async () => { await set($, { modePick: setOpen ? null : key }) }
     const gear: Row = busyNow ? [] : [...sp(2), ...(setOpen
@@ -2797,9 +2880,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const q = (a.addFilter ?? '').trim().toLowerCase()
       const hit = (s: string) => !q || s.toLowerCase().includes(q)
       const ours = choices.filter(f => hit(f.title))
-      const theirs = conns.filter(x => hit(x.name) && !a.feeds.some(f => f.feed === `connector:${x.server}` && f.status !== 'new'))
+      const theirs = newConnectors().filter(x => hit(x.name))
       // a connector being added: the box holds only it, its trust and Cancel / Connect
-      const one = a.trustPick?.startsWith('connector:') ? conns.find(x => `connector:${x.server}` === a.trustPick) : undefined
+      const one = pickedConnector()
       const rows: Row[] = [[]]
       if (!one && choices.length + conns.length > 25) rows.push([...sp(1), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Filter', w: inner - 2,
         change: async (v: string) => { await set($, { addFilter: v }) }, submit: () => undefined } }], [])
@@ -2812,19 +2895,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       else if (gh) rows.push(pbtns([...sp(1), ...g(' GITHUB ISSUES ', K.dim, true)], btn('setup-github', 'Set up', false, () => fillChat($, { text: `Help me set up the GitHub feed on this machine. hwai says: ${gh.problem}` })), inner))
       if (!one && !ours.length && !gh) rows.push([...sp(2), ...g(q ? 'None match.' : 'Every feed here is connected.', K.dark)])
       if (!one) rows.push([], [...sp(1), ...g('YOUR CONNECTORS', K.bright, true)])
-      for (const x of one ? [one] : theirs) {
-        const choosing = a.trustPick === `connector:${x.server}`
-        const act = !x.signedIn
-          ? btn(`conn-in-${x.server}`, 'Sign in', false, async () => { await $.command.run({ command: 'mcp' }) })
-          : choosing ? [...muted(`conn-no-${x.server}`, 'Cancel', async () => { await set($, { trustPick: null, addTrust: null }) }), ...sp(1),
-              ...btn(`conn-go-${x.server}`, 'Connect', true, () => useConnector($, c, x.server))]
-          : btn(`conn-use-${x.server}`, 'Use', false, async () => { await set($, { trustPick: `connector:${x.server}`, addTrust: 'some' }) })
-        rows.push(pbtns([...sp(1), ...g(` ${x.name.toUpperCase()} `, K.dim, true), ...g(` ${x.source}`, K.dark)], act, inner))
-        if (choosing) rows.push([], ...trustLines(`conn-${x.server}`, a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }))
-      }
+      rows.push(...connectorRows(one ? [one] : theirs, !!one, inner))
       if (!one && !theirs.length) rows.push([...sp(2), ...g(q ? 'None match.' : 'No connectors in this session yet.', K.dark)])
-      if (one) rows.push([])
-      else rows.push([], [...sp(1), ...g('MORE', K.bright, true)],
+      if (!one) rows.push([], [...sp(1), ...g('MORE', K.bright, true)],
         [...sp(1), ...link('browse-connectors', ' BROWSE CONNECTORS ', K.dim, async () => {
           try { await $.process.run(['open', 'https://claude.ai/settings/connectors'], { timeoutMs: 10_000 }) } catch { $.ui.toast('Could not open a browser') }
         }), ...sp(2), ...link('browse-plugins', ' BROWSE PLUGINS ', K.dim, async () => { await $.command.run({ command: 'plugin' }) })], [])
@@ -3874,7 +3947,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (!a.feeds.length) out.push([...sp(3), ...(a.error
       ? [...g('Could not list your feeds.  ', K.dark), ...btn('feeds-retry', 'Try again', false, async () => { await set($, { error: null }); await loadFeeds($, c) })]
       : g(a.feedsLoaded ? 'No feeds can be read on this computer yet. Go on to the next step.' : 'Looking for feeds on this computer…', K.dark))])
-    feedsList(a.feeds)
+    if (!pickedConnector()) feedsList(a.feeds)
+    // Gmail, a calendar and any other service come through the connectors in Claude Code
+    const one = pickedConnector(), theirs = newConnectors(), cw = panelW(C, 'screen') - 2
+    out.push(...panel(C, 'screen', [[...sp(1), ...g('YOUR CONNECTORS', K.bright, true)],
+      ...(one ? [] : ptext('Gmail, Google Calendar and other services come through Claude Code. Add or sign in to one with /mcp, and it shows up here.', cw, K.dim)), [],
+      ...connectorRows(one ? [one] : theirs, !!one, cw)], K.feedLine))
     err()
     return out
   }

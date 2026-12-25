@@ -1,0 +1,71 @@
+import { test, expect } from 'claude-code/testing'
+import { APP0, connectorCall, draftText, draw, planOfFeed } from '../hooks/app'
+const text = (t: string, o: any = {}) => ({ isError: false, content: [{ type: 'text', text: t }], ...o })
+// a stand-in engine: hwai's answers in order, the connector's by call, and every command run
+const world = (plans: any[], call: (tool: string, args: any) => any, file = '') => {
+  const ran: { a: string[]; stdin?: string }[] = []
+  const $ = {
+    clock: { sleep: async () => undefined }, env: { get: async () => undefined }, session: { cwd: async () => '/w' },
+    state: { get: async () => ({ value: { ...APP0 }, version: 0 }), set: async () => ({ isSet: true }) }, store: { get: async () => undefined, set: async () => ({ isSet: true }) },
+    mcp: { call: async (_s: string, tool: string, args: any) => call(tool, args) },
+    process: { run: async (a: string[], o: any = {}) => { ran.push({ a: [...a], stdin: o.stdin })
+      if (a[0] === 'cat') return { exitCode: 0, stdout: file, stderr: '' }
+      if (a.includes('feed:pull')) { const p = plans.shift(); return { exitCode: p.error ? 1 : 0, stdout: JSON.stringify(p.error ? { error: { message: p.error, code: 2 } } : p), stderr: '' } }
+      return { exitCode: 0, stdout: '', stderr: '' } } },
+  }
+  return { $: $ as any, ran }
+}
+test("a connector's plan: every call hwai asks for is made and handed back, until it has a plan", async () => {
+  const w = world([{ ok: true, calls: [{ tool: 'search', args: { q: 1 } }] }, { ok: true, calls: [{ tool: 'get', args: { id: 'a' } }, { tool: 'get', args: { id: 'b' } }] }, { ok: true, plan: 'P', batches: [] }], (t, a) => text(JSON.stringify({ t, a })))
+  const { p, given } = await planOfFeed(w.$, 'connector:claude_ai_Gmail', { stop: false })
+  expect(p.ok && p.data!.plan).toBe('P')
+  expect(given!.length).toBe(3)
+  expect(given![0]!.result).toEqual({ t: 'search', a: { q: 1 } })
+  const pulls = w.ran.filter(x => x.a.includes('feed:pull'))
+  expect(pulls.map(x => JSON.parse(x.stdin!).length)).toEqual([0, 1, 3])
+})
+test('a connector that fails stops the sync with its reason; our own feeds hand nothing in', async () => {
+  const w = world([{ ok: true, calls: [{ tool: 'search', args: {} }] }], () => text('Not signed in.', { isError: true }))
+  const { p } = await planOfFeed(w.$, 'connector:claude_ai_Gmail', { stop: false })
+  expect(p.ok).toBe(false)
+  expect(p.error.includes('Not signed in. Check it with /mcp')).toBe(true)
+  const own = world([{ ok: true, plan: 'P', batches: [] }], () => { throw new Error('called') })
+  expect((await planOfFeed(own.$, 'imessage', { stop: false })).given).toBe(undefined)
+  expect(own.ran.some(x => x.a.includes('--given'))).toBe(false)
+})
+test('an answer Claude Code saved to a file is read from it, and the file deleted; no other file is touched', async () => {
+  const f = '/Users/ada lee/.claude/projects/-w/1a-2b/tool-results/mcp-claude_ai_Gmail-get-x1.txt'
+  const w = world([], () => text(`Error: result (129,082 characters) exceeds maximum allowed tokens. Output has been saved to ${f}.\nFormat: JSON`), '{"events":[1]}')
+  expect(await connectorCall(w.$, 's', 't', {})).toEqual({ events: [1] })
+  expect(w.ran.map(x => x.a)).toEqual([['cat', f], ['rm', '-f', f]])
+  const bad = world([], () => text('Saved to /etc/passwd.'))
+  let said = ''; try { await connectorCall(bad.$, 's', 't', {}) } catch (e) { said = (e as Error).message }
+  expect(said).toBe('Saved to /etc/passwd.')
+  expect(bad.ran.length).toBe(0)
+})
+test("a connector's draft is read from the connector, not from hwai", async () => {
+  const seen: any[] = [], w = world([], (t, a) => { seen.push([t, a]); return text(JSON.stringify({ toRecipients: ['sam@x.com'], subject: 'Oven', plaintextBody: 'Yes.' })) })
+  const ref = 'connector:claude_ai_Gmail-draft:a:123'
+  expect(draftText(w.$, ref)).toBe('loading')
+  for (let i = 0; i < 20 && draftText(w.$, ref) === 'loading'; i++) await Promise.resolve()
+  expect(draftText(w.$, ref)).toEqual({ to: 'sam@x.com', subject: 'Oven', body: 'Yes.' })
+  expect(seen).toEqual([['get_draft', { draftId: 'a:123' }]])
+  expect(w.ran.length).toBe(0)
+})
+const page = async (o: any, cols = 72) => {
+  const a = { ...APP0, stage: 4, page: 'home', openFace: 'me', faceTab: 'feeds', stateId: 'fs_m', faces: [{ alias: 'me', name: 'Ada', stateId: 'fs_m', goals: [], tags: [], shared: [], groups: [], mine: true, visibility: 'private', specialty: '', description: '' }], teams: [], feedsLoaded: true, about: { name: 'Ada', age: '', gender: '' }, connectors: [{ server: 'claude_ai_Gmail', name: 'Gmail', source: 'claude.ai', signedIn: true }, { server: 'claude_ai_Notion', name: 'Notion', source: 'claude.ai', signedIn: false }], ...o }
+  const rows = await draw({ state: { get: async () => ({ value: a, version: 1 }), set: async () => ({}) }, store: { get: async () => undefined } } as any, {} as any, cols, 'ada', 0) as any[]
+  return { t: rows.map(r => r.map((s: any) => s.t ?? '').join('')).join('\n'), j: JSON.stringify(rows) }
+}
+const gmail = { feed: 'gmail', title: 'Gmail', blurb: '', problem: null, status: 'done', phase: 3, pct: 1, note: '' }
+test('ADD FEED says what its two lists are; a connector picked says whose place it takes, and that agents may draft', async () => {
+  const l = await page({ addFeed: true })
+  expect(l.t.includes('Use a feed we built') && l.j.includes('"conn-use-claude_ai_Gmail"') && l.j.includes('"conn-in-claude_ai_Notion"')).toBe(true)
+  const p = await page({ addFeed: true, trustPick: 'connector:claude_ai_Gmail', feeds: [gmail] })
+  expect(p.t.includes('Takes the place of your Gmail feed') && p.t.includes('Agents write drafts') && p.j.includes('"conn-go-claude_ai_Gmail"')).toBe(true)
+  expect(p.t.includes('NOTION') || p.t.includes('Use a feed we built')).toBe(false)
+})
+test('set-up offers the connectors too', async () => {
+  const s = await page({ page: 'feeds', stage: 1 })
+  expect(s.t.includes('YOUR CONNECTORS') && s.j.includes('"conn-use-claude_ai_Gmail"')).toBe(true)
+})
