@@ -3101,7 +3101,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   }
 
   // ---- the face: its card, its details, and what it will compile
-  // the face: its card, then the name beside it; under it, the description, then every
+  // the face: its card, then the name, fidelity and trust beside it; under it, the description, then every
   // detail found, key beside value. Each editable item has a faint ✎ by its key: pressed, its value becomes
   // a field and the pen a ↵ that saves it, as Return does; Escape, or pressing anything else, drops it
   // a locked face cannot change, so it has no pens
@@ -3379,23 +3379,25 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // the name beside the card when 10 columns fit there (down to a 52-column pane), else under it, as wide as the page allows
     const beside = C - 6 - CW - 4 >= 10
     const FW = beside ? Math.min(40, C - 6 - CW - 4) : Math.max(8, Math.min(40, C - 6))
-    // the name wraps and grows as it is typed, up to its limit; shown whole, never past it
+    // the name wraps and grows as it is typed, up to its limit; shown on two lines at most, the rest as …
+    const two = (ls: string[]) => ls.length > 2 ? [ls[0]!, `${[...ls[1]!].slice(0, FW - 1).join('').trimEnd()}…`] : ls
     const kv = (lbl: string, k: string, v0: string, save: (v: string) => Promise<boolean>, max: number): Row[] => {
       const v = [...v0].slice(0, max).join('')
       return [[...label(k, lbl), ...pen(k, save)], ...(a.editing === k ? [field(k, v, FW, save, '', true, undefined, max)]
-        : (v ? wrap(v, FW) : ['not found']).map(l => pad(g(l, v ? K.text : K.dark), FW)))]
+        : (v ? two(wrap(v, FW)) : ['not found']).map(l => pad(g(l, v ? K.text : K.dark), FW)))]
     }
     const col: Row[] = [
       ...kv('Name', 'name', ab.name, v => v.trim() ? saveFace(['--name', v.trim()]) : set($, { error: 'Your name, please.' }).then(() => false), NAME_MAX)]
-    // beside the card, the name ends on the card's last line: a longer one grows upward, one taller than the card down
+    // on an opened face, under the name: how often it is right, then how far agents may rely on it (empty until
+    // read). Beside the card, the name starts level with its top and the trust button stands on its last line
     const tall = (rs: Row[]) => rs.reduce((n, r) => n + rowH(r), 0)
-    // above it on an opened face: how far agents may rely on it, then how often it is right (empty until read)
-    const top: Row[] = only !== 'card' ? [] : [faceTrustBtn(FW), sp(1), ...fidelityRows(Math.min(24, FW))]
-    const lift: Row[] = Array.from({ length: Math.max(top.length ? 1 : 0, tall(card) - tall(top) - tall(col)) }, () => sp(1))
-    const side = [...top, ...lift, ...col]
+    const more: Row[] = only !== 'card' ? [] : [sp(1), ...fidelityRows(Math.min(24, FW))]
+    const trust: Row[] = only !== 'card' ? [] : [faceTrustBtn(FW)]
+    const lift: Row[] = trust.length ? Array.from({ length: Math.max(1, beside ? tall(card) - tall(col) - tall(more) - 1 : 1) }, () => sp(1)) : []
+    const side = [...col, ...more, ...lift, ...trust]
     if (only !== 'details') {
       if (beside) out.push([...sp(3), ...columns([card, side])])
-      else out.push(...card.map(r => [...sp(3), ...r]), [], ...[...top, ...(top.length ? [sp(1)] : []), ...col].map(r => [...sp(3), ...r]))
+      else out.push(...card.map(r => [...sp(3), ...r]), [], ...side.map(r => [...sp(3), ...r]))
       under?.()
     }
     if (only === 'card') return
