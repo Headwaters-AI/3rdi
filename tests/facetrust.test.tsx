@@ -38,11 +38,19 @@ test('each box opens under the card, above the tabs, and says whose face it is',
   expect(other.includes('chooses what this person would')).toBe(true)
   expect(mine.includes('TRUST LEVEL')).toBe(false)
 })
-test('in a narrow pane all three go below the card, in the same order', async () => {
-  const p = await page(face({ trust: 'some', fidelity: 72.6, tests: 100 }), 56)
-  const rows = ['SHARE', 'SOME TRUST', 'Fidelity 73%', 'Name', 'Ada Lovelace', ' GOALS '].map(t => at(p, t))
+test('in a narrow pane all three stay beside the card, down to 51 columns', async () => {
+  for (const cols of [61, 58, 56, 55, 51]) for (const f of [{ fidelity: 72.6, tests: 100 }, { fidelity: null, tests: 43 }]) {
+    const p = await page(face({ trust: 'some', ...f }), cols)
+    expect(at(p, cols >= 56 ? 'ᗣ SOME TRUST' : 'ᗣ SOME')).toBe(at(p, '▙▖'))
+    expect(at(p, f.tests === 100 ? '73%' : '43/100')).toBe(at(p, 'Fidelity') + 1)
+    expect(at(p, 'Name') > at(p, 'Fidelity') && at(p, 'Name') <= at(p, 'SHARE')).toBe(true)
+    expect(Math.max(...p.split('\n').map(l => [...l].length)) <= cols).toBe(true)
+  }
+})
+test('in the narrowest pane all three go below the card, in the same order', async () => {
+  const p = await page(face({ trust: 'some', fidelity: 72.6, tests: 100 }), 50)
+  const rows = ['SHARE', 'SOME TRUST', 'Fidelity 73%', 'Name', 'Ada Lovelace'].map(t => at(p, t))
   expect(rows.every((r, i) => r >= 0 && (!i || r > rows[i - 1]!))).toBe(true)
-  expect(Math.max(...p.split('\n').map(l => [...l].length)) <= 56).toBe(true)
 })
 test('nothing is claimed of a face not read yet', async () => {
   const p = await page(face({}))

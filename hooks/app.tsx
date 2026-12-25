@@ -2612,13 +2612,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // one box at a time opens under a face's card: SHARE, its trust, or what fidelity is
   const openBox = async (b: 'trust' | 'fidelity') =>
     set($, { faceBox: a.faceBox === b ? null : b, ...(a.share ? { share: { ...a.share, open: false } } : {}) })
-  const faceTrustBtn = (): Row => a.face?.trust ? agentBtn('face-trust', `${TRUST_WORD[a.face.trust] === 'NONE' ? 'NO' : TRUST_WORD[a.face.trust]} TRUST`, () => openBox('trust')) : sp(1)
+  const faceTrustBtn = (w: number): Row => a.face?.trust ? agentBtn('face-trust', `${TRUST_WORD[a.face.trust] === 'NONE' ? 'NO' : TRUST_WORD[a.face.trust]}${w >= 14 ? ' TRUST' : ''}`, () => openBox('trust')) : sp(1)
   const fidelityRows = (w: number): Row[] => {
     const f = a.face
     if (!f?.trust) return [sp(1), sp(1)]
     const n = Math.min(100, f.tests ?? 0), known = typeof f.fidelity === 'number'
-    return [[...g('Fidelity ', K.dim), ...g(known ? `${Math.round(f.fidelity!)}%` : `${n}/100`, K.text), ...sp(2),
-      { t: ' i ', fg: K.bright, bg: K.btn, b: true, k: 'fidelity-info', name: 'What fidelity is', on: () => openBox('fidelity') }],
+    const score = [...g(known ? `${Math.round(f.fidelity!)}%` : `${n}/100`, K.text), ...sp(w >= 11 ? 2 : 0),
+      { t: ' i ', fg: K.bright, bg: K.btn, b: true, k: 'fidelity-info', name: 'What fidelity is', on: () => openBox('fidelity') }]
+    // too narrow for one line: the score goes under its label
+    return [...(w >= 20 ? [[...g('Fidelity ', K.dim), ...score]] : [g('Fidelity', K.dim), score]),
     progress(w, (known ? f.fidelity! : n) / 100, 0, false)]
   }
   const faceBoxSect = (alias: string) => {
@@ -3368,8 +3370,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       card.push(cr([]))
     }
     // the name beside the card when 9 columns fit there (down to a 51-column pane), else under it, as wide as the page allows
-    // (20 with the trust button and the fidelity line, which stand above it on an opened face)
-    const beside = C - 6 - CW - 4 >= (only === 'card' ? 20 : 9)
+    const beside = C - 6 - CW - 4 >= 9
     const FW = beside ? Math.min(40, C - 6 - CW - 4) : Math.max(8, Math.min(40, C - 6))
     // the name wraps and grows as it is typed, up to its limit; shown whole, never past it
     const kv = (lbl: string, k: string, v0: string, save: (v: string) => Promise<boolean>, max: number): Row[] => {
@@ -3382,7 +3383,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // beside the card, the name ends on the card's last line: a longer one grows upward, one taller than the card down
     const tall = (rs: Row[]) => rs.reduce((n, r) => n + rowH(r), 0)
     // above it on an opened face: how far agents may rely on it, then how often it is right (empty until read)
-    const top: Row[] = only !== 'card' ? [] : [faceTrustBtn(), sp(1), ...fidelityRows(Math.min(24, FW))]
+    const top: Row[] = only !== 'card' ? [] : [faceTrustBtn(FW), sp(1), ...fidelityRows(Math.min(24, FW))]
     const lift: Row[] = Array.from({ length: Math.max(top.length ? 1 : 0, tall(card) - tall(top) - tall(col)) }, () => sp(1))
     const side = [...top, ...lift, ...col]
     if (only !== 'details') {
