@@ -2768,7 +2768,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (found.length > 12) rows.push([...sp(2), ...g(`${found.length - 12} more: type to find one.`, K.dark)])
       rows.push([])
     }
-    return panel(C, 'content', rows, K.line, g(' ADD GITHUB ', K.bright, true), xBtn('repo-close', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFeed: false, addFilter: '', addTrust: null }) }))
+    return panel(C, 'content', rows, K.line, g(' ADD GITHUB ISSUES ', K.bright, true), xBtn('repo-close', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFeed: false, addFilter: '', addTrust: null }) }))
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
@@ -2806,9 +2806,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (!one) rows.push([...sp(1), ...g('BUILT IN', K.bright, true)])
       if (!one) for (const f of ours) rows.push([...sp(1), ...link(`pick-${f.feed}`, ` ${f.title.toUpperCase()} `, K.dim, async () => { await set($, { addPick: f.feed, addFeed: false, addFilter: '' }) })])
       // GitHub opens its repositories; without gh here, SET UP asks the agent for help with it
-      const gh = !one && a.github && hit('github') ? a.github : null
-      if (gh && !gh.problem) rows.push([...sp(1), ...link('pick-github', ' GITHUB ', K.dim, () => openGithub($))])
-      else if (gh) rows.push(pbtns([...sp(1), ...g(' GITHUB ', K.dim, true)], btn('setup-github', 'Set up', false, () => fillChat($, { text: `Help me set up the GitHub feed on this machine. hwai says: ${gh.problem}` })), inner))
+      const gh = !one && a.github && hit('github issues') ? a.github : null
+      if (gh && !gh.problem) rows.push([...sp(1), ...link('pick-github', ' GITHUB ISSUES ', K.dim, () => openGithub($))])
+      else if (gh) rows.push(pbtns([...sp(1), ...g(' GITHUB ISSUES ', K.dim, true)], btn('setup-github', 'Set up', false, () => fillChat($, { text: `Help me set up the GitHub feed on this machine. hwai says: ${gh.problem}` })), inner))
       if (!one && !ours.length && !gh) rows.push([...sp(2), ...g(q ? 'None match.' : 'Every feed here is connected.', K.dark)])
       if (!one) rows.push([], [...sp(1), ...g('YOUR CONNECTORS', K.bright, true)])
       for (const x of one ? [one] : theirs) {

@@ -4,7 +4,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 ## 0.14.0
 
-- GitHub in ADD FEED: pick any repository you can see, or type any owner/repo. Each one is a feed of its own, with its own trust, sync time and, if you choose, the goal it is for. It informs your goals and never your face. Needs hwai 0.3.29 and the GitHub CLI signed in.
+- GITHUB ISSUES in ADD FEED (issues and pull requests, not the code): pick any repository you can see, or type any owner/repo. Each one is a feed of its own, with its own trust, sync time and, if you choose, the goal it is for. It informs your goals and never your face. Needs hwai 0.3.29 and the GitHub CLI signed in.
 - The REPOSITORY box adds the repository you are in the same way.
 - ADD FEED's first group is now BUILT IN.
 
