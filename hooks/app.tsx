@@ -304,6 +304,10 @@ const lockBut = (rows: Row[], prefix: string): Row[] => {
 const ptext = (t: string, inner: number, fg: string, b = false): Row[] => wrap(t, inner - 3).map(l => g(` ${l}`, fg, b))
 // text at the left of a line, buttons at its right; when both do not fit, the buttons go on a line of
 // their own under it, still at the right (one row holding two, so every caller keeps its shape)
+// FACE SETTINGS' tabs. Leaving DETAILS, or the box, closes a detail left open to edit (never the name or speciality)
+const FACE_SET_TABS = ['details', 'tags', 'teams', 'admin'] as const
+const noDetailEdit = (a: App): Partial<App> => ({ addDetail: false, ...(a.editing === 'description' || a.editing?.startsWith('attr-') ? { editing: null } : {}) })
+async function closeFaceSettings($: Api) { await set($, { ...noDetailEdit(await read($, app)), faceSettings: null }) }
 // a tab menu and its rule, the one used everywhere (a face's tabs, a team's): the selected tab on the grey
 // ground, the others plain; a tab whose name is yellow holds something for the person
 const tabBar = <T extends string>(tabs: readonly T[], cur: T, key: string, pick: (t: T) => Promise<void>, lead: number, w: number,
@@ -4211,8 +4215,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (alone) { /* the source text alone */ } else {
       // ~me's Share sits in its card, by ~me; its box opens under the card
       faceSect(() => { if (sh) shareSect(sh); else faceBoxSect(f.alias) }, 'card', shareBtn)
-      // the rest in tabs: GOALS, SOURCES, DETAILS, FEEDS (sources, details and feeds are ~me's alone for now)
-      const tabs = ['goals', 'sources', 'feeds', 'files', 'details'] as NonNullable<App['faceTab']>[]
+      // the rest in tabs: GOALS, SOURCES, FEEDS, FILES (its details are in FACE SETTINGS)
+      const tabs = ['goals', 'sources', 'feeds', 'files'] as NonNullable<App['faceTab']>[]
       const tab = tabs.includes(a.faceTab ?? 'goals') ? a.faceTab ?? 'goals' : 'goals'
       // the GOALS tab filters by the face's own filter, apart from the one in the top row
       const ff = a.faceFilter?.[f.alias] ?? 'all'
@@ -4232,7 +4236,6 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       }, 3, C - 6, needs))
       if (tab === 'goals') out.push(...goalsTab(f.alias, f.goals, [f.stateId], C, 3))
       if (tab === 'sources') sourcesSect(true)
-      if (tab === 'details') { out.push([]); faceSect(undefined, 'details') }
       if (tab === 'feeds') feedsSect()
       if (tab === 'files') filesSect()
       }
@@ -4259,43 +4262,52 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // ⚙︎ beside the X: the face's settings, in a box above everything else on the board
     if (faceOpen && !isOpen && !a.openSource && a.faceSettings?.alias === f.alias) {
       const fs = a.faceSettings, locked = !!a.face?.locked
-      const sbox = settingsBox('FACE SETTINGS', `face-set-close-${f.alias}`, async () => { await set($, { faceSettings: null }) }, iw => {
+      const cur = fs.tab ?? (locked ? 'admin' : 'details')
+      const sbox = settingsBox('FACE SETTINGS', `face-set-close-${f.alias}`, () => closeFaceSettings($), iw => {
         const txt = (t: string, fg: string) => setTxt(iw, t, fg)
-        const head = setHead
-        const ed = fs.edit
-        const editBtn = (what: 'teams' | 'tags') => muted(`face-set-edit-${what}-${f.alias}`, 'Edit', async () => { await set($, { faceSettings: { alias: f.alias, edit: what } }) })
-        const doneBtn = muted(`face-set-done-${f.alias}`, 'Done', async () => { await set($, { faceSettings: { alias: f.alias } }) })
-        // editing teams or tags: only that, under its heading, with DONE back to the settings
-        if (ed === 'teams') return [pbtns(head('Teams'), doneBtn, iw), ...teamsRows(f, iw)]
-        if (ed === 'tags' && !locked) return [pbtns(head('Tags'), doneBtn, iw), ...tagsRows(f, iw)]
-        // viewing: each team opens the team, as N USERS + does; each tag shows the faces that have it
-        const myTeams = (a.teams ?? []).filter(t => t.faces.some(y => y.mine && y.alias === f.alias))
-        const teamChips = myTeams.map(t => [...btn(`face-team-${f.alias}-${t.id}`, t.name, false, async () => {
-          await set($, { filter: 'teams', page: 'home', open: null, openFace: null, selected: null, faceSettings: null, openTeam: t.id, teamTab: 'goals', teamSettings: null })
-        }, `Open ${t.name}`, true), ...sp(1)] as Row)
-        const tagChips = (f.tags ?? []).map(t => [...tagChip(t, `face-tag-${f.alias}-${t}`), ...sp(1)] as Row)
-        const rows: Row[] = [pbtns(head('Teams'), editBtn('teams'), iw),
-          ...(teamChips.length ? flow(teamChips, iw - 2, 2) : txt(`~${f.alias} is on no team.`, K.dark)), [],
-          pbtns(head('Tags'), locked ? [] : editBtn('tags'), iw),
-          ...(tagChips.length ? flow(tagChips, iw - 2, 2) : txt(`~${f.alias} has no tags.`, K.dark)), [],
-          [...sp(1), ...g(rp('─', Math.max(0, iw - 2)), K.rule)], [],
-          pbtns(head('Lock', K.dim), muted(`face-lock-${f.alias}`, locked ? 'Unlock' : 'Lock', () => faceAct($, c, f.alias, locked ? 'unlock' : 'lock')), iw),
-          ...txt(locked ? `~${f.alias} is locked: it still reads and chats, but nothing in it can change until you unlock it.`
-            : `Locking ~${f.alias} keeps it as it is: it still reads and chats, but its sources, goals and details cannot change until you unlock it.`, K.dim), []]
-        if (f.alias === 'me') rows.push(head('Delete', K.dim), ...txt('~me is your default face, it cannot be deleted.', K.dim))
-        else if (fs.confirmDelete) rows.push(head('Delete', K.alert), ...txt(`Delete ~${f.alias} for good? Its sources, goals and feeds go with it, and this cannot be undone.`, K.text), [],
-          pbtns([], [...muted(`face-del-no-${f.alias}`, 'Cancel', async () => { await set($, { faceSettings: { alias: f.alias } }) }), ...sp(2),
-            ...btn(`face-del-yes-${f.alias}`, a.busy ?? 'Confirm delete', false, () => faceAct($, c, f.alias, 'delete'), undefined, false, K.ink, K.alert)], iw))
-        else rows.push(pbtns(head('Delete', K.dim), muted(`face-del-${f.alias}`, 'Delete', async () => { await set($, { faceSettings: { alias: f.alias, confirmDelete: true } }) }), iw),
-          ...txt(`Deletes ~${f.alias} and everything in it, for good.`, K.dim))
+        const go = (x: Omit<NonNullable<App['faceSettings']>, 'alias'>) => set($, { faceSettings: { alias: f.alias, tab: cur, ...x } })
+        const rows: Row[] = tabBar(FACE_SET_TABS, cur, `face-set-tab-${f.alias}`, async t => { await set($, { ...noDetailEdit(a), faceSettings: { alias: f.alias, tab: t } }) }, 2, iw - 4)
+        rows.push([])
+        const editBtn = muted(`face-set-edit-${cur}-${f.alias}`, 'Edit', () => go({ edit: true }))
+        const doneBtn = muted(`face-set-done-${f.alias}`, 'Done', () => go({}))
+        if (cur === 'details') {
+          // the section draws on the page: drawn at the box's width, then taken into it, one column left
+          const keep = out.length, wide = C
+          C = iw + 2; faceSect(undefined, 'details'); C = wide
+          rows.push(...out.splice(keep).map(unindent))
+        } else if (cur === 'tags') {
+          // viewing: each tag shows the faces that have it. EDIT adds and removes them
+          const tagChips = (f.tags ?? []).map(t => [...tagChip(t, `face-tag-${f.alias}-${t}`), ...sp(1)] as Row)
+          if (fs.edit && !locked) rows.push(pbtns([], doneBtn, iw), ...tagsRows(f, iw))
+          else rows.push(pbtns(g(tagChips.length ? '  Press a tag to see every face with it.' : `  ~${f.alias} has no tags.`, K.dim), locked ? [] : editBtn, iw),
+            ...(tagChips.length ? [[], ...flow(tagChips, iw - 2, 2)] : []))
+        } else if (cur === 'teams') {
+          // viewing: each team opens the team, as N USERS + does. EDIT puts the face on teams and takes it off
+          const teamChips = (a.teams ?? []).filter(t => t.faces.some(y => y.mine && y.alias === f.alias)).map(t => [...btn(`face-team-${f.alias}-${t.id}`, t.name, false, async () => {
+            await set($, { filter: 'teams', page: 'home', open: null, openFace: null, selected: null, faceSettings: null, openTeam: t.id, teamTab: 'goals', teamSettings: null })
+          }, `Open ${t.name}`, true), ...sp(1)] as Row)
+          if (fs.edit) rows.push(pbtns([], doneBtn, iw), ...teamsRows(f, iw))
+          else rows.push(pbtns(g(teamChips.length ? '  Press a team to open it.' : `  ~${f.alias} is on no team.`, K.dim), editBtn, iw),
+            ...(teamChips.length ? [[], ...flow(teamChips, iw - 2, 2)] : []))
+        } else {
+          rows.push(pbtns(setHead('Lock', K.dim), muted(`face-lock-${f.alias}`, locked ? 'Unlock' : 'Lock', () => faceAct($, c, f.alias, locked ? 'unlock' : 'lock')), iw),
+            ...txt(locked ? `~${f.alias} is locked: it still reads and chats, but nothing in it can change until you unlock it.`
+              : `Locking ~${f.alias} keeps it as it is: it still reads and chats, but its sources, goals and details cannot change until you unlock it.`, K.dim), [])
+          if (f.alias === 'me') rows.push(setHead('Delete', K.dim), ...txt('~me is your default face, it cannot be deleted.', K.dim))
+          else if (fs.confirmDelete) rows.push(setHead('Delete', K.alert), ...txt(`Delete ~${f.alias} for good? Its sources, goals and feeds go with it, and this cannot be undone.`, K.text), [],
+            pbtns([], [...muted(`face-del-no-${f.alias}`, 'Cancel', () => go({})), ...sp(2),
+              ...btn(`face-del-yes-${f.alias}`, a.busy ?? 'Confirm delete', false, () => faceAct($, c, f.alias, 'delete'), undefined, false, K.ink, K.alert)], iw))
+          else rows.push(pbtns(setHead('Delete', K.dim), muted(`face-del-${f.alias}`, 'Delete', () => go({ confirmDelete: true })), iw),
+            ...txt(`Deletes ~${f.alias} and everything in it, for good.`, K.dim))
+        }
         return rows
       })
       inner.unshift([], ...sbox)
     }
     // a locked face shows LOCKED in the gear's place; pressed, it opens the same settings
     const gear: Row = [{ t: a.face?.locked ? ' LOCKED ' : ' ⚙︎ ', fg: K.faceText, bg: K.face, b: true, k: `face-set-${f.alias}`, name: 'Settings',
-      on: async () => { await set($, { faceSettings: a.faceSettings?.alias === f.alias ? null : { alias: f.alias } }) } }]
-    out.push([], ...panel(C, 'screen', inner, K.face, title, faceOpen && !isOpen && !a.openSource ? [...gear, ...sp(1), ...xBtn(`close-face-${f.alias}`, async () => { await set($, { faceSettings: null }); await openFace() }, K.faceText, K.face)]
+      on: () => a.faceSettings?.alias === f.alias ? closeFaceSettings($) : set($, { faceSettings: { alias: f.alias } }) }]
+    out.push([], ...panel(C, 'screen', inner, K.face, title, faceOpen && !isOpen && !a.openSource ? [...gear, ...sp(1), ...xBtn(`close-face-${f.alias}`, async () => { await closeFaceSettings($); await openFace() }, K.faceText, K.face)]
       : !faceOpen && !isOpen ? [{ t: ' + ', fg: K.faceText, bg: K.face, b: true, k: `face-${f.alias}`, name: `Open ~${f.alias}`, on: openFace }] : undefined))
   }
   // TEAMS: each team a board, its goals first (from the states it owns), then its faces as cards. A goal opened

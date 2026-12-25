@@ -85,7 +85,7 @@ export type App = {
   face: { specialty: string; description: string; attributes: Record<string, string>; locked?: boolean; trust?: string; fidelity?: number | null; tests?: number } | null
   faceBox?: 'trust' | 'fidelity' | null   // the box open under the opened face's card (SHARE has its own)
   /** the open face's settings box (the gear): lock, delete (asked twice) */
-  faceSettings?: { alias: string; confirmDelete?: boolean; edit?: 'teams' | 'tags' } | null
+  faceSettings?: { alias: string; tab?: 'details' | 'tags' | 'teams' | 'admin'; confirmDelete?: boolean; edit?: boolean } | null
   feeds: FeedRow[]
   /** the feed list has been read at least once */
   feedsLoaded?: boolean
@@ -153,7 +153,7 @@ export type App = {
     perspective: 'first-person' | 'third-person' | null; title: string; path: string; from: 'file' | 'editor' | null
     content: string | null; msgs: { name: string; me: boolean; text: string }[]; compile: 'now' | 'later' | null; busy: string | null } | null
   /** the tab shown on an opened face: its goals, source texts, details or feeds */
-  faceTab?: 'goals' | 'sources' | 'details' | 'feeds' | 'files' | 'tags' | 'teams'
+  faceTab?: 'goals' | 'sources' | 'feeds' | 'files'
   filePaths?: string[]                 // the folders and files the Files feed reads (feed:paths)
   folders?: Folder[]                   // the same, each with its own settings (feed:status)
   /** each state's changes proposed and not yet accepted, by state id */
