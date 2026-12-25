@@ -76,7 +76,9 @@ export type App = {
   /** signing in: the account is asked which set-up step it is on, and no step is drawn until it answers */
   entering?: boolean
   about: { name: string; age: string; gender: string }
-  face: { specialty: string; description: string; attributes: Record<string, string>; locked?: boolean } | null
+  // trust, fidelity and tests: absent until the face is read (hwai face:get)
+  face: { specialty: string; description: string; attributes: Record<string, string>; locked?: boolean; trust?: string; fidelity?: number | null; tests?: number } | null
+  faceBox?: 'trust' | 'fidelity' | null   // the box open under the opened face's card (SHARE has its own)
   /** the open face's settings box (the gear): lock, delete (asked twice) */
   faceSettings?: { alias: string; confirmDelete?: boolean; edit?: 'teams' | 'tags' } | null
   feeds: FeedRow[]

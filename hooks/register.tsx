@@ -470,8 +470,8 @@ export const register: Register = on => {
   // sending a draft and choosing what agents may do with a feed are the person's: an agent's own call is refused
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const cmd = e.command ?? ''
-    if (/\bhwai\s+feed:release\b|\bhwai\s+feed:mode\b[^\n|;&]*\b(read|drafts|full)\b|\bhwai\s+feed:connect\b[^\n|;&]*--(mode|trust)\b|\bhwai\s+feed:goals\b[^\n|;&]*\b(ask|settle|edit)\b|\bhwai\s+feed:trust\b[^\n|;&]*\b(none|some|full)\b/.test(cmd))
-      return { deny: 'Only the person sends a draft or changes what agents may do with a feed or folder, or with your goals. Leave the draft on its premise (blocked on them) and tell them it is ready: they press SEND in 3rdI.' }
+    if (/\bhwai\s+feed:release\b|\bhwai\s+feed:mode\b[^\n|;&]*\b(read|drafts|full)\b|\bhwai\s+feed:connect\b[^\n|;&]*--(mode|trust)\b|\bhwai\s+feed:goals\b[^\n|;&]*\b(ask|settle|edit)\b|\bhwai\s+(feed|face):trust\b[^\n|;&]*\b(none|some|full)\b/.test(cmd))
+      return { deny: 'Only the person sends a draft or changes what agents may do with a feed or folder, with a face, or with your goals. Leave the draft on its premise (blocked on them) and tell them it is ready: they press SEND in 3rdI.' }
     return next(e)
   })
   // a connector used as a feed (#2578): its trust bounds what an agent may do through it. NONE: only read;
