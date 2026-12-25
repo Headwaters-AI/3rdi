@@ -20,9 +20,9 @@ export const K = {
   share: '#7f9cf5', face: '#534c4c', faceText: '#cbc8c7', prog: '#56676e', track: '#323d42',
   feedLine: '#5e6a6e',
 }
-export const TASKS = ['#8fc1a9', '#9a8fd1', '#b77a9c', '#c3a9d9', '#a9c48a', '#d9a86c']
-// a task's colour: the design board's six (--task-1..6), then more in their manner: soft, mid-light, each a
-// golden-angle turn of hue from the last, kept away from the blocked lime and the error salmon
+export const TASKS = ['#8fc1a9', '#9a8fd1', '#b77a9c', '#c3a9d9', '#a9c48a']
+// a task's colour: the design board's, less its orange (orange is the agent's), then more in their manner: soft,
+// mid-light, each a golden-angle turn of hue from the last, kept away from the agent's orange and the blocked lime
 const hex = (h: number, sat: number, l: number) => {
   const a = sat * Math.min(l, 1 - l), f = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))) }
   return `#${[f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, '0')).join('')}`
@@ -30,7 +30,7 @@ const hex = (h: number, sat: number, l: number) => {
 export const taskColor = (i: number): string => {
   if (i < TASKS.length) return TASKS[i]!
   let h = 25, n = TASKS.length
-  for (;;) { h = (h + 137.508) % 360; if (h < 22 || h > 345 || (h > 58 && h < 100)) continue; if (n++ === i) return hex(h, 0.38, 0.66) }
+  for (;;) { h = (h + 137.508) % 360; if (h < 100 || h > 345) continue; if (n++ === i) return hex(h, 0.38, 0.66) }
 }
 // which colour each tasked premise of a state holds: one it keeps while tasked, the lowest free one when it
 // is tasked, given back when its task ends; never two alike. Keyed by the premise's key
@@ -44,7 +44,7 @@ export function taskSlots(state: string, keys: string[]): Map<string, number> {
   TASK_SLOTS.set(state, now)
   return now
 }
-// the colour the next task in a state would take: shown on a selected premise on the map
+// the colour the next task in a state would take: shown on a selected premise on the map and its TASK button
 export const nextTaskColor = (state: string): string => {
   const used = new Set(TASK_SLOTS.get(state)?.values() ?? [])
   let n = 0; while (used.has(n)) n++
@@ -228,8 +228,8 @@ const unindent = (r: Row): Row => {
 export const right = (l: Row, r: Row, n: number): Row => [...l, ...sp(n - width(l) - width(r)), ...r]
 export const btn = (key: string, label: string, primary: boolean, on: () => unknown, name?: string, keepCase = false, fg?: string, bg?: string): Row =>
   [{ t: ` ${keepCase ? label : label.toUpperCase()} `, fg: fg ?? (primary ? K.ink : K.bright), bg: bg ?? (primary ? K.accent : K.btn), b: true, k: key, on, name: name ?? label }]
-// what has to do with the person's agent (CHAT, TASK, trust) wears the agent's orange and its figure, the ghost
-// that works on the goal map. Errors share the colour and always start with ✕ ERROR
+// what has to do with the person's agent (CHAT, trust) wears the agent's orange and its figure, the ghost that
+// works on the goal map; TASK has the figure, in the colour its task would take on the map. Errors share the colour and always start with ✕ ERROR
 export const AGENT = 'ᗣ'
 export const agentBtn = (key: string, label: string, on: () => unknown): Row => btn(key, `${AGENT} ${label}`, false, on, label, false, K.agent)
 const agentHead = (t: string): Row => g(`${AGENT} ${t}`, K.agent, true)
@@ -3008,7 +3008,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           }
           const acts: Row = p.truth === 'proved' ? []
             : held ? [...g(`Tasked to ${held.who}  `, held.color), ...btn('release-premise', 'Release', false, release), ...sp(2)]
-            : [...agentBtn('task-premise', 'Task', task), ...sp(2)]
+            : [...btn('task-premise', `${AGENT} Task`, false, task, 'Task', false, K.ink, nextTaskColor(x.state)), ...sp(2)]
           rows.push(right([], [...acts, ...agentBtn('discuss-premise', 'Chat', talk), ...sp(1)], VW - 4))
         }
         out.push([])

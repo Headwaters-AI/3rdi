@@ -6,7 +6,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 ## 0.11.1
 
-- **One colour and one figure for your agent:** CHAT, TASK and everything about trust are orange and carry the ghost that works on your goal map. Yellow still means something needs you.
+- **One colour and one figure for your agent:** CHAT and everything about trust are orange and carry the ghost that works on your goal map. TASK carries it too, in the colour its task will have on the map; no task is orange. Yellow still means something needs you.
 - **DISCUSS is now CHAT.**
 - **Age and Gender are in DETAILS,** with the rest of what a face knows about its person. The name stays beside the card.
 - **ACCEPT and CLEAR are recorded as yours,** so the log of your goals tells your choices from an agent's.
