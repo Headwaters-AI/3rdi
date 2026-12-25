@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { LEARNED, lastNight, learnDue, learnNightly } from '../hooks/app'
+import { APP0, draw, LEARNED, lastNight, learnDue, learnNightly } from '../hooks/app'
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 2, d, h, m).getTime()
 test('a night is due after 3am on this clock, once, and only at SOME or FULL', () => {
@@ -51,4 +51,17 @@ test('it does not start at NONE, without the page, when the state cannot be read
   expect(await learnNightly(w.$, now)).toBe(false)
   const later = next(), v = world({ page: true, value: { through: new Date(later - 30 * 3600_000).toISOString() } })
   expect(await learnNightly(v.$, later)).toBe(true)
+})
+
+test("set-up's last step asks for ~me's trust, SOME suggested until one is chosen", async () => {
+  const page = async (trust?: string, cols = 80) => {
+    const a = { ...APP0, page: 'face', stage: 3, about: { name: 'Ada', age: '', gender: '' }, face: { specialty: 'counting', description: '', attributes: {}, ...(trust ? { trust } : {}) } }
+    const rows = await draw({ state: { get: async () => ({ value: a, version: 1 }), set: async () => ({}) } } as any, {} as any, cols, 'ada', 0)
+    return JSON.stringify(rows)
+  }
+  const none = await page('none')
+  expect(none.includes('MAY YOUR FACE LEARN') && none.includes('SOME is what we suggest') && none.includes('trust-face-some')).toBe(true)
+  const some = await page('some')
+  expect(some.includes('trust-face-some') && !some.includes('what we suggest')).toBe(true)
+  expect((await page()).includes('MAY YOUR FACE LEARN')).toBe(false)
 })

@@ -3708,6 +3708,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const answered = a.sources.every(s => s.answered || s.style || s.status !== 'not_compiled')
     out.push([]); note(answered && a.sources.length ? SETUP.faceDone! : SETUP.face!,
       answered ? btn('finish', 'Finish', true, go('home', { stage: STAGES, open: null, selected: null })) : g(' FINISH ', K.dark, true, K.field))
+    // how far agents may rely on ~me: NONE until the person chooses, SOME suggested
+    if (!a.open && !a.openSource && a.face?.trust) {
+      sect('MAY YOUR FACE LEARN FROM WHAT YOU DO?', a.face.trust === 'none' ? g('SOME is what we suggest', K.dim) : undefined)
+      out.push(...trustLines('face', a.face.trust, 'face', C - 6, t => setFaceTrust($, 'me', t)).map(r => [...sp(2), ...r]))
+    }
     // the last thing set-up asks: how 3rdI tells you something needs you (both off until you choose)
     if (!a.open && !a.openSource) { sect('TELL ME WHEN SOMETHING IS BLOCKED ON ME', tryAlert()); alertRows() }
     // a goal opened here closes back to this page, with the face at the top
