@@ -5,7 +5,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, Change, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace } from '../types'
 import { draw as drawBlocks } from './blocks'
-import { hwai, hwPath } from './cli'
+import { hwai, hwaiPressed, hwPath } from './cli'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF } from './update'
 import type { BlockNode } from './blocks'
 
@@ -1210,7 +1210,7 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
     const p = await hwai($, ['state:propose', '--state-id', y.state, '--ops', '-', '--target', at.sid, '--why', `spawned into ${where}`], 60_000, JSON.stringify(batch))
     if (!p.ok) return fail(/Nonexistent flag|--target/i.test(p.error ?? '') ? 'SPAWN into a team needs a newer hwai CLI: update it on your account page (your @name, top right).' : part + (p.error ?? `Could not put it into ${where}.`))
     const pid = String((p.data?.proposal as { id?: string } | undefined)?.id ?? '')
-    const ok = await hwai($, ['state:proposals', '--state-id', y.state, '--accept', pid])
+    const ok = await hwaiPressed($, ['state:proposals', '--state-id', y.state, '--accept', pid])
     if (!ok.ok) {
       await hwai($, ['state:proposals', '--state-id', y.state, '--dismiss', pid])
       return fail(part + (ok.error ?? `${where} did not take it.`))
@@ -1362,7 +1362,7 @@ export async function loadChanges($: Api, sid: string) {
 // ACCEPT writes a proposed change; CLEAR closes it. Then the goals and the changes are read again.
 async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss') {
   await set($, { busy: ch.task && act === 'accept' ? 'Starting…' : act === 'accept' ? 'Accepting…' : 'Clearing…', error: null })
-  const r = await hwai($, ['state:proposals', act === 'accept' ? '--accept' : '--dismiss', ch.id, '--state-id', ch.state])
+  const r = await hwaiPressed($, ['state:proposals', act === 'accept' ? '--accept' : '--dismiss', ch.id, '--state-id', ch.state])
   await set($, { busy: null, error: r.ok ? null : r.error })
   // START: the task goes to the agent in this chat, as the TASK button on a premise sends it
   if (r.ok && act === 'accept' && ch.task) {

@@ -31,16 +31,18 @@ export async function ensureCli($: Api): Promise<string | null> {
 }
 // The server refuses a request at sign-in, before doing anything, while its database is
 // briefly out; that is safe to send again once, so a blip never reaches the person.
-export async function hwai($: Api, args: readonly string[], timeoutMs = 60_000, stdin?: string): Promise<Hw> {
-  const first = await hwaiOnce($, args, timeoutMs, stdin)
+export async function hwai($: Api, args: readonly string[], timeoutMs = 60_000, stdin?: string, as?: string): Promise<Hw> {
+  const first = await hwaiOnce($, args, timeoutMs, stdin, as)
   if (first.ok || !/temporarily unavailable/i.test(first.error)) return first
   await $.clock.sleep(2000)
-  return hwaiOnce($, args, timeoutMs, stdin)
+  return hwaiOnce($, args, timeoutMs, stdin, as)
 }
+/** A choice the person pressed: the state's log names them as its writer, so it is told from an agent's. */
+export const hwaiPressed = ($: Api, args: readonly string[]) => hwai($, args, 60_000, undefined, 'person')
 
-async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdin?: string): Promise<Hw> {
+async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdin?: string, as?: string): Promise<Hw> {
   let res: { exitCode: number | null; stdout: string; stderr: string; isStdoutTruncated?: boolean }
-  try { res = await $.process.run([await hwPath($), ...args, '--json'], stdin === undefined ? { timeoutMs } : { timeoutMs, stdin }) }
+  try { res = await $.process.run([await hwPath($), ...args, '--json'], { timeoutMs, ...(stdin === undefined ? {} : { stdin }), ...(as ? { env: { HEADWATERS_AGENT: as } } : {}) }) }
   catch { return { ok: false, data: null, error: 'The hwai CLI could not be run. Install it with: npm i -g @headwaters-ai/cli' } }
   // only the first 4 MB of an answer reach 3rdI: a cut one is a failed read, never an empty one
   if (res.isStdoutTruncated) return { ok: false, data: null, error: 'The answer was too large to read (over 4 MB).' }
