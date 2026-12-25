@@ -2803,6 +2803,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const rows: Row[] = [[]]
       if (!one && choices.length + conns.length > 25) rows.push([...sp(1), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Filter', w: inner - 2,
         change: async (v: string) => { await set($, { addFilter: v }) }, submit: () => undefined } }], [])
+      if (!one) rows.push(...ptext('Use a feed we built, or connect any MCP server or plugin you have in Claude Code. Those you add with /mcp, or from MORE below, show up under YOUR CONNECTORS.', inner, K.dim), [])
       if (!one) rows.push([...sp(1), ...g('BUILT IN', K.bright, true)])
       if (!one) for (const f of ours) rows.push([...sp(1), ...link(`pick-${f.feed}`, ` ${f.title.toUpperCase()} `, K.dim, async () => { await set($, { addPick: f.feed, addFeed: false, addFilter: '' }) })])
       // GitHub opens its repositories; without gh here, SET UP asks the agent for help with it
