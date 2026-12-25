@@ -16,6 +16,10 @@ export type Versions = { cli: Pair | null; mod: Pair | null; skill?: SkillAt | n
 export const SKILL_REF = 'references/goals-from-feeds.md'
 /** the one the nightly learning follows (skill 0.0.12) */
 export const LEARN_REF = 'references/learn-each-night.md'
+/** the nightly look at the goals, the tools it builds, and a repository on a goal (skill 0.0.13) */
+export const TEND_REF = 'references/tend-goals.md'
+export const TOOL_REF = 'references/build-a-tool.md'
+export const REPO_REF = 'references/connect-a-repo.md'
 const SKILL_PLUGIN = 'headwaters-ai@headwaters-skill'
 
 const num = (v: string) => v.replace(/^v/, '').split(/[.-]/).slice(0, 3).map(n => parseInt(n, 10) || 0)
@@ -29,7 +33,7 @@ export const behind = (p: Pair | null | undefined) => !!p && later(p.latest, p.h
 /** The oldest hwai CLI this 3rdI works with: raise it in the release that first uses a newer CLI's feature
  * (and say so in the changelog). Each keeps its own version; this is the one link between them, as npm's
  * `engines` */
-export const NEEDS_HWAI = '0.3.27'
+export const NEEDS_HWAI = '0.3.28'
 /** the installed CLI is older than 3rdI needs */
 // only once that CLI is released: asking for one npm does not have yet would offer an update that changes nothing
 export const short = (p: Pair | null | undefined) => !!p && later(NEEDS_HWAI, p.have) && !later(NEEDS_HWAI, p.latest)

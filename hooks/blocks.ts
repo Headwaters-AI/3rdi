@@ -12,7 +12,7 @@
 export type BlockNode = {
   number: string
   key: string
-  truth: 'proved' | 'working' | 'open' | 'predicted' | 'waits' | 'refuted'
+  truth: 'proved' | 'working' | 'open' | 'predicted' | 'waits' | 'waiting' | 'refuted'
   fill: number // kept for callers; every block is drawn solid, its colour says how it stands
   sprite?: { glyph: string; color: string }
   op?: 'and' | 'or' | null // how its parts combine: needs all, or any one
@@ -26,7 +26,7 @@ export type Seg = { text: string; color?: string; bg?: string; bold?: boolean; n
 
 export const TRUTH_COLOR: Record<BlockNode['truth'], string> = {
   // white proved · grey open · lime diamonds waiting (the app's waiting colour); a premise under way takes its task's color
-  proved: '#f2f2f2', working: '#00e5ff', open: '#6b7780', predicted: '#e0b25c', waits: '#c8ff37', refuted: '#ff3b3b',
+  proved: '#f2f2f2', working: '#00e5ff', open: '#6b7780', predicted: '#e0b25c', waits: '#c8ff37', waiting: '#6b7780', refuted: '#ff3b3b',
 }
 // The goal's texture: a light Braille lattice, alternating so it weaves rather than stripes.
 export const GOAL_GLYPH = '⢕'
@@ -291,13 +291,15 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
         // stays empty (a half-pixel seam); where a goal meets empty space it keeps half its lattice texture.
         let owner: string | null
         // a waiting premise is filled with diamonds wherever it shows, even in half a cell: a hold, never a play arrow
-        const waiting = (v: string | null) => { const w = v ? byNum.get(v)?.truth : undefined; return w === 'waits' || w === 'predicted' }
+        const waiting = (v: string | null) => { const w = v ? byNum.get(v)?.truth : undefined; return w === 'waits' || w === 'waiting' || w === 'predicted' }
         if (waiting(tId) || waiting(bId)) {
           owner = waiting(tId) ? tId : bId
           // a blocked premise that is also tasked keeps its diamonds on its task's colour, so the map shows
           // where that task works
           const tc = owner ? byNum.get(owner)?.color : undefined
-          seg = tc ? { text: '\u25c6', color: TRUTH_COLOR.waits, bg: tc } : { text: '\u25c6', color: TRUTH_COLOR.waits }
+          // blocked (it needs the person now) is yellow; waiting (not yet, or on someone else) is the grey of open
+          const dc = owner && byNum.get(owner)?.truth === 'waiting' ? TRUTH_COLOR.waiting : TRUTH_COLOR.waits
+          seg = tc ? { text: '\u25c6', color: dc, bg: tc } : { text: '\u25c6', color: dc }
         } else if (tg !== bg) {
           if (tg) { if (b) { seg = { text: '▄', color: b }; owner = bId } else { seg = { text: (x + r) % 2 ? '⠊' : '⠑', color: t }; owner = tId } }
           else { if (t) { seg = { text: '▀', color: t }; owner = tId } else { seg = { text: (x + r) % 2 ? '⡠' : '⢄', color: b }; owner = bId } }

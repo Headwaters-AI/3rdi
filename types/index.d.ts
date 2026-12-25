@@ -1,5 +1,5 @@
 // a premise as the map draws it (hooks/blocks.ts BlockNode)
-export type BlockNode = { number: string; key: string; truth: 'proved' | 'working' | 'open' | 'predicted' | 'waits' | 'refuted'; fill: number
+export type BlockNode = { number: string; key: string; truth: 'proved' | 'working' | 'open' | 'predicted' | 'waits' | 'waiting' | 'refuted'; fill: number
   sprite?: { glyph: string; color: string }; op?: 'and' | 'or' | null; value?: string; color?: string; goal?: boolean
   /** a message an agent drafted for it (hwai feed:send): its pointer, never its text */
   draft?: string }
@@ -34,6 +34,7 @@ export type Change = { state: string; id: string; kind: string; note: string | n
   task?: { key: string; prompt: string | null } }
 /** a #thing a state's premises name: where it lives (a URL or a path on this machine) */
 export type Thing = { handle: string; uri: string | null; label: string | null; keys: string[] }
+export type Wait = { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string; who?: string; from?: string }
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
   realized: number; description: string; nodes: BlockNode[]
   /** when it or any of its steps last changed (ISO): lists put the most recent first */
@@ -43,7 +44,11 @@ export type GoalInfo = { state: string; key: string; number: string; premises: n
   /** who wrote it (a feed signs its proposals feed:<id>), and the sources it was read from (file:// URIs) */
   by?: string | null; refs?: string[]
   /** a proposed goal's parts, waiting with it: sub-goals, conditions and questions (ask), by depth */
-  parts?: { key: string; ask: boolean; depth: number }[]; active: { who: string; on: string; color: string }[]; waits: { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string; who?: string }[] }
+  parts?: { key: string; ask: boolean; depth: number }[]; active: { who: string; on: string; color: string }[]
+  /** blocked: what needs the person now */
+  waits: Wait[]
+  /** waiting: what needs someone else, or the person but not before `from` */
+  later: Wait[] }
 export type Hit = { alias: string; owner: string; name: string; specialty: string; description: string; fit?: number }
 export type FaceInfo = { alias: string; name: string; specialty: string; stateId: string | null; shared: string[]; published?: boolean; goals: GoalInfo[]
   /** the face's tags (hwai face:edit --tag) */
@@ -116,6 +121,8 @@ export type App = {
   // running, and the versions whose banner was put away with Later
   /** 3rdI opened above the prompt (Claude Code not in fullscreen): the notice offering to fix it */
   dock?: 'ask' | 'fixing' | null
+  /** the repository this session is in, offered to a goal until answered */
+  repo?: { slug: string; dir: string } | null
   upd?: { cli: UpdPair | null; mod: UpdPair | null; skill?: SkillAt | null; checked: number
     busy: string | null; error: string | null; restart: boolean; later: string | null; notesOpen?: boolean }
   goalTyped?: boolean                  // ADD GOAL's field holds something, so Add is live
