@@ -1,7 +1,0 @@
-{
-  "name": "3rdi",
-  "owner": { "name": "Headwaters Lab Inc." },
-  "plugins": [
-    { "name": "3rdi", "source": "./", "description": "3rdI: your goals as a map that grows, on Headwaters" }
-  ]
-}

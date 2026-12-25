@@ -16,11 +16,11 @@ export type Ctx = { logout: () => Promise<void>; focus: (key: string) => Promise
 // ---- the palette (dark), the design's tokens
 export const K = {
   bg: '#1c262a', text: '#a4a8aa', bright: '#dfe1e1', dim: '#82888a', dark: '#60676a', accent: '#c9d7dc', ink: '#1c262a',
-  btn: '#334248', line: '#40494c', rule: '#354044', field: '#2a383e', wait: '#c8ff37', alert: '#e08a76', white: '#eef1f2',
+  btn: '#334248', line: '#40494c', rule: '#354044', field: '#2a383e', wait: '#c8ff37', alert: '#e08a76', agent: '#e08a76', white: '#eef1f2',
   share: '#7f9cf5', face: '#534c4c', faceText: '#cbc8c7', prog: '#56676e', track: '#323d42',
   feedLine: '#5e6a6e',
 }
-export const TASKS = ['#d9a86c', '#8fc1a9', '#9a8fd1', '#b77a9c', '#c3a9d9', '#a9c48a']
+export const TASKS = ['#8fc1a9', '#9a8fd1', '#b77a9c', '#c3a9d9', '#a9c48a', '#d9a86c']
 // a task's colour: the design board's six (--task-1..6), then more in their manner: soft, mid-light, each a
 // golden-angle turn of hue from the last, kept away from the blocked lime and the error salmon
 const hex = (h: number, sat: number, l: number) => {
@@ -44,7 +44,7 @@ export function taskSlots(state: string, keys: string[]): Map<string, number> {
   TASK_SLOTS.set(state, now)
   return now
 }
-// the colour the next task in a state would take: shown on a selected premise and its TASK button
+// the colour the next task in a state would take: shown on a selected premise on the map
 export const nextTaskColor = (state: string): string => {
   const used = new Set(TASK_SLOTS.get(state)?.values() ?? [])
   let n = 0; while (used.has(n)) n++
@@ -228,6 +228,11 @@ const unindent = (r: Row): Row => {
 export const right = (l: Row, r: Row, n: number): Row => [...l, ...sp(n - width(l) - width(r)), ...r]
 export const btn = (key: string, label: string, primary: boolean, on: () => unknown, name?: string, keepCase = false, fg?: string, bg?: string): Row =>
   [{ t: ` ${keepCase ? label : label.toUpperCase()} `, fg: fg ?? (primary ? K.ink : K.bright), bg: bg ?? (primary ? K.accent : K.btn), b: true, k: key, on, name: name ?? label }]
+// what has to do with the person's agent (CHAT, TASK, trust) wears the agent's orange and its figure, the ghost
+// that works on the goal map. Errors share the colour and always start with ✕ ERROR
+export const AGENT = 'ᗣ'
+export const agentBtn = (key: string, label: string, on: () => unknown): Row => btn(key, `${AGENT} ${label}`, false, on, label, false, K.agent)
+const agentHead = (t: string): Row => g(`${AGENT} ${t}`, K.agent, true)
 const muted = (key: string, label: string, on: () => unknown): Row => [{ t: ` ${label.toUpperCase()} `, fg: K.dim, bg: K.field, b: true, k: key, on, name: label }]
 const link = (key: string, t: string, fg: string, on: () => unknown, b = false): Row => [{ t, fg, b, k: key, on, name: t.trim() }]
 // what a premise names: #things and @owner~faces, as the server reads them (utils/mentions.py)
@@ -2183,12 +2188,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   let errInBox = false
   const err = () => { if (errInBox) return; for (const r of errRows(C - 8)) out.push([...sp(3), ...r]) }
 
-  // TRUST, a line each: ● on the one chosen, its word bright (FULL's yellow), what it lets agents do beside it
+  // TRUST, a line each: ● on the one chosen, its word in the agent's orange, what it lets agents do beside it
   const trustLines = (key: string, now: string, kind: 'send' | 'files' | 'read', inner: number, pick: (t: string) => unknown): Row[] =>
     TRUST.flatMap(t => {
       const lead = `${t === now ? '●' : '○'} ${TRUST_WORD[t]}: `
       return ptext(trustHint(t, kind), inner - 3 - lead.length, K.dim).map((r, i) => i === 0
-        ? [...sp(1), { t: lead, fg: K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
+        ? [...sp(1), { t: lead, fg: t === now ? K.agent : K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
         : [...sp(1 + lead.length), ...r])
     })
   // what agents may do with a feed: each mode, the one in force lit, and what full means
@@ -2216,7 +2221,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const bs = f.problem ? [...g(' not readable here ', K.dark), ...sp(2), ...btn(`setup-${f.feed}`, 'Set up', true, setup)] : choosing ? cancelTrust : adding ? [...muted(`unpick-${f.feed}`, 'Cancel', async () => { await set($, { addPick: null }) }), ...sp(2), ...conn] : [...btn(`skip-${f.feed}`, 'Skip', false, async () => { await setFeed($, f.feed, { status: 'skipped' }); void afterPulls($, c) }), ...sp(2), ...conn]
       const kind = (f.modes ?? []).length > 1 ? 'send' : 'read'
       const choose: Row[] = choosing && !f.problem
-        ? [[], [...sp(1), ...g('TRUST LEVEL', K.dim, true)], ...trustLines(`new-${f.feed}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) })] : []
+        ? [[], [...sp(1), ...agentHead('TRUST LEVEL')], ...trustLines(`new-${f.feed}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) })] : []
       return panel(C, 'screen', [pbtns(name, bs, inner), ...ptext(f.problem ?? f.blurb, inner, K.dim), ...choose], K.feedLine)
     }
     // a folder of the Files feed is a box of its own: its own name and settings, the feed's sync and summary
@@ -2227,13 +2232,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const modesAll = fo ? ['read', 'drafts', 'full'] : f.modes ?? ['read']
     const boxName = fo ? g(` ${folderName(fo.path)}`, K.bright, true) : name
     const drop = () => fo ? removeFolder($, c, fo.path) : disconnect($, c, f.feed)
-    // DISCUSS puts a starting message about this feed in the chat box, for the person to send
-    const talk = btn(`discuss-${key}`, 'Discuss', false, async () => {
+    // CHAT puts a starting message about this feed in the chat box, for the person to send
+    const talk = agentBtn(`discuss-${key}`, 'Chat', async () => {
       const r = await fillChat($, { text: `I want to discuss my ${fo ? `folder ${tilde(fo.path)} (Files feed` : `${f.title} feed (`}${f.note.replace(/^◷ /, '').trim() || f.status}).` })
       if (!r.isFilled) $.ui.toast('Could not reach the chat box')
     })
     const nextTxt: Row = f.next ? [...g(`◷ ${f.next}`, K.dim), ...sp(2)] : []
-    // what is beside the name: when it syncs next, then SYNC and DISCUSS (Disconnect is in its settings)
+    // what is beside the name: when it syncs next, then SYNC and CHAT (Disconnect is in its settings)
     const rt: Row = writing ? g('GOALS', K.dim)
       : f.status === 'running'
       ? btn(`pause-${key}`, 'Pause', false, async () => { const r = running.get(f.feed); if (r) r.stop = true })
@@ -2246,16 +2251,16 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         ? [...btn(`signin-${key}`, 'Sign in', true, () => connect($, c, f.feed)), ...sp(2), ...talk]
         : [...btn(`sync-${key}`, 'Sync', true, () => pull($, c, f.feed)), ...sp(2), ...talk]
     const busyNow = f.status === 'running' || f.status === 'paused'
-    // ⚙︎ and what agents may do, in plain words (no colour: yellow is kept for what needs the person)
+    // ⚙︎ and what agents may do, in plain words (the agent's orange: yellow is kept for what needs the person)
     // open, it stays lit as under the pointer, its ⚙︎ a ✕ that closes it
     const setOpen = a.modePick === key
     const trustNow = trustOf(goalsNow, modeNow, modesAll)
     const trustKind = fo || f.feed === 'files' ? 'files' : modesAll.length > 1 ? 'send' : 'read'
-    const gearTxt = ` ${setOpen ? '✕' : '⚙︎'} ${trustNow === 'none' ? 'NO' : TRUST_WORD[trustNow]} TRUST `
+    const gearTxt = ` ${setOpen ? '✕' : AGENT} ${trustNow === 'none' ? 'NO' : TRUST_WORD[trustNow]} TRUST `
     const gearGo = async () => { await set($, { modePick: setOpen ? null : key }) }
     const gear: Row = busyNow ? [] : [...sp(2), ...(setOpen
-      ? [{ t: gearTxt, fg: K.bg, bg: K.text, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
-      : link(`feed-set-${key}`, gearTxt, K.text, gearGo, true))]
+      ? [{ t: gearTxt, fg: K.bg, bg: K.agent, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
+      : link(`feed-set-${key}`, gearTxt, K.agent, gearGo, true))]
     // the four phase segments share what the row has left after the name and the buttons: up to 12 cells each,
     // as few as 2 on a narrow pane, so the bar never pushes the buttons off the row
     const room = inner - width(boxName) - 2 - width(rt) - 1 - 2
@@ -2274,13 +2279,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const label = (t: string) => g(t.padEnd(10), K.dim, true)
     const choice = (k: string, words: Record<string, string>, opts: string[], now: string, pick: (v: string) => unknown): Row =>
       opts.flatMap(v => [...btn(`${k}-${v}`, `${v === now ? '●' : '○'} ${words[v] ?? v}`, false, async () => { if (v !== now) await pick(v) }, undefined, true), ...sp(1)])
-    // TRUST: a line each, ● on the one chosen, FULL's word in yellow; then how often it syncs
+    // TRUST: a line each, ● on the one chosen; then how often it syncs
     const trustRows = trustLines(key, trustNow, trustKind, inner, t => setTrust($, c, fo ? 'files' : f.feed, t, fo?.path))
     const everyNow = f.every ?? 0
     const everyRow: Row = fo ? [] : [...sp(1), ...label('SYNC EVERY'), ...sp(1),
       ...EVERY.flatMap(n => [...btn(`every-${key}-${n}`, `${n === everyNow ? '●' : '○'} ${everyWord(n)}`, false, async () => { if (n !== everyNow) await setEvery($, c, f.feed, n) }, undefined, true), ...sp(1)])]
     const modeRows: Row[] = a.modePick === key && !busyNow ? [[],
-      [...sp(1), ...g('TRUST LEVEL', K.dim, true)], ...trustRows,
+      [...sp(1), ...agentHead('TRUST LEVEL')], ...trustRows,
       ...(everyRow.length ? [[] as Row, everyRow] : []),
       [], [...sp(1), ...muted(`disc-${key}`, 'Disconnect', drop)], []] : []
     return panel(C, 'screen', [...tops, ...noteRows, ...modeRows], K.feedLine)
@@ -2575,7 +2580,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const bs = [...muted('unfolder', 'Cancel', async () => { await set($, { folderPick: null, trustPick: null, addTrust: null }) }), ...sp(2),
         ...btn('connect-folder', 'Connect', true, () => connectFolder($, c))]
       out.push(...panel(C, 'screen', [pbtns(g(` ${folderName(a.folderPick)}`, K.bright, true), bs, inner), [],
-        [...sp(1), ...g('TRUST LEVEL', K.dim, true)],
+        [...sp(1), ...agentHead('TRUST LEVEL')],
         ...trustLines('new-folder', a.addTrust ?? 'none', 'files', inner, async t => { await set($, { addTrust: t }) })], K.feedLine), [])
     }
     if (!paths.length && !busy) out.push([...sp(4), ...g('No folders yet. 3rdI reads the folders you add, and keeps up with what changes in them.', K.dark)])
@@ -2723,7 +2728,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           else await close()
         }
         rows.push([], pbtns([], [...muted(`merge-pick-${ek}`, 'Choose myself', async () => { await set($, { merge: { ...m, step: 'pick', at: goal.number } }) }), ...sp(2),
-          ...muted(`merge-talk-${ek}`, 'Discuss', discuss), ...sp(2),
+          ...agentBtn(`merge-talk-${ek}`, 'Chat', discuss), ...sp(2),
           ...(sg && m.suggestion!.same ? btn(`merge-drop-${ek}`, 'Clear it', false, async () => { await set($, { merge: null, mergeQ: '' }); await proposalAct($, c, y, 'dismiss') }, undefined, false, K.ink, K.wait)
             : sg ? btn(`merge-ok-${ek}`, 'Place it there', false, () => place(sg.number), undefined, false, K.ink, K.wait) : [])], inner), ...working(inner))
         return box(rows, w, K.wait)
@@ -2837,7 +2842,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...zb('pan-u', '↑', panning && zm.y > 0, () => view(v => ({ ...v, y: v.y - Math.ceil(mh / 4) }))), ...sp(1),
       ...zb('pan-d', '↓', panning && zm.y < ZH - mh, () => view(v => ({ ...v, y: v.y + Math.ceil(mh / 4) }))), ...sp(1),
       ...zb('pan-r', '→', panning && zm.x < ZW - mw, () => view(v => ({ ...v, x: v.x + Math.ceil(mw / 4) })))],
-      [...btn('discuss-goal', 'Discuss', false, discuss), ...sp(2)], VW))
+      [...agentBtn('discuss-goal', 'Chat', discuss), ...sp(2)], VW))
     out.push([])
     const drawn = drawBlocks(x.nodes, ZW, ZH, { selected: a.selected, window: { x0: zm.x, y0: zm.y, w: mw, h: mh }, tick }).lines
     const used = (q: number) => drawn[q]!.some(s => s.text.trim() !== '')
@@ -2863,8 +2868,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const padTop = Math.max(0, Math.floor((MIN_H - shown.length) / 2))
     // two more rows of room above and below the drawing
     for (let i = 0; i < padTop + 2; i++) out.push([])
-    // a selected premise that is not tasked shows in the colour a task on it would take (its TASK button's
-    // colour), so it stands out and never reads as done; its tasked parts and blocked diamonds keep theirs
+    // a selected premise that is not tasked shows in the colour a task on it would take,
+    // so it stands out and never reads as done; its tasked parts and blocked diamonds keep theirs
     const tasked = new Set(x.nodes.filter(n => n.color).map(n => n.number))
     const pick = sel && !tasked.has(sel) ? nextTaskColor(x.state) : null
     for (const line of shown) {
@@ -2971,7 +2976,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           const body = d === 'loading' ? 'Reading the draft…' : 'error' in d ? (held ? `Held on ${held}: its text is read there.` : d.error) : d.body
           for (const l of body.split('\n').flatMap(l => wrap(l, IW - 4)).slice(0, 12)) rows.push([...sp(3), ...g(l, K.text)])
           rows.push([])
-          rows.push(right([], [...g('Ready for you  ', K.wait), ...btn('send-draft', 'Send', false, () => sendDraft($, c, x.state, p.key, p.draft!), undefined, false, K.ink, K.wait), ...sp(2), ...btn('discuss-draft', 'Discuss', false, discuss), ...sp(1)], VW - 4))
+          rows.push(right([], [...g('Ready for you  ', K.wait), ...btn('send-draft', 'Send', false, () => sendDraft($, c, x.state, p.key, p.draft!), undefined, false, K.ink, K.wait), ...sp(2), ...agentBtn('discuss-draft', 'Chat', discuss), ...sp(1)], VW - 4))
         }
         else if (waits) {
           rows.push(right([], [...g(`Blocked on ${kind}  `, K.wait), ...btn('unblock-premise', 'Unblock', false, discuss, undefined, false, K.ink, K.wait), ...sp(1)], VW - 4))  // the box's full inside: the button ends one cell from its line
@@ -3003,8 +3008,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           }
           const acts: Row = p.truth === 'proved' ? []
             : held ? [...g(`Tasked to ${held.who}  `, held.color), ...btn('release-premise', 'Release', false, release), ...sp(2)]
-            : [...btn('task-premise', 'Task', false, task, undefined, false, K.ink, nextTaskColor(x.state)), ...sp(2)]
-          rows.push(right([], [...acts, ...btn('discuss-premise', 'Discuss', false, talk), ...sp(1)], VW - 4))
+            : [...agentBtn('task-premise', 'Task', task), ...sp(2)]
+          rows.push(right([], [...acts, ...agentBtn('discuss-premise', 'Chat', talk), ...sp(1)], VW - 4))
         }
         out.push([])
         out.push(...box(rows, VW - 2, waits ? K.wait : K.line, g(waits ? ' PREMISE BLOCKED ' : ' PREMISE ', waits ? K.wait : K.dim, true), xBtn('close-premise', async () => { await set($, { selected: null }) }, waits ? K.ink : undefined, waits ? K.wait : undefined)).map(r => [...sp(1), ...r]))
@@ -3047,7 +3052,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   }
 
   // ---- the face: its card, its details, and what it will compile
-  // the face: its card, then name, age and gender beside it; under it, the description, then every other
+  // the face: its card, then the name beside it; under it, the description, then every
   // detail found, key beside value. Each editable item has a faint ✎ by its key: pressed, its value becomes
   // a field and the pen a ↵ that saves it, as Return does; Escape, or pressing anything else, drops it
   // a locked face cannot change, so it has no pens
@@ -3238,7 +3243,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // under the field, and the keyboard went to the chat
     const saveBtn = ready ? btn('src-act', saveName, true, save) : btn('src-act', saveName, false, () => undefined).map(x => ({ ...x, fg: K.dark, bg: K.field }))
     // Discuss and Save are one button that changes its word, so the ring keeps the same set of elements
-    const btns = ask ? [] : [...(dirty ? saveBtn : btn('src-act', 'Discuss', false, discuss)), ...sp(2), ...xBtn('src-close', close), ...sp(3)]
+    const btns = ask ? [] : [...(dirty ? saveBtn : agentBtn('src-act', 'Chat', discuss)), ...sp(2), ...xBtn('src-close', close), ...sp(3)]
     const tw = Math.max(12, C - 3 - width(lead) - width(btns) - 1)
     {
       const names = wrap(o.title, tw)
@@ -3254,7 +3259,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         pbtns([], [...muted('leave-discard', 'Discard', cancel), ...sp(2), ...btn('leave-save', saveName, true, save)], inner)], K.wait,
         g(' UNSAVED CHANGES ', K.wait, true)))
     }
-    out.push([], [...sp(3), ...g(o.new ? (thread ? 'Add each message below with + MESSAGE, then save it.' : 'Write it below, then save it.') : 'Edit directly below or discuss with your agent.', K.dim)], [])
+    out.push([], [...sp(3), ...g(o.new ? (thread ? 'Add each message below with + MESSAGE, then save it.' : 'Write it below, then save it.') : 'Edit directly below or chat with your agent.', K.dim)], [])
     if (o.text === null) out.push([...sp(3), ...g('Loading…', K.dark)])
     else if (ask) {
       // the text as it would be saved, to read, with no pens, fields or + MESSAGE
@@ -3284,9 +3289,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     return ask
   }
   // `under` draws what goes under the face card, above Description (Share and its box, on an opened face)
-  // `only`: 'card' draws the card with name, age and gender; 'details' draws Description and the details
+  // `only`: 'card' draws the card with the name; 'details' draws Description and the details
   const faceSect = (under?: () => void, only?: 'card' | 'details', cardBtn?: Row) => {
-    const ab = a.about, at = a.face?.attributes ?? {}
+    const ab = a.about, at0 = a.face?.attributes ?? {}
+    // age and gender lead the details; set-up can know them before the face does
+    const at: Record<string, string> = { ...at0, ...(ab?.age ? { age: ab.age } : {}), ...(ab?.gender ? { gender: ab.gender } : {}) }
     // published: the card turns the share blue (its letters as ever, Share brown); shared with people: its speciality and ~alias are blue
     const FA = a.openFace ?? 'me', fi = a.faces.find(x => x.alias === FA), shf = a.share?.alias === FA ? a.share.face : null
     const published = shf ? shf.published : !!fi?.published, sharedTo = shf ? shf.with.length > 0 : !!fi?.shared.length
@@ -3320,20 +3327,17 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       for (const p of parts.slice(1)) card.push(cr(g(p, CS, true)))
       card.push(cr([]))
     }
-    // name, age and gender beside the card when 9 columns fit there (down to a 51-column pane), else under it, as wide as the page allows
+    // the name beside the card when 9 columns fit there (down to a 51-column pane), else under it, as wide as the page allows
     const beside = C - 6 - CW - 4 >= 9
     const FW = beside ? Math.min(40, C - 6 - CW - 4) : Math.max(8, Math.min(40, C - 6))
-    // the name wraps and grows as it is typed; age and gender stay one line, cut at the column's edge
-    // name, age and gender wrap and grow as they are typed, up to their limit; shown whole, never past it
+    // the name wraps and grows as it is typed, up to its limit; shown whole, never past it
     const kv = (lbl: string, k: string, v0: string, save: (v: string) => Promise<boolean>, max: number): Row[] => {
       const v = [...v0].slice(0, max).join('')
       return [[...label(k, lbl), ...pen(k, save)], ...(a.editing === k ? [field(k, v, FW, save, '', true, undefined, max)]
         : (v ? wrap(v, FW) : ['not found']).map(l => pad(g(l, v ? K.text : K.dark), FW)))]
     }
     const col: Row[] = [
-      ...kv('Name', 'name', ab.name, v => v.trim() ? saveFace(['--name', v.trim()]) : set($, { error: 'Your name, please.' }).then(() => false), NAME_MAX), [],
-      ...kv('Age', 'age', ab.age || at.age || '', v => saveFace(['--attr', `age=${v.trim()}`]), ATTR_MAX), [],
-      ...kv('Gender', 'gender', ab.gender || at.gender || '', v => saveFace(['--attr', `gender=${v.trim()}`]), ATTR_MAX)]
+      ...kv('Name', 'name', ab.name, v => v.trim() ? saveFace(['--name', v.trim()]) : set($, { error: 'Your name, please.' }).then(() => false), NAME_MAX)]
     if (only !== 'details') { if (beside) out.push([...sp(3), ...columns([card, col])]); else out.push(...card.map(r => [...sp(3), ...r]), [], ...col.map(r => [...sp(3), ...r])); under?.() }
     if (only === 'card') return
     const W = C - 6
@@ -3346,7 +3350,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // the details: every one set, key beside value; + DETAIL ⌄ sits where the next key would, and opens
     // the details not yet set. Picking one adds its row with an empty field; saving it keeps it
     const picked = a.editing?.startsWith('attr-') ? a.editing.slice(5) : null
-    const rest = [...Object.keys(at).filter(k => DETAIL_KEYS.includes(k)), ...(picked && !at[picked] ? [picked] : [])].map(k => [k, at[k] ?? ''] as const)
+    const rest = [...['age', 'gender'].filter(k => at[k]), ...Object.keys(at).filter(k => DETAIL_KEYS.includes(k) && k !== 'age' && k !== 'gender'), ...(picked && !at[picked] ? [picked] : [])].map(k => [k, at[k] ?? ''] as const)
     const unset = DETAIL_KEYS.filter(k => !at[k] && k !== picked)
     const KW = 18
     out.push([])
@@ -3359,7 +3363,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         // the key and the field each in a column of its own, as Name's are (Name's field takes the cursor;
         // this one, sharing its line with the ↵ button, did not)
         lastLines = 2
-        out.push([...sp(3), ...columns([[pad(head, KW)], [field(`attr-${k}`, v, W - KW, save, '', true, undefined, k === 'location' ? SHORT_MAX : DETAIL_MAX)]], 0)]); continue
+        out.push([...sp(3), ...columns([[pad(head, KW)], [field(`attr-${k}`, v, W - KW, save, '', true, undefined, k === 'age' || k === 'gender' ? ATTR_MAX : k === 'location' ? SHORT_MAX : DETAIL_MAX)]], 0)]); continue
       }
       const ls = v.split('\n').flatMap(p => p.trim() ? wrap(p, W - KW) : [''])
       lastLines = ls.length
@@ -4400,7 +4404,7 @@ const RUN = Date.now().toString(36)
 const SHOWN = new Map<string, string>()
 export const shownFor = (key: string, v: string) => { if (!SHOWN.has(key)) SHOWN.set(key, v); return SHOWN.get(key)! }
 // the details a face may hold beyond age and gender (the server refuses any other key)
-const DETAIL_KEYS = ['location', 'identity', 'education', 'occupation', 'religion', 'family', 'relationships', 'health', 'languages', 'background']
+const DETAIL_KEYS = ['age', 'gender', 'location', 'identity', 'education', 'occupation', 'religion', 'family', 'relationships', 'health', 'languages', 'background']
 const NAME_MAX = 80, SPEC_MAX = 80, ATTR_MAX = 32, SHORT_MAX = 100, DETAIL_MAX = 2000  // SHORT_MAX and DETAIL_MAX are the server's limits  // the most a name, and an age or gender, may hold  // each edit field's key generation (a new key draws it again)
 export async function cancelEdit($: Api) {
   if (!(await read($, app)).editing) return false
