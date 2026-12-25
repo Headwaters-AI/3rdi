@@ -15,6 +15,8 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
   goals?: string
   /** how often it is synced, in seconds (its premise's TTL; hwai feed:every) */
   every?: number
+  /** the goal what it brings is about, when the person chose one */
+  goal?: { key: string; state: string } | null
   /** the last sync's summary, kept while the next sync's time shows beside the buttons */
   summary?: string
   /** when it syncs next ("Next sync in 5h 59m."), or that it is due */
@@ -123,6 +125,10 @@ export type App = {
   dock?: 'ask' | 'fixing' | null
   /** the repository this session is in, offered to a goal until answered */
   repo?: { slug: string; dir: string } | null
+  /** GitHub, one feed for each repository (github:<owner>/<repo>): what this machine lacks to read it, and the
+   *  picker in ADD FEED: open, the person's repositories, the one picked, and the goal it is for */
+  github?: { problem: string | null; open?: boolean; repos?: { repo: string; private: boolean }[] | null; error?: string | null
+    pick?: string | null; goal?: { key: string; state: string } | null } | null
   upd?: { cli: UpdPair | null; mod: UpdPair | null; skill?: SkillAt | null; checked: number
     busy: string | null; error: string | null; restart: boolean; later: string | null; notesOpen?: boolean }
   goalTyped?: boolean                  // ADD GOAL's field holds something, so Add is live

@@ -3,7 +3,7 @@ import { APP0, draw, isTool, offerRepo, repoSlug, TENDED, tendNightly } from '..
 
 const GOAL = { type: 'premise', key: 'the shed is dry', value: 'kept', role: 'goal', kind: 'goal', status: 'stated', number: '1' }
 // a stand-in engine: the CLI's and git's answers, the store, and what was started or shown
-const world = (o: { trust?: string; items?: any[]; page?: boolean; remote?: string; things?: any[]; asked?: string[]; app?: any } = {}) => {
+const world = (o: { trust?: string; items?: any[]; page?: boolean; github?: any; feeds?: any[]; remote?: string; things?: any[]; asked?: string[]; app?: any } = {}) => {
   const store = new Map<string, any>(o.asked ? [['repos.asked', { v: o.asked, n: 1 }]] : []), spawned: any[] = []
   let st: any = { ...APP0, stage: 4, stateId: 'fs_x', goals: [{ key: 'the shed is dry' }], ...(o.app ?? {}) }
   const out = (x: unknown) => ({ exitCode: 0, stdout: typeof x === 'string' ? x : JSON.stringify(x), stderr: '' })
@@ -16,6 +16,8 @@ const world = (o: { trust?: string; items?: any[]; page?: boolean; remote?: stri
       if (a[0] === 'git') return a.includes('remote') ? (o.remote ? out(o.remote + '\n') : { exitCode: 2, stdout: '', stderr: '' }) : out('/w\n')
       if (a[0] === 'test') return { ...out(''), exitCode: o.page === false && !a[2]!.includes('goals-from-feeds') ? 1 : 0 }
       if (a.includes('face:get')) return out({ trust: o.trust ?? 'some', state: { id: 'fs_x' } })
+      if (a.includes('feed:list')) return out({ feeds: o.github === null ? [] : [{ feed: 'github', title: 'GitHub', each: 'repository', problem: null, ...o.github }] })
+      if (a.includes('feed:status')) return out({ feeds: o.feeds ?? [] })
       if (a.includes('state:thing:list')) return out({ data: o.things ?? [] })
       if (a.includes('state:get')) return out({ data: o.items ?? [GOAL] })
       return out('{}\n---\n/skills/headwaters-ai')
@@ -52,14 +54,17 @@ test('a git address gives host and owner/name, without what signs in to it', () 
   expect(repoSlug('ssh://git@host.io:2222/acme/shed')).toBe('host.io/acme/shed')
   expect(repoSlug('/local/path')).toBe(null)
 })
-test('the repository is offered once: not after an answer, nor when a goal already has it', async () => {
+test('the repository is offered once: not after an answer, nor when it is a feed or on a goal already, nor when GitHub cannot be read', async () => {
   const remote = 'git@github.com:Acme/shed.git'
   const shown = async (o: any) => { const w = world({ remote, ...o }); await offerRepo(w.$, true); return w.app().repo ?? null }
   expect(await shown({})).toEqual({ slug: 'github.com/Acme/shed', dir: '/w' })
   expect(await shown({ asked: ['github.com/Acme/shed'] })).toBe(null)
   expect(await shown({ things: [{ handle: 'shed', locations: [{ uri: 'https://github.com/acme/shed' }] }] })).toBe(null)
   expect(await shown({ remote: '' })).toBe(null)
-  expect(await shown({ page: false })).toBe(null)
+  expect(await shown({ github: null })).toBe(null)
+  expect(await shown({ github: { problem: 'Sign in' } })).toBe(null)
+  expect(await shown({ feeds: [{ feed: 'github:acme/Shed' }] })).toBe(null)
+  expect(await shown({ remote: 'git@gitlab.com:acme/shed.git' })).toBe(null)
   expect(await shown({ app: { goals: [] } })).toBe(null)
   const rows = JSON.stringify(await draw(world({ app: { page: 'home', repo: { slug: 'github.com/Acme/shed', dir: '/w' } } }).$, {} as any, 80, 'ada', 0))
   expect(rows.includes('repo-yes') && rows.includes('repo-no') && rows.includes('Acme/shed')).toBe(true)

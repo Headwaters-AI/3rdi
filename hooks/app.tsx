@@ -6,7 +6,7 @@ import type { Hook } from 'claude-code'
 import type { Alerts, App, Change, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwaiPressed, hwPath } from './cli'
-import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, REPO_REF } from './update'
+import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF } from './update'
 import type { BlockNode } from './blocks'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
@@ -607,10 +607,14 @@ export async function loadFeeds($: Api, c: Ctx) {
   await set($, { feedsLoaded: true })
   // a feed whose only lack is its sign-in ("run hwai feed:connect <feed>") is what CONNECT does: offer it,
   // never "not readable here"
-  const list = ((l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[] }[] | undefined) ?? [])
+  const all = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[]; each?: string }[] | undefined) ?? []
+  // GitHub is not a feed but one for each repository: ADD FEED's picker connects them
+  const gh = all.find(f => f.feed === 'github' && f.each)
+  await update($, app, x => ({ ...x, github: gh ? { ...x.github, problem: gh.problem } : null }))
+  const list = all.filter(f => !f.each)
     .map(f => f.problem && /run hwai feed:connect\b/.test(f.problem) ? { ...f, problem: null } : f)
   const modes = await feedModes($)
-  const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; every_seconds?: number | null; folders?: Folder[] }[] | undefined) ?? [])
+  const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; every_seconds?: number | null; folders?: Folder[]; goal?: { key: string; state: string } | null }[] | undefined) ?? [])
   const was = (await read($, app)).feeds
   // what agents may do to the goals with what a feed shows: the CLI says (0.3.20 on); an older one, the defaults
   const goalsOf = (feed: string) => on.find(x => x.feed === feed)?.goals ?? (feed === 'files' ? 'ask' : 'settle')
@@ -620,12 +624,14 @@ export async function loadFeeds($: Api, c: Ctx) {
   const onTitles = ((s.data?.feeds as { feed: string; title?: string }[] | undefined) ?? [])
   for (const x of on) if (x.feed.startsWith('connector:') && !list.some(f => f.feed === x.feed))
     list.push({ feed: x.feed, title: onTitles.find(y => y.feed === x.feed)?.title ?? x.feed.slice(10), from: 'its connector', problem: null, modes: ['read'] })
+  for (const x of on) if (x.feed.startsWith('github:'))
+    list.push({ feed: x.feed, title: `GitHub ${x.feed.slice(7)}`, from: 'its issues and pull requests', problem: null, modes: ['read'] })
   const feeds: FeedRow[] = list.map(f => {
     const old = was.find(x => x.feed === f.feed)
     const conn = on.find(x => x.feed === f.feed)
     // the server says which feeds are connected: only a pull still running here, or a skip, outlives it
     const next = conn && !conn.disabled && conn.last_pull ? nextSync(nextAt(f.feed, conn)) : undefined
-    const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'], goals: goalsOf(f.feed), next,
+    const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'], goals: goalsOf(f.feed), next, goal: conn?.goal ?? null,
       ...(typeof conn?.every_seconds === 'number' ? { every: conn.every_seconds } : {}) }
     if (old && (old.status === 'running' || old.status === 'skipped' || (old.status === 'paused' && conn))) return { ...old, ...m, problem: f.problem }
     return {
@@ -813,6 +819,33 @@ async function useConnector($: Api, c: Ctx, server: string) {
   await set($, { busy: null, error: r.ok ? null : /No feed called connector:/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to use a connector as a feed.' : r.error })
   await loadFeeds($, c)
 }
+// GITHUB in ADD FEED: the person's repositories, to pick from (any public one can be typed)
+async function openGithub($: Api, pick: string | null = null) {
+  await update($, app, x => ({ ...x, addFeed: true, trustPick: null, addTrust: 'some', github: { problem: x.github?.problem ?? null, repos: x.github?.repos, open: true, pick, goal: null } }))
+  if (pick || (await read($, app)).github?.repos) return
+  const r = await hwai($, ['feed:repos'])
+  await update($, app, x => x.github ? { ...x, github: { ...x.github, repos: r.ok ? (r.data?.repos as { repo: string; private: boolean }[]) ?? [] : [], error: r.ok ? null : r.error } } : x)
+}
+async function setGithub($: Api, p: Partial<NonNullable<App['github']>>) { await update($, app, x => x.github ? { ...x, github: { ...x.github, ...p } } : x) }
+async function useRepo($: Api, c: Ctx) {
+  const a0 = await read($, app), gh = a0.github
+  if (!gh?.pick || !await ensureState($, c)) return
+  await set($, { busy: `Connecting ${gh.pick}…`, error: null })
+  const r = await hwai($, ['feed:connect', `github:${gh.pick}`, '--face', await who($), '--window', '7d', '--trust', a0.addTrust ?? 'some', ...repoGoalArgs(gh.goal ?? null)], 90_000)
+  await set($, { busy: null, error: r.ok ? null : r.error, ...(r.ok ? { addFeed: false, addTrust: null, addFilter: '' } : {}) })
+  if (!r.ok) return
+  await setGithub($, { open: false, pick: null, goal: null })
+  await loadFeeds($, c)
+  void pull($, c, String(r.data?.feed ?? `github:${gh.pick}`))
+}
+const repoGoalArgs = (x: { key: string; state: string } | null) => ['--goal', x?.key ?? '', ...(x ? ['--goal-state', x.state] : [])]
+// the goal a connected repository is for (null: each piece goes where it belongs); its trust and cursor stay
+async function setRepoGoal($: Api, c: Ctx, feed: string, goal: { key: string; state: string } | null) {
+  await set($, { busy: 'Saving…', error: null })
+  const r = await hwai($, ['feed:connect', feed, '--face', await who($), '--window', '7d', ...repoGoalArgs(goal)])
+  await set($, { busy: null, error: r.ok ? null : r.error })
+  await loadFeeds($, c)
+}
 // connector feeds being read, by the agent reading each: the poll marks the feed done once its agent ends
 const CONNECTOR_READS = new Map<string, string>()
 // ~me first in any list of faces; the rest keep their order
@@ -854,7 +887,7 @@ const refPath = (u: string) => { const p = u.replace(/^file:\/\//, '').replace(/
 export const placeOf = (by: string | null | undefined, refs: string[], folders: string[]): { tab: 'feeds' | 'files'; at: string } => {
   const ps = refs.map(refPath)
   const fp = folders.filter(f => ps.some(p => p === f || p.startsWith(`${f}/`))).sort((x, y) => y.length - x.length)[0]
-  const src = by?.match(/^feed:([a-z0-9_-]+)/i)?.[1]?.toLowerCase() ?? null
+  const src = by?.match(/^feed:([^@\s]+)/i)?.[1]?.toLowerCase() ?? null
   if (fp || src === 'files') return { tab: 'files', at: fp ?? folders[0] ?? '' }
   return { tab: 'feeds', at: src ?? '' }
 }
@@ -995,7 +1028,7 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }, a
         }
         const routes = new Map(((route.routes as { key: string; style?: boolean; compile?: boolean; state?: boolean }[] | undefined) ?? []).map(x => [x.key, x]))
         const r = [...routes.values()]
-        await setFeed($, feed, { note: `Read ${plural(b.separate.length || r.length, feed === 'files' ? 'file' : 'conversation')}: ${r.filter(x => x.state).length} bear on your plans, ${r.filter(x => x.style || x.compile).length} show how you write.` })
+        await setFeed($, feed, { note: `Read ${plural(b.separate.length || r.length, feed === 'files' ? 'file' : 'conversation')}: ${r.filter(x => x.state).length} bear on your plans${feed.startsWith('github:') ? '' : `, ${r.filter(x => x.style || x.compile).length} show how you write`}.` })
         const toFace = b.separate.filter(x => { const y = routes.get(x.key); return !y || y.style || y.compile })
         const toState = b.extract.filter(x => routes.get(x.key)?.state)
         const [separate, extract] = await Promise.all([
@@ -1954,23 +1987,29 @@ export async function offerRepo($: Api, again = false) {
     const r = await $.process.run(['git', '-C', await $.session.cwd(), ...args], { timeoutMs: 5_000 }).catch(() => null)
     return r?.exitCode === 0 ? r.stdout.trim() : ''
   }
-  const slug = repoSlug(await git('remote', 'get-url', 'origin')), dir = slug ? await git('rev-parse', '--show-toplevel') : ''
+  const slug = repoSlug(await git('remote', 'get-url', 'origin')), dir = slug?.startsWith('github.com/') ? await git('rev-parse', '--show-toplevel') : ''
   if (!slug || !dir || ((await $.store.get(REPOS_ASKED) as string[] | undefined) ?? []).includes(slug)) return
-  if (!await skillPage($, REPO_REF)) return
-  // already on one of the person's goals, or a team's: nothing to offer
+  // GitHub readable on this machine, and this repository not a feed yet; nor already on a goal, theirs or a team's
+  const [l, s] = await Promise.all([hwai($, ['feed:list']), hwai($, ['feed:status', '--face', 'me'])])
+  if (!l.ok || !s.ok) { REPO_LOOKED = false; return }
+  const can = (l.data?.feeds as { feed: string; each?: string; problem: string | null }[] | undefined)?.find(f => f.feed === 'github' && f.each)
+  if (!can || can.problem || JSON.stringify(s.data).toLowerCase().includes(`"github:${slug.slice('github.com/'.length).toLowerCase()}"`)) return
   for (const id of new Set([a.stateId, ...(a.teams ?? []).filter(t => !t.invite).flatMap(t => t.states.map(x => x.id))])) {
     const r = await hwai($, ['state:thing:list', '--state-id', id])
     if (!r.ok || JSON.stringify(r.data).toLowerCase().includes(slug.toLowerCase())) { if (!r.ok) REPO_LOOKED = false; return }
   }
   await set($, { repo: { slug, dir } })
 }
-async function repoAnswer($: Api, yes: boolean) {
+async function repoAnswer($: Api, c: Ctx, yes: boolean) {
   const r = (await read($, app)).repo
   await set($, { repo: null })
   if (!r) return
   await $.store.set(REPOS_ASKED, [...new Set([...((await $.store.get(REPOS_ASKED) as string[] | undefined) ?? []), r.slug])])
-  const page = yes ? await skillPage($, REPO_REF) : null
-  if (page) await $.prompt.submit({ text: `[3rdI] Connect the repository in ${r.dir} (${r.slug}) to one of my goals: follow ${page}.` })
+  if (!yes) return
+  // CONNECT opens ADD FEED on ~me with this repository picked: its goal and its trust, then CONNECT
+  await openFaceAt($, c, 'me')
+  await set($, { page: 'home', faceTab: 'feeds' })
+  await openGithub($, r.slug.split('/').slice(1).join('/'))
 }
 export async function background($: Api, c: Ctx, paneShown: boolean) {
   const a = await read($, app)
@@ -2332,9 +2371,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // the repository this session is in, offered to a goal once
   if (a.repo) {
     const inner = panelW(C, 'content') - 2
-    const say = `This session is in ${a.repo.slug.split('/').slice(1).join('/')}. Connect it to one of your goals? The goal then knows when its code changes, and its issues can come in as a feed.`
+    const say = `This session is in ${a.repo.slug.split('/').slice(1).join('/')}. Add it as a feed? What happens in its issues and pull requests then reaches your goals.`
     out.push([], ...panel(C, 'content', [[], ...ptext(say, inner - 2, K.text).map(r => [...sp(1), ...r]), [],
-      pbtns([], [...muted('repo-no', 'No thanks', () => repoAnswer($, false)), ...sp(2), ...btn('repo-yes', 'Connect', true, () => repoAnswer($, true))], inner)],
+      pbtns([], [...muted('repo-no', 'No thanks', () => repoAnswer($, c, false)), ...sp(2), ...btn('repo-yes', 'Connect', true, () => repoAnswer($, c, true))], inner)],
       K.line, g(' REPOSITORY ', K.bright, true)))
   }
   // the brown note: SET UP, a square per stage, the words, and an optional button
@@ -2382,6 +2421,19 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         ? [...sp(1), { t: lead, fg: K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
         : [...sp(1 + lead.length), ...r])
     })
+  // the goal a repository is for, a line each: none (each piece goes where it belongs), then the open face's
+  // goals and those of its teams
+  const goalLines = (key: string, now: { key: string; state: string } | null, inner: number, pick: (x: { key: string; state: string } | null) => unknown): Row[] => {
+    const face = openF(), of = (gs: GoalInfo[], team = '') => gs.filter(y => !y.proposed && !y.achieved).map(y => ({ key: y.key, state: y.state, team }))
+    const list = [...of(face?.goals ?? []), ...(a.teams ?? []).filter(t => !t.invite && t.faces.some(y => y.mine && y.alias === face?.alias)).flatMap(t => of(t.goals, t.name))]
+    const same = (x: { key: string; state: string } | null) => x?.key === now?.key && x?.state === now?.state
+    if (now && !list.some(same)) list.push({ ...now, team: '' })
+    return [null, ...list].flatMap((x, i) => {
+      const [first, ...more] = wrap(x ? `${x.key}${x.team ? ` (${x.team})` : ''}` : 'Any goal: each piece goes where it belongs', inner - 6)
+      return [[...sp(1), { t: `${same(x) ? '●' : '○'} ${first ?? ''}`, fg: same(x) ? K.bright : K.dim, k: `goal-${key}-${i}`, name: x?.key ?? 'Any goal', on: async () => { if (!same(x)) await pick(x && { key: x.key, state: x.state }) } }] as Row,
+        ...more.map(l => [...sp(3), ...g(l, same(x) ? K.bright : K.dim)])]
+    })
+  }
   // what agents may do with a feed: each mode, the one in force lit, and what full means
   const MODE_HINT: Record<string, string> = { read: 'Agents only read it.', drafts: 'Agents write drafts; you send them.', full: 'Agents send for you. Meant for an account of the agent\'s own.' }
   const modeChoices = (f: FeedRow, inner: number, pick: (m: string) => unknown, now = f.mode ?? 'read'): Row[] => [
@@ -2416,7 +2468,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const goalsNow = fo ? fo.goals : f.goals ?? 'settle'
     const modeNow = fo ? fo.mode : f.mode ?? 'read'
     const modesAll = fo ? ['read', 'drafts', 'full'] : f.modes ?? ['read']
-    const boxName = fo ? g(` ${folderName(fo.path)}`, K.bright, true) : name
+    const repo = f.feed.startsWith('github:') ? f.feed.slice(7) : null
+    const boxName = fo ? g(` ${folderName(fo.path)}`, K.bright, true) : repo ? g(` ${repo}`, K.bright, true) : name
     const drop = () => fo ? removeFolder($, c, fo.path) : disconnect($, c, f.feed)
     // CHAT puts a starting message about this feed in the chat box, for the person to send
     const talk = agentBtn(`discuss-${key}`, 'Chat', async () => {
@@ -2473,6 +2526,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const modeRows: Row[] = a.modePick === key && !busyNow ? [[],
       [...sp(1), ...agentHead('TRUST LEVEL')], ...trustRows,
       ...(everyRow.length ? [[] as Row, everyRow] : []),
+      ...(repo ? [[], [...sp(1), ...label('GOAL')], ...goalLines(key, f.goal ?? null, inner, x => setRepoGoal($, c, f.feed, x))] : []),
       [], [...sp(1), ...muted(`disc-${key}`, 'Disconnect', drop)], []] : []
     return panel(C, 'screen', [...tops, ...noteRows, ...modeRows], K.feedLine)
   }
@@ -2690,13 +2744,39 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     rows.push(...grid(gs.map(y => goalCard(y, async () => { await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null }) }, 25, () => unblockDraft($, y))), w, 2))
     return rows
   }
+  // ADD FEED on GitHub: the repositories to pick from, then the one picked with its goal, its trust and CONNECT
+  const githubBox = (gh: NonNullable<App['github']>): Row[] => {
+    const inner = panelW(C, 'content') - 2, rows: Row[] = [[]], REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
+    if (gh.pick) {
+      const back = () => a.busy ? Promise.resolve() : openGithub($)
+      rows.push(...ptext(gh.pick, inner, K.bright, true), ...ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dim),
+        [], [...sp(1), ...g('FOR THE GOAL', K.bright, true)], ...goalLines('new-github', gh.goal ?? null, inner, x => setGithub($, { goal: x })),
+        [], [...sp(1), ...agentHead('TRUST LEVEL')], ...trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }), [],
+        ...(a.busy ? ptext(`◷ ${a.busy}`, inner, K.dim) : [pbtns([], [...muted('repo-cancel', 'Cancel', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))], inner)]), [])
+    } else {
+      const q = (a.addFilter ?? '').trim(), on = new Set(a.feeds.filter(f => f.status !== 'new').map(f => f.feed.toLowerCase()))
+      const found = (gh.repos ?? []).filter(r => !on.has(`github:${r.repo}`.toLowerCase()) && r.repo.toLowerCase().includes(q.toLowerCase()))
+      const typed = REPO.test(q) && !(gh.repos ?? []).some(r => r.repo.toLowerCase() === q.toLowerCase()) ? q : null
+      const pick = (repo: string) => async () => { await set($, { addFilter: '', addTrust: 'some' }); await setGithub($, { pick: repo, goal: null }) }
+      rows.push([...sp(1), { t: '', input: { key: 'repo-filter', value: a.addFilter ?? '', hint: 'Find one of yours, or type any owner/repo', w: inner - 2,
+        change: async (v: string) => { await set($, { addFilter: v }) }, submit: async (v: string) => { const one = REPO.test(v.trim()) ? v.trim() : found.length === 1 ? found[0]!.repo : null; if (one) await pick(one)() } } }], [])
+      if (typed) rows.push([...sp(1), ...link('repo-typed', ` ${typed} `, K.bright, pick(typed), true)])
+      if (!gh.repos) rows.push([...sp(2), ...g('Loading your repositories…', K.dark)])
+      else if (gh.error) rows.push(...ptext(gh.error, inner, K.alert))
+      else for (const r of found.slice(0, 12)) rows.push([...sp(1), ...link(`repo-${r.repo}`, ` ${r.repo} `, K.dim, pick(r.repo)), ...(r.private ? g(' private', K.dark) : [])])
+      if (gh.repos && !gh.error && !found.length && !typed) rows.push([...sp(2), ...g('None match.', K.dark)])
+      if (found.length > 12) rows.push([...sp(2), ...g(`${found.length - 12} more: type to find one.`, K.dark)])
+      rows.push([])
+    }
+    return panel(C, 'content', rows, K.line, g(' ADD GITHUB ISSUES ', K.bright, true), xBtn('repo-close', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFeed: false, addFilter: '', addTrust: null }) }))
+  }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
-    const titleOf = (id: string) => a.feeds.find(f => f.feed === id)?.title ?? ''
+    const titleOf = (id: string) => a.feeds.find(f => f.feed.toLowerCase() === id)?.title ?? ''
     propsTop(propsOf(openF()).filter(p => p.tab === 'feeds'), p => titleOf(p.at), 'feeds')
     const live = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
     const off = live.filter(f => f.status === 'disabled').length
-    const more = a.feeds.filter(f => f.feed !== 'files' && (f.status === 'new' || f.status === 'skipped') && !f.problem)
+    const more = a.feeds.filter(f => f.feed !== 'files' && (f.status === 'new' || f.status === 'skipped') && !f.problem && !f.feed.startsWith('github:'))
     // Add feed on the left, where Add source is on SOURCES; the count stays on the right
     // N connected, or N/M syncing while some are being read now
     const busy = live.filter(f => f.status === 'running').length
@@ -2705,13 +2785,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const pick = more.find(f => f.feed === a.addPick)
     const choices = more.filter(f => f.feed !== a.addPick)
     const status: Row = live.length ? [...g(`${count}${off ? ` · ${off} disabled` : ''}`, K.dim), ...sp(3)] : []
-    const listing = !!a.addFeed
     // while the list is open the count moves below it, with the feeds
     // the ADD FEED box takes the button's place while it is open; its ✕ closes it
     if (a.addFeed) out.push([])
-    else out.push([], right([...sp(3), ...btn('add-feed', '+ Add feed', false, async () => { void loadConnectors($); await set($, { addFeed: true }) })],
+    else out.push([], right([...sp(3), ...btn('add-feed', '+ Add feed', false, async () => { void loadConnectors($); await setGithub($, { open: false, pick: null }); await set($, { addFeed: true }) })],
       status, C))
-    if (a.addFeed) {
+    if (a.addFeed && a.github?.open) out.push(...githubBox(a.github))
+    else if (a.addFeed) {
       const inner = panelW(C, 'content') - 2
       const conns = a.connectors ?? []
       const q = (a.addFilter ?? '').trim().toLowerCase()
@@ -2723,9 +2803,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const rows: Row[] = [[]]
       if (!one && choices.length + conns.length > 25) rows.push([...sp(1), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Filter', w: inner - 2,
         change: async (v: string) => { await set($, { addFilter: v }) }, submit: () => undefined } }], [])
-      if (!one) rows.push([...sp(1), ...g('ON THIS MAC', K.bright, true)])
+      if (!one) rows.push(...ptext('Use a feed we built, or connect any MCP server or plugin you have in Claude Code. Those you add with /mcp, or from MORE below, show up under YOUR CONNECTORS.', inner, K.dim), [])
+      if (!one) rows.push([...sp(1), ...g('BUILT IN', K.bright, true)])
       if (!one) for (const f of ours) rows.push([...sp(1), ...link(`pick-${f.feed}`, ` ${f.title.toUpperCase()} `, K.dim, async () => { await set($, { addPick: f.feed, addFeed: false, addFilter: '' }) })])
-      if (!one && !ours.length) rows.push([...sp(2), ...g(q ? 'None match.' : 'Every feed here is connected.', K.dark)])
+      // GitHub opens its repositories; without gh here, SET UP asks the agent for help with it
+      const gh = !one && a.github && hit('github issues') ? a.github : null
+      if (gh && !gh.problem) rows.push([...sp(1), ...link('pick-github', ' GITHUB ISSUES ', K.dim, () => openGithub($))])
+      else if (gh) rows.push(pbtns([...sp(1), ...g(' GITHUB ISSUES ', K.dim, true)], btn('setup-github', 'Set up', false, () => fillChat($, { text: `Help me set up the GitHub feed on this machine. hwai says: ${gh.problem}` })), inner))
+      if (!one && !ours.length && !gh) rows.push([...sp(2), ...g(q ? 'None match.' : 'Every feed here is connected.', K.dark)])
       if (!one) rows.push([], [...sp(1), ...g('YOUR CONNECTORS', K.bright, true)])
       for (const x of one ? [one] : theirs) {
         const choosing = a.trustPick === `connector:${x.server}`

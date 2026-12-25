@@ -2,6 +2,12 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.14.0
+
+- GITHUB ISSUES in ADD FEED (issues and pull requests, not the code): pick any repository you can see, or type any owner/repo. Each one is a feed of its own, with its own trust, sync time and, if you choose, the goal it is for. It informs your goals and never your face. Needs hwai 0.3.29 and the GitHub CLI signed in.
+- The REPOSITORY box adds the repository you are in the same way.
+- ADD FEED's first group is now BUILT IN.
+
 ## 0.13.1
 
 - A face's ⚙︎ opens FACE SETTINGS with four tabs: DETAILS (moved here from the face's page), TAGS, TEAMS and ADMIN (lock and delete). A locked face opens on ADMIN, where UNLOCK is.
