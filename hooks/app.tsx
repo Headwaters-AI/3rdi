@@ -2623,18 +2623,19 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const f = a.face
     if (!f?.trust) return [sp(1), sp(1)]
     const n = Math.min(100, f.tests ?? 0), known = typeof f.fidelity === 'number'
-    const score = [...g(known ? `${Math.round(f.fidelity!)}%` : `${n}/100`, K.text), ...sp(w >= 11 ? 2 : 0),
-      { t: ' i ', fg: K.bright, bg: K.btn, b: true, k: 'fidelity-info', name: 'What fidelity is', on: () => openBox('fidelity') }]
-    // too narrow for one line: the score goes under its label
-    return [...(w >= 20 ? [[...g('Fidelity ', K.dim), ...score]] : [g('Fidelity', K.dim), score]),
-    progress(w, (known ? f.fidelity! : n) / 100, 0, false)]
+    // the i sits by its label as the ✎ does by Name; the score itself is in the box it opens
+    return [[...g('Fidelity', K.dim), ...link('fidelity-info', ' i', K.dark, () => openBox('fidelity')).map(x => ({ ...x, name: 'What fidelity is' }))],
+      known || n ? progress(w, (known ? f.fidelity! : n) / 100, 0, false) : g('NOT SCORED', K.text)]
   }
   const faceBoxSect = (alias: string) => {
     const inner = panelW(C, 'screen') - 2, x = (k: string) => xBtn(k, async () => { await set($, { faceBox: null }) })
     if (a.faceBox === 'trust' && a.face?.trust) out.push([], ...panel(C, 'screen',
       [[], ...trustLines('face', a.face.trust, 'face', inner, t => setFaceTrust($, alias, t)), []], K.line, g(` ${AGENT} TRUST LEVEL `, K.text, true), x('close-face-trust')))
+    const tests = Math.min(100, a.face?.tests ?? 0)
     if (a.faceBox === 'fidelity') out.push([], ...panel(C, 'screen',
-      [[], ...ptext(`How often this face chooses what ${alias === 'me' ? 'you' : 'this person'} would. Each new text is turned into questions with four possible answers, and the face picks one before it learns from the text. The score covers its last 100 answers. Guessing would score 25%.`, inner, K.dim), []],
+      [[], typeof a.face?.fidelity === 'number' ? [...sp(1), ...g(`${Math.round(a.face.fidelity)}%`, K.bright, true)]
+        : [...sp(1), ...g('Not scored yet', K.bright, true), ...g(tests ? `  ${tests} of the 100 answers it needs` : '', K.dim)],
+      [], ...ptext(`How often this face chooses what ${alias === 'me' ? 'you' : 'this person'} would. Each new text is turned into questions with four possible answers, and the face picks one before it learns from the text. The score covers its last 100 answers. Guessing would score 25%.`, inner, K.dim), []],
       K.line, g(' FIDELITY ', K.text, true), x('close-fidelity')))
   }
   // SHARE: the face, then its state; each published or not, and the people it is shared with
@@ -3375,8 +3376,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       for (const p of parts.slice(1)) card.push(cr(g(p, CS, true)))
       card.push(cr([]))
     }
-    // the name beside the card when 9 columns fit there (down to a 51-column pane), else under it, as wide as the page allows
-    const beside = C - 6 - CW - 4 >= 9
+    // the name beside the card when 10 columns fit there (down to a 52-column pane), else under it, as wide as the page allows
+    const beside = C - 6 - CW - 4 >= 10
     const FW = beside ? Math.min(40, C - 6 - CW - 4) : Math.max(8, Math.min(40, C - 6))
     // the name wraps and grows as it is typed, up to its limit; shown whole, never past it
     const kv = (lbl: string, k: string, v0: string, save: (v: string) => Promise<boolean>, max: number): Row[] => {
