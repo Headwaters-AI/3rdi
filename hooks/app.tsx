@@ -493,10 +493,10 @@ export async function openFaceAt($: Api, c: Ctx, alias: string | null) {
   // (loadAbout) then refreshes it
   const known = alias ? (await read($, app)).faces.find(x => x.alias === alias) : undefined
   if (known) for (const k of ['name', 'age', 'gender']) GEN.set(k, (GEN.get(k) ?? 0) + 1)
-  await set($, { openFace: alias, open: null, selected: null, addFeed: false, addPick: null, addGoal: false, ...(alias ? { faceTab: 'goals' } : {}),
+  await set($, { openFace: alias, open: null, selected: null, addFeed: false, addPick: null, addGoal: false, faceBox: null, ...(alias ? { faceTab: 'goals' } : {}),
     ...(alias ? { sources: [], feeds: [], feedsLoaded: false, face: null, stateId: null } : {}),
     ...(known ? {
-      face: { specialty: known.specialty, description: known.description ?? '', attributes: known.attributes ?? {}, locked: !!known.locked },
+      face: { specialty: known.specialty, description: known.description ?? '', attributes: known.attributes ?? {}, locked: !!known.locked, ...FACE_KEPT.get(known.alias) },
       about: { name: known.name, age: known.attributes?.age ?? '', gender: known.attributes?.gender ?? '' },
       stateId: known.stateId } : {}) })
   void loadAbout($, c)
@@ -507,7 +507,8 @@ export async function openFaceAt($: Api, c: Ctx, alias: string | null) {
 async function who($: Api) { return (await read($, app)).openFace ?? 'me' }
 const T = 120_000
 export async function loadAbout($: Api, c: Ctx) {
-  const f = await hwai($, ['face:get', await who($)])
+  const alias = await who($)
+  const f = await hwai($, ['face:get', alias])
   if (!f.ok || !f.data) { await set($, { error: f.error }); return }
   const a = (f.data.attributes ?? {}) as Record<string, string>
   const st = f.data.state as { id?: string } | string | null
@@ -515,9 +516,13 @@ export async function loadAbout($: Api, c: Ctx) {
   for (const [k, v] of Object.entries(a)) if (typeof v === 'string' && v) attrs[k] = v
   // the fields are drawn new, so what they show is what is kept (a field keeps its own typing otherwise)
   for (const k of ['name', 'age', 'gender']) GEN.set(k, (GEN.get(k) ?? 0) + 1)
+  // an API without face tests scored fidelity another way: without a count of tests, its score is not shown
+  const tests = typeof f.data.fidelity_tests === 'number' ? f.data.fidelity_tests : null
+  const kept = { trust: String(f.data.trust ?? 'none'), tests: tests ?? 0, fidelity: tests !== null && typeof f.data.fidelity === 'number' ? f.data.fidelity : null }
+  FACE_KEPT.set(alias, kept)
   await set($, {
     about: { name: String(f.data.name ?? ''), age: String(a.age ?? ''), gender: String(a.gender ?? '') },
-    face: { specialty: String(f.data.specialty ?? ''), description: String(f.data.description ?? ''), attributes: attrs, locked: !!f.data.read_only },
+    face: { specialty: String(f.data.specialty ?? ''), description: String(f.data.description ?? ''), attributes: attrs, locked: !!f.data.read_only, ...kept },
     stateId: (typeof st === 'string' ? st : st?.id) ?? null,
   })
 }
@@ -699,12 +704,27 @@ const GOALS_HINT: Record<string, string> = {
 // TRUST (#2578): one setting for a feed or folder, made of the mode and the goals setting, read as the lower of the two
 const TRUST = ['none', 'some', 'full'] as const
 const TRUST_WORD: Record<string, string> = { none: 'NONE', some: 'SOME', full: 'FULL' }
+// how far agents may rely on a face (its own trust, on the server; a feed's still holds, the lower of the two)
+const FACE_TRUST: Record<string, string> = {
+  none: 'Agents leave this face alone. It learns only from what you compile.',
+  some: 'It learns every night from what you did and wrote, and advises your agents. Changes to your goals still follow each feed\'s trust.',
+  full: 'It also decides for you when it\'s confident, and asks you about the rest. You can undo what it decided.' }
+// a face's trust and tests, from its last read, so opening it again draws them at once
+const FACE_KEPT = new Map<string, { trust: string; fidelity: number | null; tests: number }>()
+async function setFaceTrust($: Api, alias: string, t: string) {
+  await set($, { busy: 'Saving…', error: null })
+  const r = await hwai($, ['face:trust', alias, t])
+  if (!r.ok) { await set($, { busy: null, error: /command face:trust not found/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to choose this.' : r.error }); return }
+  const kept = FACE_KEPT.get(alias)
+  if (kept) FACE_KEPT.set(alias, { ...kept, trust: t })
+  await update($, app, a => ({ ...a, busy: null, ...(a.face && (a.openFace ?? 'me') === alias ? { face: { ...a.face, trust: t } } : {}) }))
+}
 export const trustOf = (goals: string, mode: string, modes: string[]): string => {
   const gi = Math.max(0, ['ask', 'settle', 'edit'].indexOf(goals))
   return TRUST[modes.length > 1 ? Math.min(gi, Math.max(0, ['read', 'drafts', 'full'].indexOf(mode))) : gi]!
 }
 // what each level lets agents do, for a feed that writes (mail), a folder, or a feed that is only read
-export const trustHint = (t: string, kind: 'send' | 'files' | 'read'): string => ({
+export const trustHint = (t: string, kind: 'send' | 'files' | 'read' | 'face'): string => kind === 'face' ? FACE_TRUST[t] ?? '' : ({
   none: 'Agents only read. Every change to your goals waits for you.',
   some: kind === 'send' ? 'Agents write drafts for you to send. They settle the steps your own mail proves done, and propose everything else.'
     : kind === 'files' ? 'Agents write a new copy beside a file, never changing the original. Every change to your goals waits for you, unless your own acts prove it done.'
@@ -2189,7 +2209,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const err = () => { if (errInBox) return; for (const r of errRows(C - 8)) out.push([...sp(3), ...r]) }
 
   // TRUST, a line each: ● on the one chosen, its word in the agent's orange, what it lets agents do beside it
-  const trustLines = (key: string, now: string, kind: 'send' | 'files' | 'read', inner: number, pick: (t: string) => unknown): Row[] =>
+  const trustLines = (key: string, now: string, kind: 'send' | 'files' | 'read' | 'face', inner: number, pick: (t: string) => unknown): Row[] =>
     TRUST.flatMap(t => {
       const lead = `${t === now ? '●' : '○'} ${TRUST_WORD[t]}: `
       return ptext(trustHint(t, kind), inner - 3 - lead.length, K.dim).map((r, i) => i === 0
@@ -2588,6 +2608,26 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const fo = a.folders?.find(x => x.path === p) ?? { path: p, mode: ff?.mode ?? 'read', goals: ff?.goals ?? 'ask' }
       if (on && ff) out.push(...feedBox(ff, false, fo))
     }
+  }
+  // one box at a time opens under a face's card: SHARE, its trust, or what fidelity is
+  const openBox = async (b: 'trust' | 'fidelity') =>
+    set($, { faceBox: a.faceBox === b ? null : b, ...(a.share ? { share: { ...a.share, open: false } } : {}) })
+  const faceTrustBtn = (): Row => a.face?.trust ? agentBtn('face-trust', `${TRUST_WORD[a.face.trust] === 'NONE' ? 'NO' : TRUST_WORD[a.face.trust]} TRUST`, () => openBox('trust')) : sp(1)
+  const fidelityRows = (w: number): Row[] => {
+    const f = a.face
+    if (!f?.trust) return [sp(1), sp(1)]
+    const n = Math.min(100, f.tests ?? 0), known = typeof f.fidelity === 'number'
+    return [[...g('Fidelity ', K.dim), ...g(known ? `${Math.round(f.fidelity!)}%` : `${n}/100`, K.text), ...sp(2),
+      { t: ' i ', fg: K.bright, bg: K.btn, b: true, k: 'fidelity-info', name: 'What fidelity is', on: () => openBox('fidelity') }],
+    progress(w, (known ? f.fidelity! : n) / 100, 0, false)]
+  }
+  const faceBoxSect = (alias: string) => {
+    const inner = panelW(C, 'screen') - 2, x = (k: string) => xBtn(k, async () => { await set($, { faceBox: null }) })
+    if (a.faceBox === 'trust' && a.face?.trust) out.push([], ...panel(C, 'screen',
+      [[], ...trustLines('face', a.face.trust, 'face', inner, t => setFaceTrust($, alias, t)), []], K.agent, g(` ${AGENT} TRUST LEVEL `, K.agent, true), x('close-face-trust')))
+    if (a.faceBox === 'fidelity') out.push([], ...panel(C, 'screen',
+      [[], ...ptext(`How often this face chooses what ${alias === 'me' ? 'you' : 'this person'} would. Each new text is turned into questions with four possible answers, and the face picks one before it learns from the text. The score covers its last 100 answers. Guessing would score 25%.`, inner, K.dim), []],
+      K.line, g(' FIDELITY ', K.text, true), x('close-fidelity')))
   }
   // SHARE: the face, then its state; each published or not, and the people it is shared with
   const shareSect = (sh: NonNullable<App['share']>) => {
@@ -3328,7 +3368,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       card.push(cr([]))
     }
     // the name beside the card when 9 columns fit there (down to a 51-column pane), else under it, as wide as the page allows
-    const beside = C - 6 - CW - 4 >= 9
+    // (20 with the trust button and the fidelity line, which stand above it on an opened face)
+    const beside = C - 6 - CW - 4 >= (only === 'card' ? 20 : 9)
     const FW = beside ? Math.min(40, C - 6 - CW - 4) : Math.max(8, Math.min(40, C - 6))
     // the name wraps and grows as it is typed, up to its limit; shown whole, never past it
     const kv = (lbl: string, k: string, v0: string, save: (v: string) => Promise<boolean>, max: number): Row[] => {
@@ -3340,8 +3381,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...kv('Name', 'name', ab.name, v => v.trim() ? saveFace(['--name', v.trim()]) : set($, { error: 'Your name, please.' }).then(() => false), NAME_MAX)]
     // beside the card, the name ends on the card's last line: a longer one grows upward, one taller than the card down
     const tall = (rs: Row[]) => rs.reduce((n, r) => n + rowH(r), 0)
-    const lift: Row[] = Array.from({ length: Math.max(0, tall(card) - tall(col)) }, () => sp(1))
-    if (only !== 'details') { if (beside) out.push([...sp(3), ...columns([card, [...lift, ...col]])]); else out.push(...card.map(r => [...sp(3), ...r]), [], ...col.map(r => [...sp(3), ...r])); under?.() }
+    // above it on an opened face: how far agents may rely on it, then how often it is right (empty until read)
+    const top: Row[] = only !== 'card' ? [] : [faceTrustBtn(), sp(1), ...fidelityRows(Math.min(24, FW))]
+    const lift: Row[] = Array.from({ length: Math.max(top.length ? 1 : 0, tall(card) - tall(top) - tall(col)) }, () => sp(1))
+    const side = [...top, ...lift, ...col]
+    if (only !== 'details') {
+      if (beside) out.push([...sp(3), ...columns([card, side])])
+      else out.push(...card.map(r => [...sp(3), ...r]), [], ...[...top, ...(top.length ? [sp(1)] : []), ...col].map(r => [...sp(3), ...r]))
+      under?.()
+    }
     if (only === 'card') return
     const W = C - 6
     const saveDesc = (v: string) => saveFace(['--description', v.trim()])
@@ -3977,13 +4025,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       // on a published (blue) card Share is a brown button
       const pubNow = a.share?.alias === f.alias ? a.share.face.published : !!f.published
       const shareBtn = sh ? undefined : btn(`share-${f.alias}`, 'Share', false, async () => {
-        await set($, { share: { alias: f.alias, sid: f.stateId, open: true, adding: null, busy: 'Loading…', face: { published: !!f.published, with: f.shared.map(x => x.replace(/^@/, '')) }, state: null } })  // what is known already, so the card keeps its colour while it loads
+        await set($, { faceBox: null, share: { alias: f.alias, sid: f.stateId, open: true, adding: null, busy: 'Loading…', face: { published: !!f.published, with: f.shared.map(x => x.replace(/^@/, '')) }, state: null } })  // what is known already, so the card keeps its colour while it loads
         await loadShare($, c, f.alias, f.stateId)
       }, undefined, false, pubNow ? K.faceText : K.ink, pubNow ? K.face : K.share)
       // the SHARE box opens where its button was
       if (alone) { /* the source text alone */ } else {
       // ~me's Share sits in its card, by ~me; its box opens under the card
-      faceSect(() => { if (sh) shareSect(sh) }, 'card', shareBtn)
+      faceSect(() => { if (sh) shareSect(sh); else faceBoxSect(f.alias) }, 'card', shareBtn)
       // the rest in tabs: GOALS, SOURCES, DETAILS, FEEDS (sources, details and feeds are ~me's alone for now)
       const tabs = ['goals', 'sources', 'feeds', 'files', 'details'] as NonNullable<App['faceTab']>[]
       const tab = tabs.includes(a.faceTab ?? 'goals') ? a.faceTab ?? 'goals' : 'goals'
