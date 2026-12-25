@@ -2,6 +2,15 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.13.0
+
+- Waiting is not blocked. A step with nothing to do before a date, or that waits on someone else, is a grey diamond in the map and listed under WAITING with its date. BLOCKED is only what needs you now, and a step moves there by itself when its day comes.
+- Your goals are looked after each night, when your ~me face's trust is SOME or FULL: for each goal an agent does the one useful thing that needs no one, or nothing. You see results, not plans.
+- NEW TOOL: a goal can propose a small program that watches one of its steps on this computer. BUILD has it built; CLEAR drops it.
+- Open 3rdI in a git repository and it offers, once, to connect it to one of your goals. NO THANKS is remembered.
+- When a piece of news could serve two goals, or none, the sync asks your face and says so in the proposal's reason.
+- Needs hwai 0.3.28 and the Headwaters skill 0.0.13: update both on your account page.
+
 ## 0.12.0
 
 - **Your face learns from what you do.** Set its trust to SOME or FULL and, once a night after 3am (or when you next open your laptop), an agent writes down what you chose that day, tests your face on it, then compiles it. It also compiles texts you have waiting, up to about 20,000 tokens a night. At NONE it learns only from what you compile. Set-up now asks which you want. FULL does the same as SOME for now.
