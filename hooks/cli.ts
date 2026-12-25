@@ -38,7 +38,7 @@ export async function hwai($: Api, args: readonly string[], timeoutMs = 60_000, 
   return hwaiOnce($, args, timeoutMs, stdin, as)
 }
 /** A choice the person pressed: the state's log names them as its writer, so it is told from an agent's. */
-export const hwaiPressed = ($: Api, args: readonly string[]) => hwai($, args, 60_000, undefined, 'person')
+export async function hwaiPressed($: Api, args: readonly string[]): Promise<Hw> { return hwai($, args, 60_000, undefined, 'person') }
 
 async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdin?: string, as?: string): Promise<Hw> {
   let res: { exitCode: number | null; stdout: string; stderr: string; isStdoutTruncated?: boolean }
