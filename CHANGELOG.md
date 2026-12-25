@@ -2,6 +2,14 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.15.0
+
+- Gmail and Google Calendar come through your Claude connectors. 3rdI fetches what is new itself, and no agent reads your raw mail. Needs hwai 0.3.30.
+- Connecting the Gmail connector takes the place of the older Gmail feed: it keeps its settings and goes on from where it had read to. The older feed is no longer offered to new people.
+- Gmail through the connector also shapes how your face writes. A calendar only informs your goals.
+- A draft an agent makes through a connector shows on its premise, with SEND.
+- Set-up offers your connectors too.
+
 ## 0.14.0
 
 - GITHUB ISSUES in ADD FEED (issues and pull requests, not the code): pick any repository you can see, or type any owner/repo. Each one is a feed of its own, with its own trust, sync time and, if you choose, the goal it is for. It informs your goals and never your face. Needs hwai 0.3.29 and the GitHub CLI signed in.
