@@ -3338,7 +3338,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     const col: Row[] = [
       ...kv('Name', 'name', ab.name, v => v.trim() ? saveFace(['--name', v.trim()]) : set($, { error: 'Your name, please.' }).then(() => false), NAME_MAX)]
-    if (only !== 'details') { if (beside) out.push([...sp(3), ...columns([card, col])]); else out.push(...card.map(r => [...sp(3), ...r]), [], ...col.map(r => [...sp(3), ...r])); under?.() }
+    // beside the card, the name ends on the card's last line: a longer one grows upward, one taller than the card down
+    const tall = (rs: Row[]) => rs.reduce((n, r) => n + rowH(r), 0)
+    const lift: Row[] = Array.from({ length: Math.max(0, tall(card) - tall(col)) }, () => sp(1))
+    if (only !== 'details') { if (beside) out.push([...sp(3), ...columns([card, [...lift, ...col]])]); else out.push(...card.map(r => [...sp(3), ...r]), [], ...col.map(r => [...sp(3), ...r])); under?.() }
     if (only === 'card') return
     const W = C - 6
     const saveDesc = (v: string) => saveFace(['--description', v.trim()])
