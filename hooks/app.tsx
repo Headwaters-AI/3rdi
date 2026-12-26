@@ -6,6 +6,7 @@ import type { Hook } from 'claude-code'
 import type { Alerts, App, Change, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { hwai, hwaiPressed, hwPath } from './cli'
+import { openView, viewKnows, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF } from './update'
 import type { BlockNode } from './blocks'
 
@@ -1528,10 +1529,19 @@ async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss') 
 async function reloadGoals($: Api, c: Ctx, sid: string) {
   void loadChanges($, sid)
   const g2 = await loadGoals($, c, sid)
-  if (g2) {
-    const a = await read($, app)
-    await set($, { goals: a.stateId === sid ? g2.goals : a.goals, faces: a.faces.map(f => f.stateId === sid ? { ...f, goals: g2.goals } : f) })
-  }
+  if (g2) await keepGoals($, sid, g2.goals)
+}
+// a state's goals as just read, wherever they show: ~me's, a face's, a team's
+async function keepGoals($: Api, sid: string, goals: GoalInfo[]) {
+  const a = await read($, app)
+  await set($, { goals: a.stateId === sid ? goals : a.goals, faces: a.faces.map(f => f.stateId === sid ? { ...f, goals } : f),
+    ...(a.teams ? { teams: a.teams.map(t => t.states.some(s => s.id === sid) ? { ...t, goals: [...t.goals.filter(y => y.state !== sid), ...goals] } : t) } : {}) })
+}
+/** while a goal's page is open in the browser, its state is read as the open goal's is, 3rdI's pane open or not */
+export async function checkViewed($: Api, c: Ctx) {
+  const sid = watched()
+  const r = sid ? await checkGoals($, c, sid) : null
+  if (sid && r) await keepGoals($, sid, r.goals)
 }
 // a state's items, or null when the read failed: an answer without its list is a failed read, not an empty state
 export const itemsOf = (r: { ok: boolean; data: Record<string, unknown> | null }): Item[] | null =>
@@ -1564,6 +1574,7 @@ export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals 
   const asks = items.filter(x => (x as { await?: string | null }).await && x.status !== 'verified').length
   const v = { goals: goalsOf(stateId, items), done, asks }
   NEWEST.set(stateId, { n, v })
+  await viewRead($, stateId, items, v.goals)
   return v
 }
 const KIND: Record<string, string> = { document: 'note', thread: 'thread' }
@@ -3214,7 +3225,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...zb('pan-u', '↑', panning && zm.y > 0, () => view(v => ({ ...v, y: v.y - Math.ceil(mh / 4) }))), ...sp(1),
       ...zb('pan-d', '↓', panning && zm.y < ZH - mh, () => view(v => ({ ...v, y: v.y + Math.ceil(mh / 4) }))), ...sp(1),
       ...zb('pan-r', '→', panning && zm.x < ZW - mw, () => view(v => ({ ...v, x: v.x + Math.ceil(mw / 4) })))],
-      [...agentBtn('discuss-goal', 'Chat', discuss), ...sp(2)], VW))
+      [...btn('view-goal', 'View', false, async () => { if (!viewKnows(x.state)) await loadGoals($, c, x.state); if (!(await openView($, x.state, x.key))) $.ui.toast('Could not open the goal in a browser') }), ...sp(1), ...agentBtn('discuss-goal', 'Chat', discuss), ...sp(2)], VW))
     out.push([])
     const drawn = drawBlocks(x.nodes, ZW, ZH, { selected: a.selected, window: { x0: zm.x, y0: zm.y, w: mw, h: mh }, tick }).lines
     const used = (q: number) => drawn[q]!.some(s => s.text.trim() !== '')

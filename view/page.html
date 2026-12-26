@@ -1,0 +1,194 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>3rdI</title><link rel="icon" href="data:,">
+<style>
+@font-face{font-family:Synt;src:url(fonts/ABCSynt-Regular.otf)}@font-face{font-family:Synt;font-style:italic;src:url(fonts/ABCSynt-RegularTurbo.otf)}
+@font-face{font-family:Diatype;src:url(fonts/ABCDiatypeMonoCondensed-Regular.otf)}@font-face{font-family:Diatype;font-weight:700;src:url(fonts/ABCDiatypeMonoCondensed-Medium.otf)}
+:root{--fog:url(fog.webp);--ch:0 0 0;--ink:rgb(var(--ch)/.86);--body:rgb(var(--ch)/.7);--muted:rgb(var(--ch)/.45);--hot:rgb(var(--ch));--block:#383838;--through:#fff;--punch:#e6eef0;--b1:rgb(var(--ch)/.45);--b2:rgb(var(--ch)/.14);--blend:multiply;--neon:rgb(200 255 55);--sheet:oklch(90% .018 220);--paper:oklch(97.5% .0075 220);--fl:oklch(90% .018 220);--fd:oklch(45% .03 220);--softly:blur(max(.52px,.00772em));--sb:clamp(145px,8.2vw + 27px,180px);--quiet:color-mix(in srgb,rgb(128 124 120) 90%,#000)}
+*{box-sizing:border-box;text-shadow:0 0 .03em var(--b1),0 0 .35em var(--b2)}
+html,body{margin:0;height:100%;overflow:hidden}html{background:var(--fl)}html.dark{color-scheme:dark;--quiet:color-mix(in srgb,rgb(128 124 120) 90%,#fff);--ch:255 255 255;--block:#c7c7c7;--through:#000;--punch:#16242a;--b1:rgb(var(--ch)/.3);--b2:rgb(var(--ch)/.1);--blend:screen;--sheet:rgb(21 36 41);background:rgb(21 36 41)}html.dark .paper{filter:invert(1) hue-rotate(180deg)}
+body{color:var(--body);font:16px/1.45 Synt,Georgia,serif;-webkit-font-smoothing:antialiased}
+.paper,.paper i{position:fixed;inset:0}.paper{background:radial-gradient(ellipse 85% 75% at 45% 40%,var(--fl) 35%,color-mix(in oklch,var(--fd) 55%,var(--fl)))}
+.fog{background:var(--fd);-webkit-mask:var(--fog) center/cover;mask:var(--fog) center/cover}.sheet{background:color-mix(in oklch,var(--paper) 55%,transparent)}.grain{background:url(grain.png);opacity:.06}
+#app{position:relative;display:grid;grid-template-columns:var(--sb) minmax(0,1fr) 340px;grid-template-rows:100%;height:100%}
+button{font:13px/1.4 Diatype,ui-monospace,monospace;color:var(--muted);background:none;border:0;padding:0;cursor:pointer;text-align:left;transition:color .15s ease}button:hover,button[aria-pressed=true],button:focus-visible{color:var(--ink);outline:none}
+h1,h2,p,button:not(.mode),.k,.tag{filter:var(--softly)}
+aside{position:relative;z-index:1;align-self:start;max-height:calc(100% - 48px);overflow:auto;scrollbar-width:none;background:color-mix(in oklch,var(--sheet) 82%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+/* the site's sidebar: its width, its sheet of paper over the page's own weather, its nav list (nav-list.tsx) and its colour switch (theme-toggle.css) */
+header{grid-area:1/1;display:flex;flex-direction:column;min-height:0;text-align:center;background:color-mix(in oklch,var(--paper) 54%,transparent)}html.dark header{background:color-mix(in oklch,oklch(22% .0075 220) 54%,transparent)}
+.brand{margin:40px 0 7.5vh;font:400 25px/1 Synt,serif;color:var(--body);filter:var(--softly)}
+nav{flex:1;min-height:0;overflow:auto;scrollbar-width:none;padding:0 16px;text-align:left}nav h2{font:16px/1.8 Diatype,ui-monospace,monospace;text-transform:uppercase;color:var(--body);margin:0 0 2px}
+nav button{display:block;width:100%;font-size:13px;line-height:1.35;color:var(--quiet);margin-bottom:9px;overflow-wrap:anywhere}nav button:hover,nav button:focus-visible,nav button[aria-current]{color:var(--body)}nav button[aria-current]{cursor:default}
+.mode{display:grid;place-items:center;align-self:center;flex:none;margin:24px 0 40px;padding:.3em;font-size:16px;color:color-mix(in srgb,var(--ink) 49%,transparent)}html.dark .mode{color:color-mix(in srgb,var(--ink) 55%,transparent)}.mode:hover,.mode:focus-visible{color:var(--ink)}
+.mode svg{width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;filter:var(--softly)}
+html.dark .moon,html:not(.dark) .sun,html.dark .mode:hover .sun,html:not(.dark) .mode:hover .moon{display:none}html.dark .mode:hover .moon,html:not(.dark) .mode:hover .sun{display:block}
+#stage{position:relative;grid-area:1/2/-1/-1;overflow:hidden;cursor:grab;touch-action:none}#stage.drag{cursor:grabbing}svg{width:100%;height:100%;display:block;user-select:none}
+.tracing{opacity:.62}.tracing path{fill:var(--sheet)}
+/* linework and bleed as the site inks its drawings, but drawn, not filtered: under each 1.1 line a wider faint one and a
+   wide fainter one. A filter over the drawing is worked out again at every move, and Safari takes too long over it. */
+.blocks{mix-blend-mode:var(--blend)}html.apple{--softly:none}html.apple :is(h1,h2,p,button,.k,.tag,.brand,#pop div){-webkit-text-fill-color:color-mix(in srgb,currentColor 88%,transparent);-webkit-text-stroke:1px color-mix(in srgb,currentColor 24%,transparent)}svg text{text-shadow:none;font-family:Diatype,ui-monospace,monospace}
+.ln,.gem,.term{--w:1.1px;fill:none;stroke:var(--ink);stroke-width:calc((var(--w) - .1px)*var(--u));stroke-linejoin:round;stroke-opacity:.75}.ln.live{--w:3px}.ln.h1,.gem.h1,.term.h1{stroke-width:calc((var(--w) + 1.2px)*var(--u));stroke-opacity:.34}.ln.h2,.gem.h2,.term.h2{stroke-width:calc((var(--w) + 5px)*var(--u));stroke-opacity:.06}.cell{fill:transparent;transition:fill .15s ease}.dash{stroke-dasharray:calc(7px*var(--u)) calc(5px*var(--u))}html.dark .ln.you{stroke:var(--neon)}.tint{fill:var(--neon);fill-opacity:.24}html.dark .tint{fill-opacity:.1}.gem.you{fill:var(--neon);stroke:none}html:not(.dark) .whole{fill:var(--neon)}
+.term:not(.h1,.h2){fill:var(--sheet)}.term.live:not(.h1,.h2){fill:var(--ink)}
+.b{cursor:pointer}.nm,.punched{stroke-width:calc(1px*var(--u));stroke-opacity:.26;fill-opacity:.86;stroke-linejoin:round}.nm{fill:var(--body);stroke:var(--body);transition:fill .15s ease}.punched{fill:var(--through);stroke:var(--through);pointer-events:none}.pat{opacity:.75;transition:opacity .15s ease;pointer-events:none}
+.tracing path,.blocks>*,.edge>*,.ink>*,.ink>.w>*{transition:opacity .15s ease}.faded{opacity:.07}.blocks>.faded{opacity:.035}.ink>.faded.hot{opacity:.4}.lit .nm{fill:var(--hot)}.lit .pat{opacity:1}
+.hot .cell{fill:rgb(var(--ch)/.05)}.hot .nm{fill:var(--hot)}.hot .pat{opacity:1}
+#pop{position:absolute;z-index:3;width:max-content;max-width:320px;padding:8px 12px;pointer-events:none;font:13px/1.4 Diatype,monospace;color:var(--ink);background:color-mix(in oklch,var(--sheet) 82%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.05);backdrop-filter:blur(18px) saturate(1.05)}#pop div{filter:var(--softly)}#pop .hint{font:italic 14px/1.3 Synt,serif;color:var(--body);margin-top:5px}
+aside{grid-area:1/3;margin:24px 24px 0 0;padding:26px 26px 22px}
+h1{font:400 25px/1.16 Synt,serif;color:var(--ink);margin:14px 0 12px;overflow-wrap:anywhere;text-wrap:balance}p{margin:0 0 10px;overflow-wrap:anywhere;white-space:pre-wrap}
+.k,.tag,.o{font:700 11px/1.3 Diatype,monospace;letter-spacing:.12em;text-transform:uppercase}.k{color:var(--muted);margin:24px 0 7px}.o{margin:9px 0 6px}
+.tag{display:inline-block;color:var(--ink)}.tag.proved{padding:4px 7px 3px;background:var(--block);color:var(--through);mix-blend-mode:var(--blend)}.tag.waits{padding:4px 7px 3px;background:var(--neon);color:rgb(0 0 0/.86);text-shadow:none}
+#chat{display:block}#log p{font:13px/1.45 Diatype,ui-monospace,monospace;color:var(--body);margin:0 0 9px}#log .you{color:var(--ink)}#log .on{color:var(--muted)}
+textarea{display:block;width:100%;resize:none;field-sizing:content;max-height:180px;margin:0 0 9px;padding:8px 10px;font:13px/1.45 Diatype,ui-monospace,monospace;color:var(--ink);background:none;border:1.1px solid var(--muted);border-radius:0}textarea:focus{outline:none;border-color:var(--ink)}textarea::placeholder{color:var(--muted)}
+#off{margin:0 16px;font:13px/1.35 Diatype,ui-monospace,monospace;color:var(--body);text-align:left}
+ul{list-style:none;margin:0;padding:0}li button{display:flex;gap:10px;align-items:baseline;width:100%;font:13px/1.45 Diatype,monospace;color:var(--body);padding:4px 0}li svg{width:10px;height:10px;flex:none;overflow:visible}
+.all{background:rgb(var(--ch)/.05);padding:6px 12px;margin:4px -12px}
+#zoom{position:absolute;z-index:2;transform:translateX(-50%);bottom:22px;display:flex;gap:18px;justify-content:center}
+@keyframes chew{0%,49%{opacity:1}50%,100%{opacity:0}}.g1{animation:chew 1.2s infinite}.g2{animation:chew 1.2s -.6s infinite}@media (prefers-reduced-motion:reduce){.g1{animation:none}.g2{animation:none;opacity:0}.nm,.pat,.cell,button{transition:none}}
+@media(max-width:900px){#app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) 38%}header{flex-direction:row;align-items:center;gap:16px;padding:10px 16px}.brand{margin:0;font-size:18px}nav{display:flex;gap:16px;padding:0}nav h2{display:none}nav button{width:auto;flex:none;margin:0;white-space:nowrap}.mode{margin:0}#stage{grid-area:2/1/-1/-1}aside{grid-area:3/1;margin:0 12px 12px;max-height:calc(100% - 12px)}}
+</style>
+<div class="paper" aria-hidden="true"><i class="fog"></i><i class="sheet"></i><i class="grain"></i></div>
+<div id="app"><header id="tabs"></header><div id="stage"><svg id="svg" role="img" aria-label="Goal map"></svg><div id="pop" hidden></div><div id="zoom"><button id="zo" aria-label="Zoom out">−</button><button id="zf">FIT</button><button id="zi" aria-label="Zoom in">+</button></div></div><aside id="side"><div id="info"></div><form id="chat"><div class="k">Chat</div><div id="log" aria-live="polite"></div><textarea id="say" rows="2" aria-label="Write to Claude Code about this"></textarea><button>SEND</button></form></aside></div>
+<script type="module">
+let G=[];const INK='var(--block)',YOU='var(--neon)',
+W={proved:'Done',open:'Open',waits:'Blocked on you',waiting:'Waiting',refuted:'Turned out false',working:'An agent is on it'}
+const $=s=>document.querySelector(s),svg=$('#svg'),NS='http://www.w3.org/2000/svg'
+const el=(t,a={},p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.append(e);return e}
+const h=(t,a={},...c)=>{const e=document.createElement(t);for(const k in a)k.startsWith('on')?e[k]=a[k]:e.setAttribute(k,a[k]);e.append(...c);return e}
+const st=$('#stage');let g,sel=null,hot=null,view,fit
+const under=(k,p)=>k===p||k.startsWith(p+'.')
+function wrap(t,n,max){const o=[];let l='';for(const w of t.split(/\s+/)){if((l+' '+w).trim().length>n&&l){o.push(l);l=w}else l=(l+' '+w).trim()}o.push(l);if(o.length>max){o.length=max;o[max-1]=o[max-1].slice(0,n-1).replace(/\W+$/,'')+'…'}return o}
+// The goal as a circuit. A cell that is done conducts. AND is series: the current runs cell to cell round the ring and
+// the last one feeds the step they serve. OR is parallel: each way there has its own wire and terminal, so a step has as
+// many terminals as it has ways to be reached. A sheet of tracing paper is one and-chain, however many levels deep.
+const TAU=2*Math.PI,M=6,NEAR=12,SPLIT=24,at=(r,a)=>[r*Math.sin(a),-r*Math.cos(a)],P=(r,a)=>at(r,a).map(v=>v.toFixed(2)).join(' ')
+function shape(){
+  const kids={},w={},P0={},out={},wires=[];for(const n of g.nodes){P0[n.at]=n;const p=n.at.split('.').slice(0,-1).join('.');if(p)(kids[p]??=[]).push(n.at)}
+  const weigh=k=>w[k]=(kids[k]??[]).reduce((s,c)=>s+weigh(c),0)||1;weigh('g')
+  // the parts of an "and" have no order of their own, so what needs the person sits by the parent (the chain's last place) and what is done at the far end
+  const LAST=['proved','open','working','waiting','refuted','waits'];for(const k in kids)if(!(P0[k].op==='or'&&kids[k].length>1))kids[k].sort((a,b)=>LAST.indexOf(P0[a].truth)-LAST.indexOf(P0[b].truth))
+  const isOr=k=>P0[k].op==='or'&&kids[k]?.length>1,depth=k=>kids[k]?(P0[k].group?0:1)+Math.max(...kids[k].map(depth)):0
+  const lit=k=>P0[k].group?kids[k].every(lit):P0[k].truth==='proved'
+  const D=Math.max(1,depth('g')),R0=D===1?112:D===2?104:98,T=D===1?140:D===2?112:90
+  out['g']={r0:0,r1:R0,sheet:'g'};let Rm=R0
+  const lay=k=>{const cs=kids[k],u=out[k];if(!cs)return;const or=isOr(k),sh=c=>or?Math.max(1,w[c]/3):w[c],tot=cs.reduce((t,c)=>t+sh(c),0);let y=0
+    const own=P0[k].group?u.own:k
+    cs.forEach((c,i)=>{const q=sh(c)/tot,r0=P0[k].group?u.r0:u.r1+(or?SPLIT:NEAR),p=out[c]={up:u,r0,r1:r0+T,from:y,to:y+q,g:(or?24:10)/r0,first:!or&&u.r0>0&&i===0,last:!or&&u.r0>0&&i===cs.length-1,sheet:or?c:u.sheet};Rm=Math.max(Rm,p.r1);y+=q
+      if(P0[c].group)p.own=k;else if(or)wires.push({k:c,to:k,on:lit(c)})})
+    if(!or){let on=true;cs.forEach((c,i)=>{on&&=lit(c);wires.push(i<cs.length-1?{k:c,next:cs[i+1],on}:{k:c,to:own,on})})}
+    cs.forEach(lay)}
+  lay('g');return{out,kids,wires,Rm}
+}
+// every side is a radius of the goal's centre, so a gap is an angle, not a width
+function sides(p){if(!p.up)return[0,TAU];const[a,b]=sides(p.up),S=b-a;return[a+S*p.from+(p.first?0:p.g/2),a+S*p.to-(p.last?0:p.g/2)]}
+const mid=(p,r)=>{const[a,b]=sides(p,r);return(a+b)/2}
+function outline(p,by=0){const r0=p.r0-by,r1=p.r1+by;if(!p.r0)return`M0 ${-r1}A${r1} ${r1} 0 1 1 -.01 ${-r1}Z`
+  const[a,b]=sides(p);return band(p.r0,p.r1,a,b,by)}
+function band(r0,r1,a,b,by){r0-=by;r1+=by;const i0=a-by/r0,i1=b+by/r0,o0=a-by/r1,o1=b+by/r1,big=(x,y)=>y-x>Math.PI?1:0
+  return`M${P(r0,i0)}A${r0} ${r0} 0 ${big(i0,i1)} 1 ${P(r0,i1)}L${P(r1,o1)}A${r1} ${r1} 0 ${big(o0,o1)} 0 ${P(r1,o0)}Z`}
+function inside(p,x,y,m){const r=Math.hypot(x,y);if(!p.r0)return r<p.r1-m;if(r<p.r0+m||r>p.r1-m)return false;let q=Math.atan2(x,-y);if(q<0)q+=TAU;const[u,v]=sides(p,r);return q>u+m/r&&q<v-m/r}
+// where a name fits whole inside its piece, as near the middle as it can, or null: then it goes beside the map
+const cx=document.createElement('canvas').getContext('2d'),wide=(t,f)=>(cx.font=f+'px Diatype,ui-monospace,monospace',cx.measureText(t).width)
+function room(p,text,f,max,m){let best=null;const chars=Math.max(...text.split(/\s+/).map(v=>v.length))
+  for(let n=Math.max(8,chars);n<=30;n++){const t=wrap(text,n,99);if(t.length>max||n>8&&best&&t.length===best.t.length)continue;const w=Math.max(...t.map(l=>wide(l,f))),h0=t.length*f*1.28
+    const[sa,sb]=p.r0?sides(p,(p.r0+p.r1)/2):[0,TAU],mid=(sa+sb)/2;for(let i=0;i<=24;i++)for(const s of[-1,1])for(const q of p.r0?[.5,.42,.58]:[0]){const a=mid+s*i/24*(sb-sa)/2,[x,y]=at(p.r0?p.r0+(p.r1-p.r0)*q:0,a);let ok=true
+      for(let i=-1;i<=1&&ok;i+=.25)for(const j of[-1,0,1])if(!inside(p,x+i*w/2,y+j*h0/2,m*u)){ok=false;break}
+      if(ok){const sc=i/24*3+t.length*.5+Math.abs(q-.5);if(!best||sc<best.sc)best={sc,x,y,t,w,h:h0}}}}
+  return best}
+// solid ink is done, bare paper is open, diamonds are blocked (yours in the one coloured ink), hatching is an agent at work
+function bounds(out){const b=[1e9,1e9,-1e9,-1e9];for(const k in out){const p=out[k];for(let i=0;i<=24;i++)for(const r of[p.r0||p.r1,p.r1]){const[u,v]=sides(p,r),[x,y]=at(r,u+(v-u)*i/24);b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y)}}return b}
+// Safari's least blur is twice the ink's, so its words are softened as the map's are, by a faint outline
+document.documentElement.classList.toggle('apple',navigator.vendor.startsWith('Apple'))
+const look=()=>svg.setAttribute('viewBox',view.join(' '))
+// a line of ink: its bleed, its soft edge, itself
+const pen=(t,a,p)=>{for(const w of['h2','h1'])el(t,{...a,class:a.class.replace(/ (cell|whole)\b/g,'')+' '+w},p);return el(t,a,p)}
+const TYPE=14;let u=1,free
+function frame(box,F){const S=st.getBoundingClientRect(),b=$('#side').getBoundingClientRect(),beside=b.left-S.left>S.width/3
+  const L=0,R=beside?b.left-S.left:S.width,T=0,B=beside?S.height:b.top-S.top,W=box[2]-box[0]+2*F,H=(box[3]-box[1]+2*F)*1.05,q=Math.max(W/(R-L),H/(B-T))
+  free=[(L+R)/2/S.width,(T+B)/2/S.height];$('#zoom').style.left=(L+R)/2+'px';$('#zoom').style.bottom=S.height-B+22+'px'
+  return[(box[0]+box[2])/2-S.width*q*free[0],(box[1]+box[3])/2+H*.018-S.height*q*free[1],S.width*q,S.height*q]}
+function drawMap(again){
+  svg.replaceChildren();closePop();const defs=el('defs',{},svg),pat=(id,...ds)=>{const p=el('pattern',{id,width:5,height:5,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},defs);for(const d of ds)el('path',{d,stroke:'var(--muted)','stroke-width':.6},p)}
+  pat('hatch','M0 0V5');pat('cross','M0 0V5','M0 0H5')
+  const{out,wires}=shape(),paper=el('g',{},svg),blocks=el('g',{class:'blocks'},svg),edge=el('g',{class:'edge'},svg),ink=el('g',{class:'ink'},svg),box=bounds(out),F=M+22
+  const was=fit;fit=frame(box,F);if(!again||!was||view.every((v,i)=>v===was[i]))view=[...fit];else view[3]=view[2]*fit[3]/fit[2]
+  look();u=1/svg.getScreenCTM().a;svg.style.setProperty('--u',u)
+  // the sheets, one to an and-chain, each laid over the edge of the one it feeds
+  const sheets={},lay=(k,p,n)=>(sheets[k]??=[]).push([p,n]);for(const n of g.nodes)if(!n.group)lay(out[n.at].sheet,outline(out[n.at],M),n.at)
+  // one uncut piece under each and-ring, reaching in to the step it feeds
+  const rings={};for(const n of g.nodes){const p=out[n.at];if(p.up&&p.sheet!==n.at)(rings[n.at.split('.').slice(0,-1).join('.')]??=[]).push(p)}
+  for(const k in rings){const c=rings[k],u=out[k],grp=g.nodes.find(n=>n.at===k).group,r1=c[0].r1;lay(c[0].sheet,u.r0?band(grp?c[0].r0:u.r1,r1,sides(c[0])[0],sides(c.at(-1))[1],M):`M0 ${-r1-M}A${r1+M} ${r1+M} 0 1 1 -.01 ${-r1-M}Z`,k)}
+  for(const[k,ds]of Object.entries(sheets)){const s=el('g',{class:'tracing','data-s':k},paper);for(const[d,n]of ds)el('path',{d,'data-n':n},s)}
+  // the wiring
+  const wiring=el('g',{class:'w'},ink)
+  for(const w of wires){const p=out[w.k];let d,dot;if(w.next){const r=(p.r0+p.r1)/2;d=`M${P(r,sides(p,r)[1])}L${P(r,sides(out[w.next],r)[0])}`}else{const a=mid(p,p.r0),u=out[w.to];d=`M${P(p.r0,a)}L${P(u.r1,a)}`;dot=at(u.r1,a)}
+    w.d=d;w.dot=dot;pen('path',{d,class:'ln'+(w.on?' live':''),'data-w':w.k},wiring)}
+  for(const n of g.nodes){if(n.group)continue;const p=out[n.at],t=n.truth,sym=t==='waits'||t==='waiting',done=t==='proved',you=t==='waits',d=outline(p),k={'data-k':n.at}
+    if(done)el('path',{d,style:'fill:var(--block)','data-n':n.at},blocks)
+    const b=el('g',{class:'b',...k},ink);pen('path',{d,class:'ln cell'+(sym?' dash':'')+(you?' you':'')},b);if(you)el('path',{d,class:'tint','data-n':n.at},edge)
+    if(t==='working'||t==='refuted')el('path',{d,class:'pat',fill:t==='working'?'url(#hatch)':'url(#cross)'},b)
+    const name=(sym?'\u25c6_':'')+n.key;const f=TYPE*u,fit=room(p,name,f,8,12)??room(p,name,f,8,5)
+    const q=p.r0?(p.r0+p.r1)/2:0,dot=fit?null:at(q,mid(p,q||1))
+    const gem=(x,y)=>{const dia=(z,c)=>(c==='gem you'?el:pen)('path',{d:`M${x} ${y-z}l${z} ${z}-${z} ${z}-${z}-${z}Z`,class:c},b);dia(5.8*u,'gem'+(you?' whole':''));if(you)dia(3*u,'gem you')}
+    if(fit){if(t==='working'||t==='refuted')el('rect',{x:fit.x-fit.w/2-6,y:fit.y-fit.h/2-3,width:fit.w+12,height:fit.h+6,fill:'var(--sheet)'},b)
+      fit.t.forEach((s,i)=>{const y=fit.y-fit.h/2+f*.95+i*f*1.28;let x=fit.x;if(sym&&!i){gem(x-wide(s,f)/2+f*.2,y-f*.33);s=s.slice(2);x+=f*.45}const e=el('text',{x,y,'text-anchor':'middle','font-size':f,class:done?'punched':'nm',...k},done?blocks:b);e.textContent=s})}
+    else if(sym)gem(dot[0],dot[1])
+    if(n.agent){const m=p.r1-24*u,[x,y]=at(m,mid(p,m));el('circle',{cx:x,cy:y,r:15*u,fill:'var(--sheet)'},b);for(const[t,k]of[['ᗣ','g1'],['ᗧ','g2']])el('text',{x,y:y+8*u,'text-anchor':'middle','font-size':23*u,class:'nm '+k},b).textContent=t}
+  }
+  // the terminals, over the edges they sit on: hollow until current reaches them
+  const ends=el('g',{class:'w'},ink);for(const w of wires)if(w.dot)pen('circle',{cx:w.dot[0],cy:w.dot[1],r:4*u,class:'term'+(w.on?' live':''),'data-w':w.k},ends)
+  paint()
+}
+// a name too long for its sheet: an i on the sheet, the name on a slip beside it
+
+// over any step, whether or not its name fits: the full name beside the pointer, and what a press does
+function openPop(n,x,y){const e=$('#pop'),s=st.getBoundingClientRect(),hint=n.at===(sel??'g')?'':n.goal?'Select to see the whole goal':'Select to inspect'
+  if(e.hidden||e.dataset.for!==n.at+hint){e.replaceChildren(h('div',{},n.key),...(hint?[h('div',{class:'hint'},hint)]:[]));e.dataset.for=n.at+hint;e.hidden=false}
+  const W=e.offsetWidth,H=e.offsetHeight,up=y-s.top-H-14;e.style.left=Math.max(8,Math.min(s.width-W-8,x-s.left-W/2))+'px';e.style.top=(up>8?up:y-s.top+22)+'px'}
+function closePop(){$('#pop').hidden=true}
+function paint(){const on=sel&&sel!=='g',under=k=>k.startsWith(sel+'.')
+  for(const e of svg.querySelectorAll('[data-k]'))e.classList.toggle('hot',e.dataset.k===hot)
+  // a pressed step and all that is below it stay; the rest of the drawing steps back
+  for(const e of svg.querySelectorAll('[data-k],[data-n],[data-w]')){const{k,n,w}=e.dataset,lit=!on||(w?under(w):(k??n)===sel||under(k??n));e.classList.toggle('faded',!lit);e.classList.toggle('lit',!!on&&lit)}}
+function side(){$('#say').placeholder=sel&&sel!=='g'?'About this step':'About this goal';let n=g.nodes.find(x=>x.at===(sel??'g'));if(n.group)n=g.nodes.find(x=>x.at===n.at.split('.').slice(0,-1).join('.'));const kids=g.nodes.filter(x=>x.at.startsWith(n.at+'.')&&x.at.split('.').length===n.at.split('.').length+1),s=$('#info')
+  const c=k=>{const e=el('svg',{viewBox:'0 0 10 10'}),t=k.truth,you=t==='waits';el(t==='waits'||t==='waiting'?'path':'rect',t==='waits'||t==='waiting'?{d:'M5 0l5 5-5 5-5-5Z',class:you?'whole':'',fill:'none',stroke:'var(--ink)'}:{x:.5,y:.5,width:9,height:9,fill:t==='proved'?INK:'none',stroke:'var(--ink)'},e);if(you)el('path',{d:'M5 2.4l2.6 2.6-2.6 2.6-2.6-2.6Z',fill:YOU},e);return e}
+  s.replaceChildren(h('div',{class:'tag '+n.truth},W[n.truth]),h('h1',{},n.key));if(n.why)s.append(h('p',{},n.why))
+  if(n.value&&n.value!=='undefined'&&n.value!==n.why)s.append(h('div',{class:'k'},'So far'),h('p',{},n.value.length>600?n.value.slice(0,600)+'…':n.value))
+  if(kids.length){s.append(h('div',{class:'k'},n.op==='or'?'Any one of these':'Needs all of these'));const u=h('ul');const row=k=>h('li',{},h('button',{onclick:()=>pick(k.at),onmouseenter:()=>{hot=k.at;paint()},onmouseleave:()=>{hot=null;paint()}},c(k),h('span',{},k.key)));for(const k of kids)if(k.group){const inn=g.nodes.filter(x=>x.at.startsWith(k.at+'.')&&x.at.split('.').length===k.at.split('.').length+1);u.append(h('li',{class:'all'},...inn.map(row)))}else{if(n.op==='or'&&k!==kids[0])u.append(h('div',{class:'o'},'or'));u.append(row(k))}s.append(u)}
+  if(n.when)s.append(h('div',{class:'k'},'Last changed '+new Date(n.when).toLocaleDateString(undefined,{day:'numeric',month:'long'})))
+  if(sel&&sel!=='g')s.append(h('p',{style:'margin-top:18px'},h('button',{onclick:()=>pick(null)},'← Whole goal')))}
+function pick(k){sel=k==='g'?null:k;hot=null;paint();side();$('#side').scrollTop=0}
+const dark=()=>document.documentElement.classList.contains('dark')
+const sign=(c,...d)=>{const e=el('svg',{class:c,viewBox:'0 0 24 24','aria-hidden':'true'});d.forEach(d=>el('path',{d},e));return e}
+const theme=d=>{document.documentElement.classList.toggle('dark',d);document.cookie='theme='+(d?'dark':'light')+';max-age=31536000;path=/;samesite=strict';tabs()}
+function tabs(){const at=$('nav')?.scrollTop??0;$('#tabs').replaceChildren(h('div',{class:'brand'},'\u2234 3rdI'),h('nav',{'aria-label':'Goals'},h('h2',{},'Goals'),...G.filter(x=>x===g||x.nodes[0].truth!=='proved').map(x=>h('button',x===g?{'aria-current':'page'}:{onclick:()=>show(x)},x.nodes[0].key))),
+  ...(lost?[h('p',{id:'off'},'Not connected. Press VIEW in 3rdI.')]:[]),h('button',{class:'mode','aria-label':dark()?'Switch to light mode':'Switch to dark mode',onclick:()=>theme(!dark())},sign('moon','M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z'),sign('sun','M16.2 12a4.2 4.2 0 1 1-8.4 0a4.2 4.2 0 0 1 8.4 0Z','M12 2.6v2.4M12 19v2.4M21.4 12H19M5 12H2.6M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7M18.6 18.6l-1.7-1.7M7.1 7.1 5.4 5.4')));$('nav').scrollTop=at}
+function show(x){g=x;sel=hot=null;tabs();side();talk();drawMap();document.title=x.key+' · 3rdI';history.replaceState(null,'','#'+encodeURIComponent(x.id));post('watch',{state:x.state})}
+// ---- 3rdI, live: the goals as it reads them, and the chat with Claude Code
+let lost=false,last='',said=[]
+const post=(to,o)=>fetch(to,{method:'POST',body:JSON.stringify(o)}).then(r=>r.ok,()=>false)
+const wanted=()=>{try{return decodeURIComponent(location.hash.slice(1))}catch{return''}}
+function goals(text){if(text===last)return;const now=JSON.parse(text);if(!now.length)return;last=text;G=now
+  const x=G.find(x=>x.id===(g?g.id:wanted()));if(!g||!x)return show(x??G[0])
+  // what is shown stays shown: the same step, by its name, and the same zoom
+  const key=sel&&g.nodes.find(n=>n.at===sel)?.key,same=JSON.stringify(x)===JSON.stringify(g);g=x;if(same)return tabs()
+  sel=key?g.nodes.find(n=>n.key===key)?.at??null:null;tabs();side();drawMap(true)}
+function talk(){const mine=said.filter(m=>m.goal===g?.id),wait=mine.length&&mine.at(-1).who==='you'
+  $('#log').replaceChildren(...mine.flatMap(m=>[...(m.step?[h('p',{class:'on'},m.step)]:[]),h('p',{class:m.who},(m.who==='agent'?'ᗣ ':'')+m.text)]),...(wait?[h('p',{class:'on'},'ᗣ Claude Code is on it')]:[]))}
+addEventListener('hashchange',()=>{const x=G.find(x=>x.id===wanted());if(x&&x!==g)show(x)})
+$('#chat').onsubmit=async e=>{e.preventDefault();const t=$('#say'),text=t.value.trim();if(!text||!g)return;t.value='';if(!await post('say',{id:g.id,at:sel,text}))t.value=text}
+$('#say').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#chat').requestSubmit()}else if(e.key==='Escape')e.target.blur()}
+let down=null
+const zoom=(f,cx=free[0],cy=free[1])=>{const w=Math.min(fit[2]*1.5,Math.max(fit[2]/8,view[2]*f)),r=w/view[2],hh=view[3]*r;view=[view[0]+(view[2]-w)*cx,view[1]+(view[3]-hh)*cy,w,hh];redraw()}
+let due=0;const redraw=()=>{due||=requestAnimationFrame(()=>{due=0;if(g)drawMap(true)})};new ResizeObserver(redraw).observe(st)
+st.addEventListener('wheel',e=>{e.preventDefault();closePop();const r=st.getBoundingClientRect();if(e.ctrlKey||!e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX))zoom(Math.exp(e.deltaY*(e.ctrlKey?.01:.0015)),(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)},{passive:false})
+st.addEventListener('pointerdown',e=>{if(e.target.closest('#zoom'))return;down={x:e.clientX,y:e.clientY,v:[...view],moved:false,k:e.target.closest('[data-k]')?.dataset.k};closePop()})
+addEventListener('pointermove',e=>{if(down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>4){down.moved=true;closePop()}if(down.moved){st.classList.add('drag');const s=1/svg.getScreenCTM().a;view[0]=down.v[0]-dx*s;view[1]=down.v[1]-dy*s;look()}return}
+  const k=e.target.closest?.('#stage [data-k]')?.dataset.k??null;if(k!==hot&&!e.target.closest?.('aside')){hot=k;paint()}const n=k&&g.nodes.find(n=>n.at===k);if(n&&e.pointerType!=='touch')openPop(n,e.clientX,e.clientY);else closePop()})
+document.documentElement.addEventListener('pointerleave',()=>{closePop();if(hot){hot=null;paint()}})
+addEventListener('pointerup',()=>{if(down&&!down.moved){pick(down.k??null)};down=null;st.classList.remove('drag')})
+addEventListener('keydown',e=>{if(e.key==='Escape'){closePop();pick(null)}})
+$('#zi').onclick=()=>zoom(.75);$('#zo').onclick=()=>zoom(1.33);$('#zf').onclick=()=>{view=[...fit];redraw()}
+const kept=document.cookie.match(/(?:^|; )theme=(\w+)/)?.[1];if(kept?kept==='dark':matchMedia('(prefers-color-scheme:dark)').matches)document.documentElement.classList.add('dark')
+// a typeface that is not on this machine leaves the system's own
+await Promise.allSettled(['16px Synt','italic 16px Synt','12px Diatype','700 12px Diatype'].map(f=>document.fonts.load(f)))
+const live=new EventSource('events');live.addEventListener('goals',e=>goals(e.data));live.addEventListener('chat',e=>{said=JSON.parse(e.data);talk();const s=$('#side');s.scrollTop=s.scrollHeight})
+live.onopen=()=>{if(g)post('watch',{state:g.state});if(lost){lost=false;tabs()}};live.onerror=()=>{if(!lost){lost=true;tabs()}}
+</script></html>

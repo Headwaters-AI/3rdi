@@ -2,6 +2,13 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.16.0
+
+- VIEW, beside CHAT on a goal, opens the goal's map in your browser: every step drawn as a circuit, with what is done, open, waiting and blocked on you. Press a step to see its details and what is under it.
+- The page is live. It changes as your goals do.
+- Write to Claude Code from the page, about the step you pressed. The answer shows on the page and in the terminal.
+- The page is served on your own computer only, and closes with Claude Code.
+
 ## 0.15.1
 
 - FEEDS lists the newest feed first, so one you just connected shows at the top.
