@@ -78,3 +78,10 @@ test('the feed connected last is listed first, and feeds not connected keep thei
   await loadFeeds($ as any, {} as any)
   expect(a.feeds.map((f: any) => f.feed)).toEqual(['connector:claude_ai_Gmail', 'imessage', 'signal', 'notes', 'whatsapp'])
 })
+test('while goals are written, only the feeds that found something show it', async () => {
+  const f = (feed: string, o: any) => ({ ...gmail, feed, title: feed, ...o })
+  const p = await page({ mapping: true, feeds: [f('alpha', { found: 2 }), f('bravo', { found: 0 }), f('carol', { hits: 0 }), f('delta', { hits: 3 }), f('echo', {})] })
+  const row = (n: string) => p.t.split('\n').find(l => l.includes(` ${n} `))!
+  expect(['ALPHA', 'BRAVO', 'CAROL', 'DELTA', 'ECHO'].map(n => row(n).includes('GOALS'))).toEqual([true, false, false, true, true])
+  expect(row('BRAVO').includes('SYNC')).toBe(true)
+})

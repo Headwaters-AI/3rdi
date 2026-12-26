@@ -7,6 +7,8 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
   status: 'new' | 'skipped' | 'connected' | 'running' | 'paused' | 'done' | 'disabled' | 'error'; phase: number; pct: number; note: string
   /** findings the last sync wrote to the state, for the goal step's note */
   found?: number
+  /** the same, kept when the feeds are read again: which boxes show the goal step */
+  hits?: number
   /** connected, and its sync is due: the background check pulls it */
   due?: boolean
   /** what agents may do with it on this machine (read, drafts, full), and what it can be */

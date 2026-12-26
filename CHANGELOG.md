@@ -5,6 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.15.1
 
 - FEEDS lists the newest feed first, so one you just connected shows at the top.
+- While goals are being written, only the feeds that found something show it.
 
 ## 0.15.0
 

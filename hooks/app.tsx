@@ -118,6 +118,8 @@ async function syncLine($: Api) {
   const on = (await read($, app)).feeds.filter(x => x.status === 'running')
   $.ui.status(on.length ? `∴ syncing ${on.map(x => `${x.title}${x.pct > 0 && x.pct < 1 ? ` ${Math.round(x.pct * 100)}%` : ''}`).join(', ')}` : undefined)
 }
+// the goal step works on what a feed brought: one whose last sync found nothing has no part in it
+const brought = (f: FeedRow) => f.status === 'done' && (f.found ?? f.hits ?? 1) > 0
 // a feed finished reading. If it was the last one reading, goal-writing is marked in the same write: marked
 // after it, the bar showed full for a moment and then fell back to the start of goal-writing
 async function feedDone($: Api, feed: string) {
@@ -618,7 +620,7 @@ export async function loadFeeds($: Api, c: Ctx) {
   const list = all.filter(f => !f.each && (held.has(f.feed) || !Object.values(TAKES_OVER).includes(f.feed)))
     .map(f => f.problem && /run hwai feed:connect\b/.test(f.problem) ? { ...f, problem: null } : f)
   const modes = await feedModes($)
-  const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; every_seconds?: number | null; folders?: Folder[]; goal?: { key: string; state: string } | null }[] | undefined) ?? [])
+  const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; every_seconds?: number | null; folders?: Folder[]; goal?: { key: string; state: string } | null; counts?: Record<string, number> | null }[] | undefined) ?? [])
   const was = (await read($, app)).feeds
   // what agents may do to the goals with what a feed shows: the CLI says (0.3.20 on); an older one, the defaults
   const goalsOf = (feed: string) => on.find(x => x.feed === feed)?.goals ?? (feed === 'files' ? 'ask' : 'settle')
@@ -645,7 +647,7 @@ export async function loadFeeds($: Api, c: Ctx) {
       feed: f.feed, title: f.title, blurb: BLURB[f.feed] ?? f.from ?? '', problem: f.problem, ...m,
       status: conn ? (conn.disabled ? 'disabled' : conn.last_pull ? 'done' : 'connected') : 'new', phase: conn?.last_pull ? 3 : 0, pct: 0,
       // the last sync's summary stays; when it syncs next shows beside the buttons
-      summary: old?.summary,
+      summary: old?.summary, hits: old?.found ?? old?.hits ?? conn?.counts?.evidence,
       note: conn?.disabled ? DISABLED_NOTE : old?.summary ?? '',
       // due: its sync has lapsed, or it was connected and never read
       due: !!conn && !conn.disabled && (!conn.last_pull || nextSync(nextAt(f.feed, conn)) === 'Sync due.'),
@@ -1250,7 +1252,7 @@ async function afterPulls($: Api, c: Ctx) {
   const before = await loadGoals($, c, a.stateId)
   await set($, { mapping: true, mapBase: { goals: before?.goals.length ?? 0, asks: before?.asks ?? 0 } })
   const found = a.feeds.reduce((n, f) => n + (f.status === 'done' ? f.found ?? 0 : 0), 0)
-  for (const f of a.feeds.filter(x => x.status === 'done')) await setFeed($, f.feed, { note: found ? `Turning ${found} finding${found === 1 ? '' : 's'} into goals.` : 'Turning what was found into goals.' })
+  for (const f of a.feeds.filter(brought)) await setFeed($, f.feed, { note: found ? `Turning ${found} finding${found === 1 ? '' : 's'} into goals.` : 'Turning what was found into goals.' })
   const hw = await hwPath($)
   // the steps live in the Headwaters skill, one reference of it; 3rdI keeps no copy
   // looked up each time: an update installs the skill in a new folder and can leave the old one behind
@@ -2297,7 +2299,7 @@ export async function poll($: Api, c: Ctx) {
       if (r && m.mapBase && m.mappingId) {
         const ng = Math.max(0, r.goals.length - m.mapBase.goals), nq = Math.max(0, r.asks - m.mapBase.asks)
         const said = ng || nq ? `${ng ? `${ng} goal${ng === 1 ? '' : 's'} proposed` : 'No new goal proposals'}${nq ? `, ${nq} blocked on you` : ''} last sync.` : 'No new goal proposals last sync.'
-        for (const f of (await read($, app)).feeds.filter(x => x.status === 'done')) await setFeed($, f.feed, { note: said, found: 0 })
+        for (const f of (await read($, app)).feeds.filter(brought)) await setFeed($, f.feed, { note: said, found: 0 })
       }
       // evidence the mapper has not worked in yet (a sync while it ran, or a flag left over) gets its turn
       if (!m.mappingId || mapAgain) { mapAgain = false; void afterPulls($, c) }
@@ -2529,7 +2531,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const pickedConnector = () => a.trustPick?.startsWith('connector:') ? (a.connectors ?? []).find(x => `connector:${x.server}` === a.trustPick) : undefined
   const feedBox = (f0: FeedRow, adding = false, folder?: Folder): Row[] => {
     // the sync flows into goal-writing: the bar's last section works until the goal agent is done
-    const writing = a.mapping && f0.status === 'done'
+    const writing = a.mapping && brought(f0)
     const f: FeedRow = writing ? { ...f0, note: 'Turning what was found into goals.', status: 'running', phase: 3, pct: Math.min(0.9, 0.15 * Math.max(0, a.goals.length - (a.mapBase?.goals ?? a.goals.length))) } : f0
     const inner = panelW(C, 'screen') - 2
     const name = g(` ${f.title.toUpperCase()}`, K.bright, true)
