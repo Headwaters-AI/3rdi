@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.15.1
+
+- FEEDS lists the newest feed first, so one you just connected shows at the top.
+- While goals are being written, only the feeds that found something show it.
+
 ## 0.15.0
 
 - Gmail and Google Calendar come through your Claude connectors. 3rdI fetches what is new itself, and no agent reads your raw mail. Needs hwai 0.3.30.
