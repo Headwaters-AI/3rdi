@@ -22,11 +22,12 @@ nav button{display:block;width:100%;font-size:13px;line-height:1.35;color:var(--
 html.dark .moon,html:not(.dark) .sun,html.dark .mode:hover .sun,html:not(.dark) .mode:hover .moon{display:none}html.dark .mode:hover .moon,html:not(.dark) .mode:hover .sun{display:block}
 #stage{position:relative;grid-area:1/2/-1/-1;overflow:hidden;cursor:grab;touch-action:none}#stage.drag{cursor:grabbing}svg{width:100%;height:100%;display:block;user-select:none}
 .tracing{opacity:.62}.tracing path{fill:var(--sheet)}
-/* linework and bleed as the site inks its drawings: a 1.1 line, softened once, for the whole figure */
-.ink{filter:blur(calc(.5px*var(--u))) drop-shadow(0 0 calc(.5px*var(--u)) var(--b1)) drop-shadow(0 0 calc(3px*var(--u)) var(--b2))}.blocks{filter:blur(calc(.5px*var(--u)));mix-blend-mode:var(--blend)}html.apple{--softly:url(#soft)}html.apple .ink,html.apple .blocks{filter:none}html.apple :not(.drag)>:not(.moving)>.ink>*{filter:url(#ink)}html.apple :not(.drag)>:not(.moving)>.blocks>*{filter:url(#block)}svg text{text-shadow:none;font-family:Diatype,ui-monospace,monospace}
-.ln{fill:none;stroke:var(--ink);stroke-width:calc(1.1px*var(--u));stroke-linejoin:round}.ln.live{stroke-width:calc(3px*var(--u))}.cell{fill:transparent;transition:fill .15s ease}.dash{stroke-dasharray:calc(7px*var(--u)) calc(5px*var(--u))}html.dark .cell.you{stroke:var(--neon)}.tint{fill:var(--neon);fill-opacity:.24}html.dark .tint{fill-opacity:.1}.gem{fill:none;stroke:var(--ink);stroke-width:calc(1.1px*var(--u))}.gem.you{fill:var(--neon);stroke:none}html:not(.dark) .whole{fill:var(--neon)}
-.term{fill:var(--sheet);stroke:var(--ink);stroke-width:calc(1.1px*var(--u))}.term.live{fill:var(--ink)}
-.b{cursor:pointer}.nm{fill:var(--body);transition:fill .15s ease}.punched{fill:var(--through);pointer-events:none}.pat{opacity:.75;transition:opacity .15s ease;pointer-events:none}
+/* linework and bleed as the site inks its drawings, but drawn, not filtered: under each 1.1 line a wider faint one and a
+   wide fainter one. A filter over the drawing is worked out again at every move, and Safari takes too long over it. */
+.blocks{mix-blend-mode:var(--blend)}html.apple{--softly:none}html.apple :is(h1,h2,p,button,.k,.tag,.brand,#pop div){-webkit-text-fill-color:color-mix(in srgb,currentColor 88%,transparent);-webkit-text-stroke:1px color-mix(in srgb,currentColor 24%,transparent)}svg text{text-shadow:none;font-family:Diatype,ui-monospace,monospace}
+.ln,.gem,.term{--w:1.1px;fill:none;stroke:var(--ink);stroke-width:calc((var(--w) - .1px)*var(--u));stroke-linejoin:round;stroke-opacity:.75}.ln.live{--w:3px}.ln.h1,.gem.h1,.term.h1{stroke-width:calc((var(--w) + 1.2px)*var(--u));stroke-opacity:.34}.ln.h2,.gem.h2,.term.h2{stroke-width:calc((var(--w) + 5px)*var(--u));stroke-opacity:.06}.cell{fill:transparent;transition:fill .15s ease}.dash{stroke-dasharray:calc(7px*var(--u)) calc(5px*var(--u))}html.dark .ln.you{stroke:var(--neon)}.tint{fill:var(--neon);fill-opacity:.24}html.dark .tint{fill-opacity:.1}.gem.you{fill:var(--neon);stroke:none}html:not(.dark) .whole{fill:var(--neon)}
+.term:not(.h1,.h2){fill:var(--sheet)}.term.live:not(.h1,.h2){fill:var(--ink)}
+.b{cursor:pointer}.nm,.punched{stroke-width:calc(1px*var(--u));stroke-opacity:.26;fill-opacity:.86;stroke-linejoin:round}.nm{fill:var(--body);stroke:var(--body);transition:fill .15s ease}.punched{fill:var(--through);stroke:var(--through);pointer-events:none}.pat{opacity:.75;transition:opacity .15s ease;pointer-events:none}
 .tracing path,.blocks>*,.edge>*,.ink>*,.ink>.w>*{transition:opacity .15s ease}.faded{opacity:.07}.blocks>.faded{opacity:.035}.ink>.faded.hot{opacity:.4}.lit .nm{fill:var(--hot)}.lit .pat{opacity:1}
 .hot .cell{fill:rgb(var(--ch)/.05)}.hot .nm{fill:var(--hot)}.hot .pat{opacity:1}
 #pop{position:absolute;z-index:3;width:max-content;max-width:320px;padding:8px 12px;pointer-events:none;font:13px/1.4 Diatype,monospace;color:var(--ink);background:color-mix(in oklch,var(--sheet) 82%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.05);backdrop-filter:blur(18px) saturate(1.05)}#pop div{filter:var(--softly)}#pop .hint{font:italic 14px/1.3 Synt,serif;color:var(--body);margin-top:5px}
@@ -93,17 +94,11 @@ function room(p,text,f,max,m){let best=null;const chars=Math.max(...text.split(/
   return best}
 // solid ink is done, bare paper is open, diamonds are blocked (yours in the one coloured ink), hatching is an agent at work
 function bounds(out){const b=[1e9,1e9,-1e9,-1e9];for(const k in out){const p=out[k];for(let i=0;i<=24;i++)for(const r of[p.r0||p.r1,p.r1]){const[u,v]=sides(p,r),[x,y]=at(r,u+(v-u)*i/24);b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y)}}return b}
-// Safari puts no CSS filter on a part of a drawing, and its least blur is twice the ink's. So there the same softness
-// is an SVG filter: its blur with some of the sharp ink laid back over it. It is slow there, so each step has its own
-// and the ink stays sharp while the map is moving.
-const apple=navigator.vendor.startsWith('Apple');document.documentElement.classList.toggle('apple',apple)
-const SOFT='<feGaussianBlur stdDeviation=".3" result="b"/><feComposite in="SourceGraphic" in2="b" operator="arithmetic" k2=".27" k3=".73" result="s"/>',BLEED='<feDropShadow dx="0" dy="0" stdDeviation=".5" style="flood-color:var(--b1)"/><feDropShadow dx="0" dy="0" stdDeviation="3" style="flood-color:var(--b2)"/>'
-if(apple)document.body.insertAdjacentHTML('beforeend','<svg width="0" height="0" style="position:absolute" aria-hidden="true">'+[['soft',SOFT],['block',SOFT],['ink',SOFT+BLEED]].map(([id,f])=>`<filter id="${id}" color-interpolation-filters="sRGB"${id==='soft'?'':' x="-.25" y="-.25" width="1.5" height="1.5"'}>${f}</filter>`).join('')+'</svg>')
-const drawn=apple?['block','ink'].map(id=>{const f=document.getElementById(id);return[...f.querySelectorAll('[stdDeviation]')].map(e=>[e,+e.getAttribute('stdDeviation')])}).flat():[]
-let looked=0,still
-function look(){svg.setAttribute('viewBox',view.join(' '));if(!apple)return;const k=1/svg.getScreenCTM().a,t=performance.now()
-  for(const[e,v]of drawn)e.setAttribute('stdDeviation',v*k)
-  if(t-looked<700){svg.classList.add('moving');clearTimeout(still);still=setTimeout(()=>svg.classList.remove('moving'),250)}looked=t}
+// Safari's least blur is twice the ink's, so its words are softened as the map's are, by a faint outline
+document.documentElement.classList.toggle('apple',navigator.vendor.startsWith('Apple'))
+const look=()=>svg.setAttribute('viewBox',view.join(' '))
+// a line of ink: its bleed, its soft edge, itself
+const pen=(t,a,p)=>{for(const w of['h2','h1'])el(t,{...a,class:a.class.replace(/ (cell|whole)\b/g,'')+' '+w},p);return el(t,a,p)}
 const TYPE=14;let u=1,free
 function frame(box,F){const S=st.getBoundingClientRect(),b=$('#side').getBoundingClientRect(),beside=b.left-S.left>S.width/3
   const L=0,R=beside?b.left-S.left:S.width,T=0,B=beside?S.height:b.top-S.top,W=box[2]-box[0]+2*F,H=(box[3]-box[1]+2*F)*1.05,q=Math.max(W/(R-L),H/(B-T))
@@ -124,21 +119,21 @@ function drawMap(again){
   // the wiring
   const wiring=el('g',{class:'w'},ink)
   for(const w of wires){const p=out[w.k];let d,dot;if(w.next){const r=(p.r0+p.r1)/2;d=`M${P(r,sides(p,r)[1])}L${P(r,sides(out[w.next],r)[0])}`}else{const a=mid(p,p.r0),u=out[w.to];d=`M${P(p.r0,a)}L${P(u.r1,a)}`;dot=at(u.r1,a)}
-    w.d=d;w.dot=dot;el('path',{d,class:'ln'+(w.on?' live':''),'data-w':w.k},wiring)}
+    w.d=d;w.dot=dot;pen('path',{d,class:'ln'+(w.on?' live':''),'data-w':w.k},wiring)}
   for(const n of g.nodes){if(n.group)continue;const p=out[n.at],t=n.truth,sym=t==='waits'||t==='waiting',done=t==='proved',you=t==='waits',d=outline(p),k={'data-k':n.at}
     if(done)el('path',{d,style:'fill:var(--block)','data-n':n.at},blocks)
-    const b=el('g',{class:'b',...k},ink);el('path',{d,class:'ln cell'+(sym?' dash':'')+(you?' you':'')},b);if(you)el('path',{d,class:'tint','data-n':n.at},edge)
+    const b=el('g',{class:'b',...k},ink);pen('path',{d,class:'ln cell'+(sym?' dash':'')+(you?' you':'')},b);if(you)el('path',{d,class:'tint','data-n':n.at},edge)
     if(t==='working'||t==='refuted')el('path',{d,class:'pat',fill:t==='working'?'url(#hatch)':'url(#cross)'},b)
     const name=(sym?'\u25c6_':'')+n.key;const f=TYPE*u,fit=room(p,name,f,8,12)??room(p,name,f,8,5)
     const q=p.r0?(p.r0+p.r1)/2:0,dot=fit?null:at(q,mid(p,q||1))
-    const gem=(x,y)=>{const dia=(z,c)=>el('path',{d:`M${x} ${y-z}l${z} ${z}-${z} ${z}-${z}-${z}Z`,class:c},b);dia(5.8*u,'gem'+(you?' whole':''));if(you)dia(3*u,'gem you')}
+    const gem=(x,y)=>{const dia=(z,c)=>(c==='gem you'?el:pen)('path',{d:`M${x} ${y-z}l${z} ${z}-${z} ${z}-${z}-${z}Z`,class:c},b);dia(5.8*u,'gem'+(you?' whole':''));if(you)dia(3*u,'gem you')}
     if(fit){if(t==='working'||t==='refuted')el('rect',{x:fit.x-fit.w/2-6,y:fit.y-fit.h/2-3,width:fit.w+12,height:fit.h+6,fill:'var(--sheet)'},b)
       fit.t.forEach((s,i)=>{const y=fit.y-fit.h/2+f*.95+i*f*1.28;let x=fit.x;if(sym&&!i){gem(x-wide(s,f)/2+f*.2,y-f*.33);s=s.slice(2);x+=f*.45}const e=el('text',{x,y,'text-anchor':'middle','font-size':f,class:done?'punched':'nm',...k},done?blocks:b);e.textContent=s})}
     else if(sym)gem(dot[0],dot[1])
     if(n.agent){const m=p.r1-24*u,[x,y]=at(m,mid(p,m));el('circle',{cx:x,cy:y,r:15*u,fill:'var(--sheet)'},b);for(const[t,k]of[['ᗣ','g1'],['ᗧ','g2']])el('text',{x,y:y+8*u,'text-anchor':'middle','font-size':23*u,class:'nm '+k},b).textContent=t}
   }
   // the terminals, over the edges they sit on: hollow until current reaches them
-  const ends=el('g',{class:'w'},ink);for(const w of wires)if(w.dot)el('circle',{cx:w.dot[0],cy:w.dot[1],r:4*u,class:'term'+(w.on?' live':''),'data-w':w.k},ends)
+  const ends=el('g',{class:'w'},ink);for(const w of wires)if(w.dot)pen('circle',{cx:w.dot[0],cy:w.dot[1],r:4*u,class:'term'+(w.on?' live':''),'data-w':w.k},ends)
   paint()
 }
 // a name too long for its sheet: an i on the sheet, the name on a slip beside it
