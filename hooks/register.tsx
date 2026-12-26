@@ -10,7 +10,8 @@ import { stateAt, WAIT } from './sim'
 import { APP0 } from './app'
 import { background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive } from './app'
 import { checkUpdates, doUpdate, pending as updPending, setMeName } from './app'
-import { resetApp, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
+import { viewAnswer, viewBack, watched } from './view'
+import { checkViewed, resetApp, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import type { Ctx } from './app'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
 const rpt = (x: string, n: number) => x.repeat(Math.max(0, Math.floor(n) || 0))
@@ -441,6 +442,7 @@ export const register: Register = on => {
     if ((await $.env.get('HWAI_3RDI')) === '1') await setDedicated($, true).catch(() => undefined)
     // in the background, every five minutes, signed in: pull the feeds whose sync is due, and (with the pane
     // closed) read Home again, so the line above the chat is current and alerts go out
+    void viewBack($).catch(() => undefined)
     const tick = () => {
       void (async () => {
         if (!(await read($, me))) return
@@ -460,9 +462,11 @@ export const register: Register = on => {
     $.clock.every(4000, () => { if (pollOn) void checkPaid($) })
     // while the person types in a text box the check waits: its updates, landing mid-typing, sent the keys to the chat
     // updates are looked up at most once an hour, the app open or not, so set-up offers them too
-    $.clock.every(5000, () => { void checkUpdates($).catch(() => undefined); if (appOn && !typingNow()) void pollApp($, ctxOf()).catch(() => undefined) })
+    $.clock.every(5000, () => { void checkUpdates($).catch(() => undefined); if (appOn && !typingNow()) void pollApp($, ctxOf()).catch(() => undefined); if (watched() && !typingNow()) void checkViewed($, ctxOf()).catch(() => undefined) })
     return next(e)
   })
+  // the answer to what the person wrote on a goal's page shows on that page too
+  on('turn.complete', async ($, e, next) => { await viewAnswer($, e).catch(() => undefined); return next(e) })
 
   // /3rdi, typed in lower case, runs /3rdI: a command holds one spelling, matched by its exact case
   // the session in use: alerts stay quiet (noteActive)

@@ -253,6 +253,8 @@ declare module 'claude-code' {
       me: string | null
       acct: boolean
       app: App
+      /** where a goal's page was served in this session (hooks/view.ts) */
+      view: { port: number; token: string } | null
     }
   }
 }
