@@ -1,8 +1,8 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>3rdI</title><link rel="icon" href="data:,">
 <style>
 @font-face{font-family:Synt;src:url(fonts/ABCSynt-Regular.otf)}@font-face{font-family:Synt;font-style:italic;src:url(fonts/ABCSynt-RegularTurbo.otf)}
-@font-face{font-family:Diatype;src:url(fonts/ABCDiatypeMonoCondensed-Regular.woff2)}@font-face{font-family:Diatype;font-weight:700;src:url(fonts/ABCDiatypeMonoCondensed-Bold.woff2)}
-:root{--fog:url(fog.webp);--ch:0 0 0;--ink:rgb(var(--ch)/.86);--body:rgb(var(--ch)/.7);--muted:rgb(var(--ch)/.45);--hot:rgb(var(--ch));--block:#383838;--through:#fff;--punch:#e6eef0;--b1:rgb(var(--ch)/.45);--b2:rgb(var(--ch)/.14);--blend:multiply;--neon:rgb(200 255 55);--sheet:oklch(90% .018 220);--paper:oklch(97.5% .0075 220);--fl:oklch(90% .018 220);--fd:oklch(45% .03 220);--soft:max(.52px,.00772em);--sb:clamp(145px,8.2vw + 27px,180px);--quiet:color-mix(in srgb,rgb(128 124 120) 90%,#000)}
+@font-face{font-family:Diatype;src:url(fonts/ABCDiatypeMonoCondensed-Regular.otf)}@font-face{font-family:Diatype;font-weight:700;src:url(fonts/ABCDiatypeMonoCondensed-Medium.otf)}
+:root{--fog:url(fog.webp);--ch:0 0 0;--ink:rgb(var(--ch)/.86);--body:rgb(var(--ch)/.7);--muted:rgb(var(--ch)/.45);--hot:rgb(var(--ch));--block:#383838;--through:#fff;--punch:#e6eef0;--b1:rgb(var(--ch)/.45);--b2:rgb(var(--ch)/.14);--blend:multiply;--neon:rgb(200 255 55);--sheet:oklch(90% .018 220);--paper:oklch(97.5% .0075 220);--fl:oklch(90% .018 220);--fd:oklch(45% .03 220);--softly:blur(max(.52px,.00772em));--sb:clamp(145px,8.2vw + 27px,180px);--quiet:color-mix(in srgb,rgb(128 124 120) 90%,#000)}
 *{box-sizing:border-box;text-shadow:0 0 .03em var(--b1),0 0 .35em var(--b2)}
 html,body{margin:0;height:100%;overflow:hidden}html{background:var(--fl)}html.dark{color-scheme:dark;--quiet:color-mix(in srgb,rgb(128 124 120) 90%,#fff);--ch:255 255 255;--block:#c7c7c7;--through:#000;--punch:#16242a;--b1:rgb(var(--ch)/.3);--b2:rgb(var(--ch)/.1);--blend:screen;--sheet:rgb(21 36 41);background:rgb(21 36 41)}html.dark .paper{filter:invert(1) hue-rotate(180deg)}
 body{color:var(--body);font:16px/1.45 Synt,Georgia,serif;-webkit-font-smoothing:antialiased}
@@ -10,26 +10,26 @@ body{color:var(--body);font:16px/1.45 Synt,Georgia,serif;-webkit-font-smoothing:
 .fog{background:var(--fd);-webkit-mask:var(--fog) center/cover;mask:var(--fog) center/cover}.sheet{background:color-mix(in oklch,var(--paper) 55%,transparent)}.grain{background:url(grain.png);opacity:.06}
 #app{position:relative;display:grid;grid-template-columns:var(--sb) minmax(0,1fr) 340px;grid-template-rows:100%;height:100%}
 button{font:13px/1.4 Diatype,ui-monospace,monospace;color:var(--muted);background:none;border:0;padding:0;cursor:pointer;text-align:left;transition:color .15s ease}button:hover,button[aria-pressed=true],button:focus-visible{color:var(--ink);outline:none}
-h1,h2,p,button:not(.mode),.k,.tag{filter:blur(var(--soft))}
+h1,h2,p,button:not(.mode),.k,.tag{filter:var(--softly)}
 aside{position:relative;z-index:1;align-self:start;max-height:calc(100% - 48px);overflow:auto;scrollbar-width:none;background:color-mix(in oklch,var(--sheet) 82%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
 /* the site's sidebar: its width, its sheet of paper over the page's own weather, its nav list (nav-list.tsx) and its colour switch (theme-toggle.css) */
 header{grid-area:1/1;display:flex;flex-direction:column;min-height:0;text-align:center;background:color-mix(in oklch,var(--paper) 54%,transparent)}html.dark header{background:color-mix(in oklch,oklch(22% .0075 220) 54%,transparent)}
-.brand{margin:40px 0 7.5vh;font:400 25px/1 Synt,serif;color:var(--body);filter:blur(var(--soft))}
+.brand{margin:40px 0 7.5vh;font:400 25px/1 Synt,serif;color:var(--body);filter:var(--softly)}
 nav{flex:1;min-height:0;overflow:auto;scrollbar-width:none;padding:0 16px;text-align:left}nav h2{font:16px/1.8 Diatype,ui-monospace,monospace;text-transform:uppercase;color:var(--body);margin:0 0 2px}
 nav button{display:block;width:100%;font-size:13px;line-height:1.35;color:var(--quiet);margin-bottom:9px;overflow-wrap:anywhere}nav button:hover,nav button:focus-visible,nav button[aria-current]{color:var(--body)}nav button[aria-current]{cursor:default}
 .mode{display:grid;place-items:center;align-self:center;flex:none;margin:24px 0 40px;padding:.3em;font-size:16px;color:color-mix(in srgb,var(--ink) 49%,transparent)}html.dark .mode{color:color-mix(in srgb,var(--ink) 55%,transparent)}.mode:hover,.mode:focus-visible{color:var(--ink)}
-.mode svg{width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;filter:blur(.5px)}
+.mode svg{width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;filter:var(--softly)}
 html.dark .moon,html:not(.dark) .sun,html.dark .mode:hover .sun,html:not(.dark) .mode:hover .moon{display:none}html.dark .mode:hover .moon,html:not(.dark) .mode:hover .sun{display:block}
 #stage{position:relative;grid-area:1/2/-1/-1;overflow:hidden;cursor:grab;touch-action:none}#stage.drag{cursor:grabbing}svg{width:100%;height:100%;display:block;user-select:none}
 .tracing{opacity:.62}.tracing path{fill:var(--sheet)}
 /* linework and bleed as the site inks its drawings: a 1.1 line, softened once, for the whole figure */
-.ink{filter:blur(calc(.5px*var(--u))) drop-shadow(0 0 calc(.5px*var(--u)) var(--b1)) drop-shadow(0 0 calc(3px*var(--u)) var(--b2))}.blocks{filter:blur(calc(.5px*var(--u)));mix-blend-mode:var(--blend)}svg text{text-shadow:none;font-family:Diatype,ui-monospace,monospace}
+.ink{filter:blur(calc(.5px*var(--u))) drop-shadow(0 0 calc(.5px*var(--u)) var(--b1)) drop-shadow(0 0 calc(3px*var(--u)) var(--b2))}.blocks{filter:blur(calc(.5px*var(--u)));mix-blend-mode:var(--blend)}html.apple{--softly:url(#soft)}html.apple .ink,html.apple .blocks{filter:none}html.apple :not(.drag)>:not(.moving)>.ink>*{filter:url(#ink)}html.apple :not(.drag)>:not(.moving)>.blocks>*{filter:url(#block)}svg text{text-shadow:none;font-family:Diatype,ui-monospace,monospace}
 .ln{fill:none;stroke:var(--ink);stroke-width:calc(1.1px*var(--u));stroke-linejoin:round}.ln.live{stroke-width:calc(3px*var(--u))}.cell{fill:transparent;transition:fill .15s ease}.dash{stroke-dasharray:calc(7px*var(--u)) calc(5px*var(--u))}html.dark .cell.you{stroke:var(--neon)}.tint{fill:var(--neon);fill-opacity:.24}html.dark .tint{fill-opacity:.1}.gem{fill:none;stroke:var(--ink);stroke-width:calc(1.1px*var(--u))}.gem.you{fill:var(--neon);stroke:none}html:not(.dark) .whole{fill:var(--neon)}
 .term{fill:var(--sheet);stroke:var(--ink);stroke-width:calc(1.1px*var(--u))}.term.live{fill:var(--ink)}
 .b{cursor:pointer}.nm{fill:var(--body);transition:fill .15s ease}.punched{fill:var(--through);pointer-events:none}.pat{opacity:.75;transition:opacity .15s ease;pointer-events:none}
-.tracing path,.blocks>*,.edge>*,.ink>*{transition:opacity .15s ease}.faded{opacity:.07}.blocks>.faded{opacity:.035}.ink>.faded.hot{opacity:.4}.lit .nm{fill:var(--hot)}.lit .pat{opacity:1}
+.tracing path,.blocks>*,.edge>*,.ink>*,.ink>.w>*{transition:opacity .15s ease}.faded{opacity:.07}.blocks>.faded{opacity:.035}.ink>.faded.hot{opacity:.4}.lit .nm{fill:var(--hot)}.lit .pat{opacity:1}
 .hot .cell{fill:rgb(var(--ch)/.05)}.hot .nm{fill:var(--hot)}.hot .pat{opacity:1}
-#pop{position:absolute;z-index:3;width:max-content;max-width:320px;padding:8px 12px;pointer-events:none;font:13px/1.4 Diatype,monospace;color:var(--ink);background:color-mix(in oklch,var(--sheet) 82%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.05);backdrop-filter:blur(18px) saturate(1.05)}#pop div{filter:blur(var(--soft))}#pop .hint{font:italic 14px/1.3 Synt,serif;color:var(--body);margin-top:5px}
+#pop{position:absolute;z-index:3;width:max-content;max-width:320px;padding:8px 12px;pointer-events:none;font:13px/1.4 Diatype,monospace;color:var(--ink);background:color-mix(in oklch,var(--sheet) 82%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.05);backdrop-filter:blur(18px) saturate(1.05)}#pop div{filter:var(--softly)}#pop .hint{font:italic 14px/1.3 Synt,serif;color:var(--body);margin-top:5px}
 aside{grid-area:1/3;margin:24px 24px 0 0;padding:26px 26px 22px}
 h1{font:400 25px/1.16 Synt,serif;color:var(--ink);margin:14px 0 12px;overflow-wrap:anywhere;text-wrap:balance}p{margin:0 0 10px;overflow-wrap:anywhere;white-space:pre-wrap}
 .k,.tag,.o{font:700 11px/1.3 Diatype,monospace;letter-spacing:.12em;text-transform:uppercase}.k{color:var(--muted);margin:24px 0 7px}.o{margin:9px 0 6px}
@@ -93,6 +93,17 @@ function room(p,text,f,max,m){let best=null;const chars=Math.max(...text.split(/
   return best}
 // solid ink is done, bare paper is open, diamonds are blocked (yours in the one coloured ink), hatching is an agent at work
 function bounds(out){const b=[1e9,1e9,-1e9,-1e9];for(const k in out){const p=out[k];for(let i=0;i<=24;i++)for(const r of[p.r0||p.r1,p.r1]){const[u,v]=sides(p,r),[x,y]=at(r,u+(v-u)*i/24);b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y)}}return b}
+// Safari puts no CSS filter on a part of a drawing, and its least blur is twice the ink's. So there the same softness
+// is an SVG filter: its blur with some of the sharp ink laid back over it. It is slow there, so each step has its own
+// and the ink stays sharp while the map is moving.
+const apple=navigator.vendor.startsWith('Apple');document.documentElement.classList.toggle('apple',apple)
+const SOFT='<feGaussianBlur stdDeviation=".3" result="b"/><feComposite in="SourceGraphic" in2="b" operator="arithmetic" k2=".27" k3=".73" result="s"/>',BLEED='<feDropShadow dx="0" dy="0" stdDeviation=".5" style="flood-color:var(--b1)"/><feDropShadow dx="0" dy="0" stdDeviation="3" style="flood-color:var(--b2)"/>'
+if(apple)document.body.insertAdjacentHTML('beforeend','<svg width="0" height="0" style="position:absolute" aria-hidden="true">'+[['soft',SOFT],['block',SOFT],['ink',SOFT+BLEED]].map(([id,f])=>`<filter id="${id}" color-interpolation-filters="sRGB"${id==='soft'?'':' x="-.25" y="-.25" width="1.5" height="1.5"'}>${f}</filter>`).join('')+'</svg>')
+const drawn=apple?['block','ink'].map(id=>{const f=document.getElementById(id);return[...f.querySelectorAll('[stdDeviation]')].map(e=>[e,+e.getAttribute('stdDeviation')])}).flat():[]
+let looked=0,still
+function look(){svg.setAttribute('viewBox',view.join(' '));if(!apple)return;const k=1/svg.getScreenCTM().a,t=performance.now()
+  for(const[e,v]of drawn)e.setAttribute('stdDeviation',v*k)
+  if(t-looked<700){svg.classList.add('moving');clearTimeout(still);still=setTimeout(()=>svg.classList.remove('moving'),250)}looked=t}
 const TYPE=14;let u=1,free
 function frame(box,F){const S=st.getBoundingClientRect(),b=$('#side').getBoundingClientRect(),beside=b.left-S.left>S.width/3
   const L=0,R=beside?b.left-S.left:S.width,T=0,B=beside?S.height:b.top-S.top,W=box[2]-box[0]+2*F,H=(box[3]-box[1]+2*F)*1.05,q=Math.max(W/(R-L),H/(B-T))
@@ -103,7 +114,7 @@ function drawMap(again){
   pat('hatch','M0 0V5');pat('cross','M0 0V5','M0 0H5')
   const{out,wires}=shape(),paper=el('g',{},svg),blocks=el('g',{class:'blocks'},svg),edge=el('g',{class:'edge'},svg),ink=el('g',{class:'ink'},svg),box=bounds(out),F=M+22
   const was=fit;fit=frame(box,F);if(!again||!was||view.every((v,i)=>v===was[i]))view=[...fit];else view[3]=view[2]*fit[3]/fit[2]
-  svg.setAttribute('viewBox',view.join(' '));u=1/svg.getScreenCTM().a;svg.style.setProperty('--u',u)
+  look();u=1/svg.getScreenCTM().a;svg.style.setProperty('--u',u)
   // the sheets, one to an and-chain, each laid over the edge of the one it feeds
   const sheets={},lay=(k,p,n)=>(sheets[k]??=[]).push([p,n]);for(const n of g.nodes)if(!n.group)lay(out[n.at].sheet,outline(out[n.at],M),n.at)
   // one uncut piece under each and-ring, reaching in to the step it feeds
@@ -111,8 +122,9 @@ function drawMap(again){
   for(const k in rings){const c=rings[k],u=out[k],grp=g.nodes.find(n=>n.at===k).group,r1=c[0].r1;lay(c[0].sheet,u.r0?band(grp?c[0].r0:u.r1,r1,sides(c[0])[0],sides(c.at(-1))[1],M):`M0 ${-r1-M}A${r1+M} ${r1+M} 0 1 1 -.01 ${-r1-M}Z`,k)}
   for(const[k,ds]of Object.entries(sheets)){const s=el('g',{class:'tracing','data-s':k},paper);for(const[d,n]of ds)el('path',{d,'data-n':n},s)}
   // the wiring
+  const wiring=el('g',{class:'w'},ink)
   for(const w of wires){const p=out[w.k];let d,dot;if(w.next){const r=(p.r0+p.r1)/2;d=`M${P(r,sides(p,r)[1])}L${P(r,sides(out[w.next],r)[0])}`}else{const a=mid(p,p.r0),u=out[w.to];d=`M${P(p.r0,a)}L${P(u.r1,a)}`;dot=at(u.r1,a)}
-    w.d=d;w.dot=dot;el('path',{d,class:'ln'+(w.on?' live':''),'data-w':w.k},ink)}
+    w.d=d;w.dot=dot;el('path',{d,class:'ln'+(w.on?' live':''),'data-w':w.k},wiring)}
   for(const n of g.nodes){if(n.group)continue;const p=out[n.at],t=n.truth,sym=t==='waits'||t==='waiting',done=t==='proved',you=t==='waits',d=outline(p),k={'data-k':n.at}
     if(done)el('path',{d,style:'fill:var(--block)','data-n':n.at},blocks)
     const b=el('g',{class:'b',...k},ink);el('path',{d,class:'ln cell'+(sym?' dash':'')+(you?' you':'')},b);if(you)el('path',{d,class:'tint','data-n':n.at},edge)
@@ -126,7 +138,7 @@ function drawMap(again){
     if(n.agent){const m=p.r1-24*u,[x,y]=at(m,mid(p,m));el('circle',{cx:x,cy:y,r:15*u,fill:'var(--sheet)'},b);for(const[t,k]of[['ᗣ','g1'],['ᗧ','g2']])el('text',{x,y:y+8*u,'text-anchor':'middle','font-size':23*u,class:'nm '+k},b).textContent=t}
   }
   // the terminals, over the edges they sit on: hollow until current reaches them
-  for(const w of wires)if(w.dot)el('circle',{cx:w.dot[0],cy:w.dot[1],r:4*u,class:'term'+(w.on?' live':''),'data-w':w.k},ink)
+  const ends=el('g',{class:'w'},ink);for(const w of wires)if(w.dot)el('circle',{cx:w.dot[0],cy:w.dot[1],r:4*u,class:'term'+(w.on?' live':''),'data-w':w.k},ends)
   paint()
 }
 // a name too long for its sheet: an i on the sheet, the name on a slip beside it
@@ -173,7 +185,7 @@ const zoom=(f,cx=free[0],cy=free[1])=>{const w=Math.min(fit[2]*1.5,Math.max(fit[
 let due=0;const redraw=()=>{due||=requestAnimationFrame(()=>{due=0;if(g)drawMap(true)})};new ResizeObserver(redraw).observe(st)
 st.addEventListener('wheel',e=>{e.preventDefault();closePop();const r=st.getBoundingClientRect();if(e.ctrlKey||!e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX))zoom(Math.exp(e.deltaY*(e.ctrlKey?.01:.0015)),(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)},{passive:false})
 st.addEventListener('pointerdown',e=>{if(e.target.closest('#zoom'))return;down={x:e.clientX,y:e.clientY,v:[...view],moved:false,k:e.target.closest('[data-k]')?.dataset.k};closePop()})
-addEventListener('pointermove',e=>{if(down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>4){down.moved=true;closePop()}if(down.moved){st.classList.add('drag');const s=1/svg.getScreenCTM().a;view[0]=down.v[0]-dx*s;view[1]=down.v[1]-dy*s;svg.setAttribute('viewBox',view.join(' '))}return}
+addEventListener('pointermove',e=>{if(down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>4){down.moved=true;closePop()}if(down.moved){st.classList.add('drag');const s=1/svg.getScreenCTM().a;view[0]=down.v[0]-dx*s;view[1]=down.v[1]-dy*s;look()}return}
   const k=e.target.closest?.('#stage [data-k]')?.dataset.k??null;if(k!==hot&&!e.target.closest?.('aside')){hot=k;paint()}const n=k&&g.nodes.find(n=>n.at===k);if(n&&e.pointerType!=='touch')openPop(n,e.clientX,e.clientY);else closePop()})
 document.documentElement.addEventListener('pointerleave',()=>{closePop();if(hot){hot=null;paint()}})
 addEventListener('pointerup',()=>{if(down&&!down.moved){pick(down.k??null)};down=null;st.classList.remove('drag')})

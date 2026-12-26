@@ -9,8 +9,20 @@ import crypto from 'node:crypto'
 import readline from 'node:readline'
 
 const HERE = import.meta.dirname ?? path.dirname(new URL(import.meta.url).pathname)
-const FONTS = path.join(os.homedir(), '.headwaters', 'fonts')   // the site's typefaces, when they are on this machine
-const TYPES = { '.webp': 'image/webp', '.png': 'image/png', '.otf': 'font/otf', '.woff2': 'font/woff2' }
+// the site's typefaces: fetched from it once, then kept here. Without them the page uses the system's.
+const FONTS = path.join(os.homedir(), '.headwaters', 'fonts'), SITE = 'https://headwaters.ai/fonts/'
+const FACES = { 'ABCSynt-Regular.otf': 'serif', 'ABCSynt-RegularTurbo.otf': 'serif', 'ABCDiatypeMonoCondensed-Regular.otf': 'mono', 'ABCDiatypeMonoCondensed-Medium.otf': 'mono' }
+const asked = {}
+const font = name => asked[name] ??= (async () => {
+  const file = path.join(FONTS, name)
+  try { return fs.readFileSync(file) } catch { /* not here yet */ }
+  const r = await fetch(`${SITE}${FACES[name]}/${name}`, { redirect: 'error', signal: AbortSignal.timeout(4000) })
+  const b = Buffer.from(await r.arrayBuffer())
+  if (!r.ok || b.toString('latin1', 0, 4) !== 'OTTO') throw new Error('not a font')
+  try { fs.mkdirSync(FONTS, { recursive: true }); fs.writeFileSync(`${file}.${process.pid}`, b); fs.renameSync(`${file}.${process.pid}`, file) } catch { /* fetched again next time */ }
+  return b
+})()
+const TYPES = { '.webp': 'image/webp', '.png': 'image/png' }
 const out = o => process.stdout.write(`${JSON.stringify(o)}\n`)
 const now = { goals: [], chat: [] }      // the last of each, so a page opened or reloaded starts whole
 const pages = new Set()
@@ -45,7 +57,12 @@ const server = http.createServer((q, r) => {
       'content-type': 'text/html; charset=utf-8',
       'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'` })
   }
-  const file = /^fonts\/[\w-]+\.(otf|woff2)$/.test(at) ? path.join(FONTS, at.slice(6)) : /^[\w-]+\.(webp|png)$/.test(at) ? path.join(HERE, at) : null
+  if (at.startsWith('fonts/')) {
+    const name = at.slice(6)
+    if (!Object.hasOwn(FACES, name)) return end(404)
+    return font(name).then(b => end(200, b, { 'content-type': 'font/otf' }), () => end(404))
+  }
+  const file = /^[\w-]+\.(webp|png)$/.test(at) ? path.join(HERE, at) : null
   try { end(200, fs.readFileSync(file), { 'content-type': TYPES[path.extname(file)] }) } catch { end(404) }
 })
 
