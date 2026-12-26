@@ -630,6 +630,9 @@ export async function loadFeeds($: Api, c: Ctx) {
     list.push({ feed: x.feed, title: onTitles.find(y => y.feed === x.feed)?.title ?? x.feed.slice(10), from: 'its connector', problem: null, modes: ['read'] })
   for (const x of on) if (x.feed.startsWith('github:'))
     list.push({ feed: x.feed, title: `GitHub ${x.feed.slice(7)}`, from: 'its issues and pull requests', problem: null, modes: ['read'] })
+  // the newest feed first, so one just connected shows at the top; hwai lists them oldest first
+  const nth = (feed: string) => on.findIndex(x => x.feed === feed)
+  list.sort((x, y) => nth(y.feed) - nth(x.feed))
   const feeds: FeedRow[] = list.map(f => {
     const old = was.find(x => x.feed === f.feed)
     const conn = on.find(x => x.feed === f.feed)
