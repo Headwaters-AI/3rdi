@@ -2,13 +2,14 @@
 // it the goals it reads anyway, and passes what the person writes there to this chat.
 import type { Hook } from 'claude-code'
 import { atom, read, update } from 'claude-code'
-import type { GoalInfo } from '../types'
+import type { GoalInfo, Help } from '../types'
 import { hwPath } from './cli'
 type Api = Parameters<Hook<'ui.focus'>>[0]
 type Premise = { type: string; key: string; number: string | null; parent: string | null; truth: string; op: string | null; needs?: unknown; value?: unknown; description?: string | null; updated_at?: string | null }
 /** a step as the page draws it. `at` is its place in the tree (g.2.1): a nameless group has a place and no number */
 export type ViewNode = { at: string; number: string | null; key: string; op: string | null; truth: string; group?: boolean; agent?: boolean; why?: string; value?: string; when?: string | null }
-export type ViewGoal = { id: string; state: string; key: string; updated: string; nodes: ViewNode[] }
+export type ViewGoal = { id: string; state: string; key: string; updated: string; nodes: ViewNode[]; purpose?: boolean; next?: Help[] }
+// purpose: its state's, with every goal there under it. next: what helps most now that is in it, best first (absent until known)
 type Said = { who: 'you' | 'agent' | 'note'; goal: string; step?: string; text: string }
 
 // what a step needs, as written: "(x and y) or z" keeps its nameless group
@@ -56,36 +57,41 @@ export const viewOf = (state: string, items: readonly Premise[], goals: readonly
     }
   }
   step(x.key, 'g')
-  return { id: `${state} ${x.key}`, state, key: x.key, updated: x.updated ?? '', nodes }
+  return { id: `${state} ${x.key}`, state, key: x.key, updated: x.updated ?? '', nodes, ...(x.goals ? { purpose: true } : {}) }
 })
 
 /** what goes to the chat for words written about a step on the page */
-export const sayText = (g: ViewGoal, at: string | null, text: string): string => {
+export const sayText = (g: ViewGoal | string[], at: string | null, text: string): string => {
+  const said = (about: string) => `[3rdI discuss] I want to discuss ${about}. I wrote this on its page in the browser, where your answer shows too.\n===\n${text}`
+  // the page of all the goals, no step pressed: the states they are in
+  if (Array.isArray(g)) return said(`my goals (${g.length === 1 ? 'state' : 'states'} ${g.join(', ')})`)
   // a nameless group is spoken of by the step it is under
   let n = g.nodes.find(x => x.at === (at ?? 'g'))
   while (n && !n.number) { const up = n.at.split('.').slice(0, -1).join('.'); n = g.nodes.find(x => x.at === up) }
-  const about = !n || n.at === 'g' ? `the goal "${g.key}" (state ${g.state})` : `premise ${n.number} "${n.key}" of the goal "${g.key}" (state ${g.state})`
-  return `[3rdI discuss] I want to discuss ${about}. I wrote this on its page in the browser, where your answer shows too.\n===\n${text}`
+  const about = !n || n.at === 'g' ? `${g.purpose ? 'my purpose' : 'the goal'} "${g.key}" (state ${g.state})` : `premise ${n.number} "${n.key}" of ${g.purpose ? 'my purpose' : 'the goal'} "${g.key}" (state ${g.state})`
+  return said(about)
 }
 
 // where the page was served, kept across a reload of 3rdI: an open page finds the new server at the same address
 const place = atom({ plugin: '3rdi', key: 'view' } as const, null)
-const GOALS = new Map<string, ViewGoal[]>()
+const GOALS = new Map<string, ViewGoal[]>(), NEXT = new Map<string, Help[] | null>()
 let child: Awaited<ReturnType<Api['process']['open']>>['token'] | null = null
 let url: Promise<string | null> | null = null
-let watch: string | null = null       // the state of the goal a page shows
+let watch: string[] = []       // the states of the goals a page shows
 let sent = '', chat: Said[] = [], asked: string | null = null
 
 /** whether a state's goals are here to show: a reload of 3rdI forgets them until the state is read again */
 export const viewKnows = (state: string) => GOALS.has(state)
-/** the state a page in the browser shows, or null when none is open */
+/** the states a page in the browser shows: none when no page is open */
 export const watched = () => watch
 
 async function tell($: Api, o: { goals?: ViewGoal[]; chat?: Said[] }) {
   if (child) await $.process.send({ token: child, text: `${JSON.stringify(o)}\n` }).catch(() => undefined)
 }
+/** a goal with the next steps that are in it */
+export const withNext = (x: ViewGoal, next?: Help[] | null): ViewGoal => next ? { ...x, next: next.filter(s => x.nodes.some(n => n.key === s.key)) } : x
 async function tellGoals($: Api) {
-  const goals = [...GOALS.values()].flat().sort((p, q) => q.updated.localeCompare(p.updated)), text = JSON.stringify(goals)
+  const goals = [...GOALS.values()].flat().sort((p, q) => q.updated.localeCompare(p.updated)).map(x => withNext(x, NEXT.get(x.state))), text = JSON.stringify(goals)
   if (child && text !== sent) { sent = text; await tell($, { goals }) }
 }
 /** a state was read: its goals, and to the page when it is open */
@@ -93,16 +99,21 @@ export async function viewRead($: Api, state: string, items: readonly Premise[],
   GOALS.set(state, viewOf(state, items, goals))
   await tellGoals($)
 }
-async function heard($: Api, m: { watch?: { state: string } | null; say?: { id: string; at: string | null; text: string } }) {
-  if ('watch' in m) watch = m.watch?.state ?? null
-  const text = m.say?.text?.trim(), g = m.say && [...GOALS.values()].flat().find(x => x.id === m.say!.id)
-  if (!text || !g) return
-  chat = [...chat, { who: 'you' as const, goal: g.id, step: g.nodes.find(n => n.at === m.say!.at && n.at !== 'g')?.key, text }].slice(-60)
+/** a state's next steps were chosen again */
+export async function viewNext($: Api, state: string, next: Help[] | null) {
+  NEXT.set(state, next)
+  await tellGoals($)
+}
+async function heard($: Api, m: { watch?: { states: string[] } | null; say?: { id: string; at: string | null; text: string } }) {
+  if ('watch' in m) watch = m.watch?.states ?? []
+  const text = m.say?.text?.trim(), id = m.say?.id, g = [...GOALS.values()].flat().find(x => x.id === id)
+  if (!text || !id || (!g && id !== 'goals')) return
+  chat = [...chat, { who: 'you' as const, goal: id, step: g?.nodes.find(n => n.at === m.say!.at && n.at !== 'g')?.key, text }].slice(-60)
   await tell($, { chat })
   // into the running turn when there is one, else a turn of its own
-  const r = await $.prompt.submit({ text: sayText(g, m.say!.at, text), asUser: true, wait: false }).catch(() => null)
-  if (r && r.drop === undefined) { asked = g.id; return }
-  chat = [...chat, { who: 'note' as const, goal: g.id, text: 'It did not reach Claude Code. Try again.' }]
+  const r = await $.prompt.submit({ text: sayText(g ?? watch, m.say!.at, text), asUser: true, wait: false }).catch(() => null)
+  if (r && r.drop === undefined) { asked = id; return }
+  chat = [...chat, { who: 'note' as const, goal: id, text: 'It did not reach Claude Code. Try again.' }]
   await tell($, { chat })
 }
 /** the chat's turn ended: its answer, on the page that asked */
@@ -129,7 +140,7 @@ async function listen($: Api, token: NonNullable<typeof child>, ready: (u: strin
     }
   } catch { /* the child went away */ }
   ready(null)
-  if (child === token) { child = null; url = null; watch = null; sent = '' }
+  if (child === token) { child = null; url = null; watch = []; sent = '' }
 }
 async function serve($: Api): Promise<string | null> {
   // node from beside hwai when it is there: an app's PATH may not have it
@@ -148,7 +159,7 @@ export function viewUrl($: Api): Promise<string | null> {
 }
 /** after a reload of 3rdI: the server again, when a page was served in this session */
 export async function viewBack($: Api) { if (await read($, place)) await viewUrl($) }
-/** open a goal's page in the browser */
+/** a goal, or a purpose with its goals round it, in the browser */
 export async function openView($: Api, state: string, key: string): Promise<boolean> {
   const at = await viewUrl($)
   if (!at) return false

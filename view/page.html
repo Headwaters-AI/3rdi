@@ -17,6 +17,7 @@ header{grid-area:1/1;display:flex;flex-direction:column;min-height:0;text-align:
 .brand{margin:40px 0 7.5vh;font:400 25px/1 Synt,serif;color:var(--body);filter:var(--softly)}
 nav{flex:1;min-height:0;overflow:auto;scrollbar-width:none;padding:0 16px;text-align:left}nav h2{font:16px/1.8 Diatype,ui-monospace,monospace;text-transform:uppercase;color:var(--body);margin:0 0 2px}
 nav button{display:block;width:100%;font-size:13px;line-height:1.35;color:var(--quiet);margin-bottom:9px;overflow-wrap:anywhere}nav button:hover,nav button:focus-visible,nav button[aria-current]{color:var(--body)}nav button[aria-current]{cursor:default}
+nav h2 button{font:inherit;text-transform:inherit;margin:0;filter:none;color:inherit}nav h2 button:hover,nav h2 button:focus-visible,nav h2 button[aria-current]{color:var(--hot)}
 .mode{display:grid;place-items:center;align-self:center;flex:none;margin:24px 0 40px;padding:.3em;font-size:16px;color:color-mix(in srgb,var(--ink) 49%,transparent)}html.dark .mode{color:color-mix(in srgb,var(--ink) 55%,transparent)}.mode:hover,.mode:focus-visible{color:var(--ink)}
 .mode svg{width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;filter:var(--softly)}
 html.dark .moon,html:not(.dark) .sun,html.dark .mode:hover .sun,html:not(.dark) .mode:hover .moon{display:none}html.dark .mode:hover .moon,html:not(.dark) .mode:hover .sun{display:block}
@@ -39,10 +40,11 @@ h1{font:400 25px/1.16 Synt,serif;color:var(--ink);margin:14px 0 12px;overflow-wr
 textarea{display:block;width:100%;resize:none;field-sizing:content;max-height:180px;margin:0 0 9px;padding:8px 10px;font:13px/1.45 Diatype,ui-monospace,monospace;color:var(--ink);background:none;border:1.1px solid var(--muted);border-radius:0}textarea:focus{outline:none;border-color:var(--ink)}textarea::placeholder{color:var(--muted)}
 #off{margin:0 16px;font:13px/1.35 Diatype,ui-monospace,monospace;color:var(--body);text-align:left}
 ul{list-style:none;margin:0;padding:0}li button{display:flex;gap:10px;align-items:baseline;width:100%;font:13px/1.45 Diatype,monospace;color:var(--body);padding:4px 0}li svg{width:10px;height:10px;flex:none;overflow:visible}
+#info>.k:first-child{margin-top:0}.next{margin:0 0 16px}.next button{font-weight:700;color:var(--ink)}.next button:hover,.next button:focus-visible{color:var(--hot);text-decoration:underline;text-underline-offset:3px}.next p{margin:3px 0 0;font-size:15px}.next .small{font:12px/1.4 Diatype,ui-monospace,monospace;color:var(--muted)}
 .all{background:rgb(var(--ch)/.05);padding:6px 12px;margin:4px -12px}
 #zoom{position:absolute;z-index:2;transform:translateX(-50%);bottom:22px;display:flex;gap:18px;justify-content:center}
 @keyframes chew{0%,49%{opacity:1}50%,100%{opacity:0}}.g1{animation:chew 1.2s infinite}.g2{animation:chew 1.2s -.6s infinite}@media (prefers-reduced-motion:reduce){.g1{animation:none}.g2{animation:none;opacity:0}.nm,.pat,.cell,button{transition:none}}
-@media(max-width:900px){#app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) 38%}header{flex-direction:row;align-items:center;gap:16px;padding:10px 16px}.brand{margin:0;font-size:18px}nav{display:flex;gap:16px;padding:0}nav h2{display:none}nav button{width:auto;flex:none;margin:0;white-space:nowrap}.mode{margin:0}#stage{grid-area:2/1/-1/-1}aside{grid-area:3/1;margin:0 12px 12px;max-height:calc(100% - 12px)}}
+@media(max-width:900px){#app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) 38%}header{flex-direction:row;align-items:center;gap:16px;padding:10px 16px}.brand{margin:0;font-size:18px}nav{display:flex;gap:16px;padding:0}nav h2{margin:0;font-size:13px;line-height:1.35}nav button{width:auto;flex:none;margin:0;white-space:nowrap}.mode{margin:0}#stage{grid-area:2/1/-1/-1}aside{grid-area:3/1;margin:0 12px 12px;max-height:calc(100% - 12px)}}
 </style>
 <div class="paper" aria-hidden="true"><i class="fog"></i><i class="sheet"></i><i class="grain"></i></div>
 <div id="app"><header id="tabs"></header><div id="stage"><svg id="svg" role="img" aria-label="Goal map"></svg><div id="pop" hidden></div><div id="zoom"><button id="zo" aria-label="Zoom out">−</button><button id="zf">FIT</button><button id="zi" aria-label="Zoom in">+</button></div></div><aside id="side"><div id="info"></div><form id="chat"><div class="k">Chat</div><div id="log" aria-live="polite"></div><textarea id="say" rows="2" aria-label="Write to Claude Code about this"></textarea><button>SEND</button></form></aside></div>
@@ -52,6 +54,8 @@ W={proved:'Done',open:'Open',waits:'Blocked on you',waiting:'Waiting',refuted:'T
 const $=s=>document.querySelector(s),svg=$('#svg'),NS='http://www.w3.org/2000/svg'
 const el=(t,a={},p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.append(e);return e}
 const h=(t,a={},...c)=>{const e=document.createElement(t);for(const k in a)k.startsWith('on')?e[k]=a[k]:e.setAttribute(k,a[k]);e.append(...c);return e}
+// one goal has the root g; all of them on one canvas have a root each, g0 g1 ..., that a goal keeps while the page is open
+const rootOf=k=>k.split('.')[0],roots=()=>g.nodes.filter(n=>!n.at.includes('.')).map(n=>n.at)
 const st=$('#stage');let g,sel=null,hot=null,view,fit
 const under=(k,p)=>k===p||k.startsWith(p+'.')
 function wrap(t,n,max){const o=[];let l='';for(const w of t.split(/\s+/)){if((l+' '+w).trim().length>n&&l){o.push(l);l=w}else l=(l+' '+w).trim()}o.push(l);if(o.length>max){o.length=max;o[max-1]=o[max-1].slice(0,n-1).replace(/\W+$/,'')+'…'}return o}
@@ -61,20 +65,19 @@ function wrap(t,n,max){const o=[];let l='';for(const w of t.split(/\s+/)){if((l+
 const TAU=2*Math.PI,M=6,NEAR=12,SPLIT=24,at=(r,a)=>[r*Math.sin(a),-r*Math.cos(a)],P=(r,a)=>at(r,a).map(v=>v.toFixed(2)).join(' ')
 function shape(){
   const kids={},w={},P0={},out={},wires=[];for(const n of g.nodes){P0[n.at]=n;const p=n.at.split('.').slice(0,-1).join('.');if(p)(kids[p]??=[]).push(n.at)}
-  const weigh=k=>w[k]=(kids[k]??[]).reduce((s,c)=>s+weigh(c),0)||1;weigh('g')
+  const weigh=k=>w[k]=(kids[k]??[]).reduce((s,c)=>s+weigh(c),0)||1
   // the parts of an "and" have no order of their own, so what needs the person sits by the parent (the chain's last place) and what is done at the far end
   const LAST=['proved','open','working','waiting','refuted','waits'];for(const k in kids)if(!(P0[k].op==='or'&&kids[k].length>1))kids[k].sort((a,b)=>LAST.indexOf(P0[a].truth)-LAST.indexOf(P0[b].truth))
   const isOr=k=>P0[k].op==='or'&&kids[k]?.length>1,depth=k=>kids[k]?(P0[k].group?0:1)+Math.max(...kids[k].map(depth)):0
   const lit=k=>P0[k].group?kids[k].every(lit):P0[k].truth==='proved'
-  const D=Math.max(1,depth('g')),R0=D===1?112:D===2?104:98,T=D===1?140:D===2?112:90
-  out['g']={r0:0,r1:R0,sheet:'g'};let Rm=R0
-  const lay=k=>{const cs=kids[k],u=out[k];if(!cs)return;const or=isOr(k),sh=c=>or?Math.max(1,w[c]/3):w[c],tot=cs.reduce((t,c)=>t+sh(c),0);let y=0
+  const lay=(k,T)=>{const cs=kids[k],u=out[k];if(!cs)return;const or=isOr(k),sh=c=>or?Math.max(1,w[c]/3):w[c],tot=cs.reduce((t,c)=>t+sh(c),0);let y=0
     const own=P0[k].group?u.own:k
-    cs.forEach((c,i)=>{const q=sh(c)/tot,r0=P0[k].group?u.r0:u.r1+(or?SPLIT:NEAR),p=out[c]={up:u,r0,r1:r0+T,from:y,to:y+q,g:(or?24:10)/r0,first:!or&&u.r0>0&&i===0,last:!or&&u.r0>0&&i===cs.length-1,sheet:or?c:u.sheet};Rm=Math.max(Rm,p.r1);y+=q
+    cs.forEach((c,i)=>{const q=sh(c)/tot,r0=P0[k].group?u.r0:u.r1+(or?SPLIT:NEAR),p=out[c]={up:u,r0,r1:r0+T,from:y,to:y+q,g:(or?24:10)/r0,first:!or&&u.r0>0&&i===0,last:!or&&u.r0>0&&i===cs.length-1,sheet:or?c:u.sheet};y+=q
       if(P0[c].group)p.own=k;else if(or)wires.push({k:c,to:k,on:lit(c)})})
     if(!or){let on=true;cs.forEach((c,i)=>{on&&=lit(c);wires.push(i<cs.length-1?{k:c,next:cs[i+1],on}:{k:c,to:own,on})})}
-    cs.forEach(lay)}
-  lay('g');return{out,kids,wires,Rm}
+    cs.forEach(c=>lay(c,T))}
+  for(const k of roots()){const D=Math.max(1,depth(k));weigh(k);out[k]={r0:0,r1:D===1?112:D===2?104:98,sheet:k};lay(k,D===1?140:D===2?112:90)}
+  return{out,wires}
 }
 // every side is a radius of the goal's centre, so a gap is an angle, not a width
 function sides(p){if(!p.up)return[0,TAU];const[a,b]=sides(p.up),S=b-a;return[a+S*p.from+(p.first?0:p.g/2),a+S*p.to-(p.last?0:p.g/2)]}
@@ -93,7 +96,7 @@ function room(p,text,f,max,m){let best=null;const chars=Math.max(...text.split(/
       if(ok){const sc=i/24*3+t.length*.5+Math.abs(q-.5);if(!best||sc<best.sc)best={sc,x,y,t,w,h:h0}}}}
   return best}
 // solid ink is done, bare paper is open, diamonds are blocked (yours in the one coloured ink), hatching is an agent at work
-function bounds(out){const b=[1e9,1e9,-1e9,-1e9];for(const k in out){const p=out[k];for(let i=0;i<=24;i++)for(const r of[p.r0||p.r1,p.r1]){const[u,v]=sides(p,r),[x,y]=at(r,u+(v-u)*i/24);b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y)}}return b}
+function bounds(out,root){const b=[1e9,1e9,-1e9,-1e9];for(const k in out){if(rootOf(k)!==root)continue;const p=out[k];for(let i=0;i<=24;i++)for(const r of[p.r0||p.r1,p.r1]){const[u,v]=sides(p,r),[x,y]=at(r,u+(v-u)*i/24);b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y)}}return b}
 // Safari's least blur is twice the ink's, so its words are softened as the map's are, by a faint outline
 document.documentElement.classList.toggle('apple',navigator.vendor.startsWith('Apple'))
 const look=()=>svg.setAttribute('viewBox',view.join(' '))
@@ -104,23 +107,47 @@ function frame(box,F){const S=st.getBoundingClientRect(),b=$('#side').getBoundin
   const L=0,R=beside?b.left-S.left:S.width,T=0,B=beside?S.height:b.top-S.top,W=box[2]-box[0]+2*F,H=(box[3]-box[1]+2*F)*1.05,q=Math.max(W/(R-L),H/(B-T))
   free=[(L+R)/2/S.width,(T+B)/2/S.height];$('#zoom').style.left=(L+R)/2+'px';$('#zoom').style.bottom=S.height-B+22+'px'
   return[(box[0]+box[2])/2-S.width*q*free[0],(box[1]+box[3])/2+H*.018-S.height*q*free[1],S.width*q,S.height*q]}
+// All the goals on one canvas: the largest in the middle, each next one as near to it as it fits, in the shape of the
+// window. A goal's name goes under its map when it does not fit inside, so its room there is kept.
+const NAME=24,GAP=44
+function spread(out,all,wh,u){
+  const it=all.map(k=>{const b=bounds(out,k),key=g.nodes.find(n=>n.at===k).key,t=wrap(key,NAME,3)
+    return{k,b,r:Math.max(...Object.keys(out).filter(c=>rootOf(c)===k).map(c=>out[c].r1))+GAP/2,w:(Math.max(...t.map(l=>wide(l,TYPE)))/2+10)*u,y0:b[3],y1:b[3]+(t.length*TYPE*1.28+26)*u,key}}).sort((a,b)=>b.r-a.r||(a.key<b.key?-1:1))
+  const near=(c,r,n)=>{const x=Math.max(0,Math.abs(c.x-n.x)-n.w),y=Math.max(n.y+n.y0-c.y,0,c.y-n.y-n.y1);return Math.hypot(x,y)<r}
+  const hit=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r||near(a,a.r,b)||near(b,b.r,a)||Math.abs(a.x-b.x)<a.w+b.w&&a.y+a.y0<b.y+b.y1&&b.y+b.y0<a.y+a.y1
+  const put=[];for(const a of it){place:for(let q=0;;q+=14)for(let i=0;i<48;i++){const t=i/48*TAU;a.x=q*Math.cos(t)*wh;a.y=q*Math.sin(t);if(!put.some(b=>hit(a,b)))break place;if(!q)break}put.push(a)}
+  const box=[1e9,1e9,-1e9,-1e9];for(const a of put){box[0]=Math.min(box[0],a.x+a.b[0],a.x-a.w);box[1]=Math.min(box[1],a.y+a.b[1]);box[2]=Math.max(box[2],a.x+a.b[2],a.x+a.w);box[3]=Math.max(box[3],a.y+a.y1)}
+  return{box,pos:Object.fromEntries(put.map(a=>[a.k,[a.x,a.y]]))}}
+function arrange(out,F){const all=roots();if(!g.all)return{box:bounds(out,'g'),pos:{g:[0,0]}}
+  const S=st.getBoundingClientRect();let best
+  // names keep their size on the screen, so the room they need grows with the drawing: laid out again until they fit
+  for(const wh of[.5,.7,1,1.3,1.7,2.2]){let q=1,o,n;for(let i=0;i<8;i++){o=spread(out,all,wh,q);n=frame(o.box,F)[2]/S.width;if(n<=q)break;q=n*1.02}if(!best||n<best.n)best={...o,n}}
+  return best}
 function drawMap(again){
   svg.replaceChildren();closePop();const defs=el('defs',{},svg),pat=(id,...ds)=>{const p=el('pattern',{id,width:5,height:5,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},defs);for(const d of ds)el('path',{d,stroke:'var(--muted)','stroke-width':.6},p)}
   pat('hatch','M0 0V5');pat('cross','M0 0V5','M0 0H5')
-  const{out,wires}=shape(),paper=el('g',{},svg),blocks=el('g',{class:'blocks'},svg),edge=el('g',{class:'edge'},svg),ink=el('g',{class:'ink'},svg),box=bounds(out),F=M+22
+  const{out,wires}=shape(),F=M+22,S=st.getBoundingClientRect(),same=placed?.g===g&&placed.w===S.width&&placed.h===S.height
+  if(!same)placed={g,w:S.width,h:S.height,...arrange(out,F)}
+  const{box,pos}=placed
   const was=fit;fit=frame(box,F);if(!again||!was||view.every((v,i)=>v===was[i]))view=[...fit];else view[3]=view[2]*fit[3]/fit[2]
   look();u=1/svg.getScreenCTM().a;svg.style.setProperty('--u',u)
+  for(const k of roots())drawGoal(k,out,wires.filter(w=>rootOf(w.k)===k),pos[k])
+  paint()
+}
+let placed
+function drawGoal(root,out,wires,[ox,oy]){
+  const layer=c=>el('g',{class:c,transform:`translate(${ox} ${oy})`},svg),paper=layer('sheets'),blocks=layer('blocks'),edge=layer('edge'),ink=layer('ink'),nodes=g.nodes.filter(n=>rootOf(n.at)===root)
   // the sheets, one to an and-chain, each laid over the edge of the one it feeds
-  const sheets={},lay=(k,p,n)=>(sheets[k]??=[]).push([p,n]);for(const n of g.nodes)if(!n.group)lay(out[n.at].sheet,outline(out[n.at],M),n.at)
+  const sheets={},lay=(k,p,n)=>(sheets[k]??=[]).push([p,n]);for(const n of nodes)if(!n.group)lay(out[n.at].sheet,outline(out[n.at],M),n.at)
   // one uncut piece under each and-ring, reaching in to the step it feeds
-  const rings={};for(const n of g.nodes){const p=out[n.at];if(p.up&&p.sheet!==n.at)(rings[n.at.split('.').slice(0,-1).join('.')]??=[]).push(p)}
-  for(const k in rings){const c=rings[k],u=out[k],grp=g.nodes.find(n=>n.at===k).group,r1=c[0].r1;lay(c[0].sheet,u.r0?band(grp?c[0].r0:u.r1,r1,sides(c[0])[0],sides(c.at(-1))[1],M):`M0 ${-r1-M}A${r1+M} ${r1+M} 0 1 1 -.01 ${-r1-M}Z`,k)}
+  const rings={};for(const n of nodes){const p=out[n.at];if(p.up&&p.sheet!==n.at)(rings[n.at.split('.').slice(0,-1).join('.')]??=[]).push(p)}
+  for(const k in rings){const c=rings[k],u=out[k],grp=nodes.find(n=>n.at===k).group,r1=c[0].r1;lay(c[0].sheet,u.r0?band(grp?c[0].r0:u.r1,r1,sides(c[0])[0],sides(c.at(-1))[1],M):`M0 ${-r1-M}A${r1+M} ${r1+M} 0 1 1 -.01 ${-r1-M}Z`,k)}
   for(const[k,ds]of Object.entries(sheets)){const s=el('g',{class:'tracing','data-s':k},paper);for(const[d,n]of ds)el('path',{d,'data-n':n},s)}
   // the wiring
   const wiring=el('g',{class:'w'},ink)
   for(const w of wires){const p=out[w.k];let d,dot;if(w.next){const r=(p.r0+p.r1)/2;d=`M${P(r,sides(p,r)[1])}L${P(r,sides(out[w.next],r)[0])}`}else{const a=mid(p,p.r0),u=out[w.to];d=`M${P(p.r0,a)}L${P(u.r1,a)}`;dot=at(u.r1,a)}
     w.d=d;w.dot=dot;pen('path',{d,class:'ln'+(w.on?' live':''),'data-w':w.k},wiring)}
-  for(const n of g.nodes){if(n.group)continue;const p=out[n.at],t=n.truth,sym=t==='waits'||t==='waiting',done=t==='proved',you=t==='waits',d=outline(p),k={'data-k':n.at}
+  for(const n of nodes){if(n.group)continue;const p=out[n.at],t=n.truth,sym=t==='waits'||t==='waiting',done=t==='proved',you=t==='waits',d=outline(p),k={'data-k':n.at}
     if(done)el('path',{d,style:'fill:var(--block)','data-n':n.at},blocks)
     const b=el('g',{class:'b',...k},ink);pen('path',{d,class:'ln cell'+(sym?' dash':'')+(you?' you':'')},b);if(you)el('path',{d,class:'tint','data-n':n.at},edge)
     if(t==='working'||t==='refuted')el('path',{d,class:'pat',fill:t==='working'?'url(#hatch)':'url(#cross)'},b)
@@ -130,13 +157,12 @@ function drawMap(again){
     if(fit){if(t==='working'||t==='refuted')el('rect',{x:fit.x-fit.w/2-6,y:fit.y-fit.h/2-3,width:fit.w+12,height:fit.h+6,fill:'var(--sheet)'},b)
       fit.t.forEach((s,i)=>{const y=fit.y-fit.h/2+f*.95+i*f*1.28;let x=fit.x;if(sym&&!i){gem(x-wide(s,f)/2+f*.2,y-f*.33);s=s.slice(2);x+=f*.45}const e=el('text',{x,y,'text-anchor':'middle','font-size':f,class:done?'punched':'nm',...k},done?blocks:b);e.textContent=s})}
     else if(sym)gem(dot[0],dot[1])
+    if(!fit&&g.all&&!p.up){const y=bounds(out,root)[3]+M+24*u;wrap(n.key,NAME,3).forEach((s,i)=>{el('text',{x:0,y:y+i*f*1.28,'text-anchor':'middle','font-size':f,class:'nm',...k},b).textContent=s})}
     if(n.agent){const m=p.r1-24*u,[x,y]=at(m,mid(p,m));el('circle',{cx:x,cy:y,r:15*u,fill:'var(--sheet)'},b);for(const[t,k]of[['ᗣ','g1'],['ᗧ','g2']])el('text',{x,y:y+8*u,'text-anchor':'middle','font-size':23*u,class:'nm '+k},b).textContent=t}
   }
   // the terminals, over the edges they sit on: hollow until current reaches them
   const ends=el('g',{class:'w'},ink);for(const w of wires)if(w.dot)pen('circle',{cx:w.dot[0],cy:w.dot[1],r:4*u,class:'term'+(w.on?' live':''),'data-w':w.k},ends)
-  paint()
 }
-// a name too long for its sheet: an i on the sheet, the name on a slip beside it
 
 // over any step, whether or not its name fits: the full name beside the pointer, and what a press does
 function openPop(n,x,y){const e=$('#pop'),s=st.getBoundingClientRect(),hint=n.at===(sel??'g')?'':n.goal?'Select to see the whole goal':'Select to inspect'
@@ -147,36 +173,56 @@ function paint(){const on=sel&&sel!=='g',under=k=>k.startsWith(sel+'.')
   for(const e of svg.querySelectorAll('[data-k]'))e.classList.toggle('hot',e.dataset.k===hot)
   // a pressed step and all that is below it stay; the rest of the drawing steps back
   for(const e of svg.querySelectorAll('[data-k],[data-n],[data-w]')){const{k,n,w}=e.dataset,lit=!on||(w?under(w):(k??n)===sel||under(k??n));e.classList.toggle('faded',!lit);e.classList.toggle('lit',!!on&&lit)}}
-function side(){$('#say').placeholder=sel&&sel!=='g'?'About this step':'About this goal';let n=g.nodes.find(x=>x.at===(sel??'g'));if(n.group)n=g.nodes.find(x=>x.at===n.at.split('.').slice(0,-1).join('.'));const kids=g.nodes.filter(x=>x.at.startsWith(n.at+'.')&&x.at.split('.').length===n.at.split('.').length+1),s=$('#info')
-  const c=k=>{const e=el('svg',{viewBox:'0 0 10 10'}),t=k.truth,you=t==='waits';el(t==='waits'||t==='waiting'?'path':'rect',t==='waits'||t==='waiting'?{d:'M5 0l5 5-5 5-5-5Z',class:you?'whole':'',fill:'none',stroke:'var(--ink)'}:{x:.5,y:.5,width:9,height:9,fill:t==='proved'?INK:'none',stroke:'var(--ink)'},e);if(you)el('path',{d:'M5 2.4l2.6 2.6-2.6 2.6-2.6-2.6Z',fill:YOU},e);return e}
+const gemOf=k=>{const e=el('svg',{viewBox:'0 0 10 10'}),t=k.truth,you=t==='waits';el(t==='waits'||t==='waiting'?'path':'rect',t==='waits'||t==='waiting'?{d:'M5 0l5 5-5 5-5-5Z',class:you?'whole':'',fill:'none',stroke:'var(--ink)'}:{x:.5,y:.5,width:9,height:9,fill:t==='proved'?INK:'none',stroke:'var(--ink)'},e);if(you)el('path',{d:'M5 2.4l2.6 2.6-2.6 2.6-2.6-2.6Z',fill:YOU},e);return e}
+const row=k=>h('li',{},h('button',{onclick:()=>pick(k.at),onmouseenter:()=>{hot=k.at;paint()},onmouseleave:()=>{hot=null;paint()}},gemOf(k),h('span',{},k.key)))
+// at most three things that help most now, each with what it sets free; pressed, its place on the map
+const steps=()=>!g.next?[]:[h('div',{class:'k'},'Next steps'),...(g.next.length?g.next.map(x=>{const n=g.nodes.find(n=>n.key===x.key),small=[x.minutes&&x.minutes+' min',x.cost,x.needs&&'needs '+x.needs].filter(Boolean).join(' \u00b7 ')
+  return h('div',{class:'next'},h('button',{onclick:()=>pick(n.at),onmouseenter:()=>{hot=n.at;paint()},onmouseleave:()=>{hot=null;paint()}},x.do),h('p',{},x.frees),...(small?[h('p',{class:'small'},small)]:[]))}):[h('p',{},'Nothing needs you. Your agents can go on.')])]
+function side(){$('#say').placeholder=sel?.includes('.')?'About this step':g.all&&!sel?'About your goals':g.purpose&&!sel?'About your purpose':'About this goal'
+  // the purpose is on the map and in the list: its panel is what to do next
+  if(g.purpose&&!sel)return $('#info').replaceChildren(...steps())
+  if(g.all&&!sel)return $('#info').replaceChildren(h('h1',{},'Goals'),...steps())
+  let n=g.nodes.find(x=>x.at===(sel??'g'));if(n.group)n=g.nodes.find(x=>x.at===n.at.split('.').slice(0,-1).join('.'));const kids=g.nodes.filter(x=>x.at.startsWith(n.at+'.')&&x.at.split('.').length===n.at.split('.').length+1),s=$('#info')
   s.replaceChildren(h('div',{class:'tag '+n.truth},W[n.truth]),h('h1',{},n.key));if(n.why)s.append(h('p',{},n.why))
+  if(n.at==='g')s.append(...steps())
   if(n.value&&n.value!=='undefined'&&n.value!==n.why)s.append(h('div',{class:'k'},'So far'),h('p',{},n.value.length>600?n.value.slice(0,600)+'…':n.value))
-  if(kids.length){s.append(h('div',{class:'k'},n.op==='or'?'Any one of these':'Needs all of these'));const u=h('ul');const row=k=>h('li',{},h('button',{onclick:()=>pick(k.at),onmouseenter:()=>{hot=k.at;paint()},onmouseleave:()=>{hot=null;paint()}},c(k),h('span',{},k.key)));for(const k of kids)if(k.group){const inn=g.nodes.filter(x=>x.at.startsWith(k.at+'.')&&x.at.split('.').length===k.at.split('.').length+1);u.append(h('li',{class:'all'},...inn.map(row)))}else{if(n.op==='or'&&k!==kids[0])u.append(h('div',{class:'o'},'or'));u.append(row(k))}s.append(u)}
+  if(kids.length){s.append(h('div',{class:'k'},n.op==='or'?'Any one of these':'Needs all of these'));const u=h('ul');for(const k of kids)if(k.group){const inn=g.nodes.filter(x=>x.at.startsWith(k.at+'.')&&x.at.split('.').length===k.at.split('.').length+1);u.append(h('li',{class:'all'},...inn.map(row)))}else{if(n.op==='or'&&k!==kids[0])u.append(h('div',{class:'o'},'or'));u.append(row(k))}s.append(u)}
   if(n.when)s.append(h('div',{class:'k'},'Last changed '+new Date(n.when).toLocaleDateString(undefined,{day:'numeric',month:'long'})))
-  if(sel&&sel!=='g')s.append(h('p',{style:'margin-top:18px'},h('button',{onclick:()=>pick(null)},'← Whole goal')))}
-function pick(k){sel=k==='g'?null:k;hot=null;paint();side();$('#side').scrollTop=0}
+  if(g.all){const x=G.find(x=>x.id===about()),open=t=>h('p',{},h('button',{onclick:()=>show(x)},t));s.append(...(sel.includes('.')?[h('div',{class:'k'},'Goal'),open(x.key)]:[h('div',{class:'k'}),open('See this goal alone')]))}
+  // from the purpose, the goal a step is in can be seen alone
+  if(g.purpose&&sel){const r=sel.split('.').slice(0,2).join('.'),k=g.nodes.find(n=>n.at===r).key,x=ofState(g.state).find(x=>x.key===k);if(x)s.append(h('div',{class:'k'},r===sel?'':'Goal'),h('p',{},h('button',{onclick:()=>show(x)},r===sel?'See this goal alone':k)))}
+  if(sel&&sel!=='g')s.append(h('p',{style:'margin-top:18px'},h('button',{onclick:()=>pick(null)},g.all?'← All goals':g.purpose?'← Whole purpose':'← Whole goal')))}
+function pick(k){sel=k==='g'?null:k;hot=null;paint();side();talk();$('#side').scrollTop=0}
 const dark=()=>document.documentElement.classList.contains('dark')
 const sign=(c,...d)=>{const e=el('svg',{class:c,viewBox:'0 0 24 24','aria-hidden':'true'});d.forEach(d=>el('path',{d},e));return e}
 const theme=d=>{document.documentElement.classList.toggle('dark',d);document.cookie='theme='+(d?'dark':'light')+';max-age=31536000;path=/;samesite=strict';tabs()}
-function tabs(){const at=$('nav')?.scrollTop??0;$('#tabs').replaceChildren(h('div',{class:'brand'},'\u2234 3rdI'),h('nav',{'aria-label':'Goals'},h('h2',{},'Goals'),...G.filter(x=>x===g||x.nodes[0].truth!=='proved').map(x=>h('button',x===g?{'aria-current':'page'}:{onclick:()=>show(x)},x.nodes[0].key))),
+const tab=(x,t)=>h('button',x===g?{'aria-current':'page'}:{onclick:()=>show(x)},t)
+function tabs(){const at=$('nav')?.scrollTop??0;$('#tabs').replaceChildren(h('div',{class:'brand'},'\u2234 3rdI'),h('nav',{'aria-label':'Goals'},...G.filter(p=>p.purpose).flatMap(p=>[h('h2',{},tab(p,'Purpose')),...ofState(p.state).filter(x=>x.id===g?.id||open(x)).map(x=>tab(x,x.key))]),...(loose().length||g?.all?[h('h2',{},h('button',g?.all?{'aria-current':'page'}:{onclick:()=>show(whole())},'Goals')),...loose().map(x=>tab(x,x.key))]:[])),
   ...(lost?[h('p',{id:'off'},'Not connected. Press VIEW in 3rdI.')]:[]),h('button',{class:'mode','aria-label':dark()?'Switch to light mode':'Switch to dark mode',onclick:()=>theme(!dark())},sign('moon','M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z'),sign('sun','M16.2 12a4.2 4.2 0 1 1-8.4 0a4.2 4.2 0 0 1 8.4 0Z','M12 2.6v2.4M12 19v2.4M21.4 12H19M5 12H2.6M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7M18.6 18.6l-1.7-1.7M7.1 7.1 5.4 5.4')));$('nav').scrollTop=at}
-function show(x){g=x;sel=hot=null;tabs();side();talk();drawMap();document.title=x.key+' · 3rdI';history.replaceState(null,'','#'+encodeURIComponent(x.id));post('watch',{state:x.state})}
+// a purpose holds every goal of its state; the goals of a state without one are loose, and are drawn together
+const open=x=>x.nodes[0].truth!=='proved',ofState=s=>G.filter(x=>x.state===s&&!x.purpose),loose=()=>G.filter(x=>open(x)&&!x.purpose&&!G.some(p=>p.purpose&&p.state===x.state))
+// every loose goal still open, as one drawing
+const ids=[],whole=()=>{const open=loose();const next=open.some(x=>x.next)?{next:open.flatMap(x=>x.next??[]).filter((x,i,l)=>l.findIndex(y=>y.key===x.key)===i).slice(0,3)}:{};return{all:true,...next,id:'goals',key:'Goals',states:[...new Set(open.map(x=>x.state))],nodes:open.flatMap(x=>{if(!ids.includes(x.id))ids.push(x.id);const r='g'+ids.indexOf(x.id);return x.nodes.map(n=>({...n,at:r+n.at.slice(1)}))})}}
+// the goal words are about: with all of them shown, the one the pressed step is in
+const about=()=>g?.all&&sel?ids[+rootOf(sel).slice(1)]:g?.id
+const watch=()=>post('watch',{states:g.states??[g.state]})
+function show(x){g=x;sel=hot=null;tabs();side();talk();drawMap();document.title=x.key+' · 3rdI';history.replaceState(null,'','#'+encodeURIComponent(x.id));watch()}
 // ---- 3rdI, live: the goals as it reads them, and the chat with Claude Code
 let lost=false,last='',said=[]
 const post=(to,o)=>fetch(to,{method:'POST',body:JSON.stringify(o)}).then(r=>r.ok,()=>false)
 const wanted=()=>{try{return decodeURIComponent(location.hash.slice(1))}catch{return''}}
 function goals(text){if(text===last)return;const now=JSON.parse(text);if(!now.length)return;last=text;G=now
-  const x=G.find(x=>x.id===(g?g.id:wanted()));if(!g||!x)return show(x??G[0])
+  const id=g?g.id:wanted(),x=id==='goals'&&loose().length?whole():G.find(x=>x.id===id);if(!g||!x)return show(x??G.find(x=>x.purpose)??G[0])
   // what is shown stays shown: the same step, by its name, and the same zoom
-  const key=sel&&g.nodes.find(n=>n.at===sel)?.key,same=JSON.stringify(x)===JSON.stringify(g);g=x;if(same)return tabs()
-  sel=key?g.nodes.find(n=>n.key===key)?.at??null:null;tabs();side();drawMap(true)}
-function talk(){const mine=said.filter(m=>m.goal===g?.id),wait=mine.length&&mine.at(-1).who==='you'
+  const key=sel&&g.nodes.find(n=>n.at===sel)?.key,same=JSON.stringify(x)===JSON.stringify(g),more=String(x.states)!==String(g.states);if(same)return tabs();g=x;if(more)watch()
+  sel=key?g.nodes.find(n=>n.key===key&&rootOf(n.at)===rootOf(sel))?.at??null:null;tabs();side();drawMap(true)}
+function talk(){const mine=said.filter(m=>m.goal===about()),wait=mine.length&&mine.at(-1).who==='you'
   $('#log').replaceChildren(...mine.flatMap(m=>[...(m.step?[h('p',{class:'on'},m.step)]:[]),h('p',{class:m.who},(m.who==='agent'?'ᗣ ':'')+m.text)]),...(wait?[h('p',{class:'on'},'ᗣ Claude Code is on it')]:[]))}
-addEventListener('hashchange',()=>{const x=G.find(x=>x.id===wanted());if(x&&x!==g)show(x)})
-$('#chat').onsubmit=async e=>{e.preventDefault();const t=$('#say'),text=t.value.trim();if(!text||!g)return;t.value='';if(!await post('say',{id:g.id,at:sel,text}))t.value=text}
+addEventListener('hashchange',()=>{const id=wanted(),x=id==='goals'&&loose().length?whole():G.find(x=>x.id===id);if(x&&x.id!==g?.id)show(x)})
+$('#chat').onsubmit=async e=>{e.preventDefault();const t=$('#say'),text=t.value.trim();if(!text||!g)return;t.value='';if(!await post('say',{id:about(),at:sel&&sel.replace(/^g\d*/,'g'),text}))t.value=text}
 $('#say').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#chat').requestSubmit()}else if(e.key==='Escape')e.target.blur()}
 let down=null
-const zoom=(f,cx=free[0],cy=free[1])=>{const w=Math.min(fit[2]*1.5,Math.max(fit[2]/8,view[2]*f)),r=w/view[2],hh=view[3]*r;view=[view[0]+(view[2]-w)*cx,view[1]+(view[3]-hh)*cy,w,hh];redraw()}
+const zoom=(f,cx=free[0],cy=free[1])=>{const w=Math.min(fit[2]*1.5,Math.max(fit[2]/8/Math.sqrt(roots().length),view[2]*f)),r=w/view[2],hh=view[3]*r;view=[view[0]+(view[2]-w)*cx,view[1]+(view[3]-hh)*cy,w,hh];redraw()}
 let due=0;const redraw=()=>{due||=requestAnimationFrame(()=>{due=0;if(g)drawMap(true)})};new ResizeObserver(redraw).observe(st)
 st.addEventListener('wheel',e=>{e.preventDefault();closePop();const r=st.getBoundingClientRect();if(e.ctrlKey||!e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX))zoom(Math.exp(e.deltaY*(e.ctrlKey?.01:.0015)),(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)},{passive:false})
 st.addEventListener('pointerdown',e=>{if(e.target.closest('#zoom'))return;down={x:e.clientX,y:e.clientY,v:[...view],moved:false,k:e.target.closest('[data-k]')?.dataset.k};closePop()})
@@ -189,6 +235,6 @@ $('#zi').onclick=()=>zoom(.75);$('#zo').onclick=()=>zoom(1.33);$('#zf').onclick=
 const kept=document.cookie.match(/(?:^|; )theme=(\w+)/)?.[1];if(kept?kept==='dark':matchMedia('(prefers-color-scheme:dark)').matches)document.documentElement.classList.add('dark')
 // a typeface that is not on this machine leaves the system's own
 await Promise.allSettled(['16px Synt','italic 16px Synt','12px Diatype','700 12px Diatype'].map(f=>document.fonts.load(f)))
-const live=new EventSource('events');live.addEventListener('goals',e=>goals(e.data));live.addEventListener('chat',e=>{said=JSON.parse(e.data);talk();const s=$('#side');s.scrollTop=s.scrollHeight})
-live.onopen=()=>{if(g)post('watch',{state:g.state});if(lost){lost=false;tabs()}};live.onerror=()=>{if(!lost){lost=true;tabs()}}
+const live=new EventSource('events');live.addEventListener('goals',e=>goals(e.data));live.addEventListener('chat',e=>{said=JSON.parse(e.data);talk();const s=$('#side');if($('#log').firstChild)s.scrollTop=s.scrollHeight})
+live.onopen=()=>{if(g)watch();if(lost){lost=false;tabs()}};live.onerror=()=>{if(!lost){lost=true;tabs()}}
 </script></html>

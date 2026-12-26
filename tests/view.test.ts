@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { goalsOf } from '../hooks/app'
-import { viewOf, sayText } from '../hooks/view'
+import { viewOf, sayText, withNext } from '../hooks/view'
 
 const p = (number: string, key: string, parent: string | null, o: Record<string, unknown> = {}) => ({ type: 'premise', key, number, parent, role: parent ? null : 'goal', truth: 'open', status: 'open',
   op: null, await: null, tasked_to: null, children: [] as string[], updated_at: '2026-12-01T00:00:00Z', ...o })
@@ -30,4 +30,16 @@ test('words written on the page name the step they are about, or the step a name
   expect(sayText(g!, 'g.1', 'hi')).toContain('discuss the goal "music" (state fs_1)')
   expect(sayText(g!, null, 'hi').startsWith('[3rdI discuss] ')).toBe(true)
   expect(sayText(g!, null, 'hi').endsWith('\n===\nhi')).toBe(true)
+  expect(sayText(['fs_1', 'fs_2'], null, 'hi')).toContain('discuss my goals (states fs_1, fs_2)')
+})
+test('a purpose is one tree, its goals round it by "and", with the next steps that are in it', () => {
+  const items = [p('1', 'Ada is a baker', null, { purpose: true, op: 'and', children: ['the oven is hot', 'the shop is open'] }),
+    p('1.1', 'the oven is hot', 'Ada is a baker', { role: 'goal', await: 'authority' }), p('1.2', 'the shop is open', 'Ada is a baker', { role: 'goal', truth: 'proved' })]
+  const top = goalsOf('fs_1', items as never), [g, oven, shop] = viewOf('fs_1', items, [...top, ...top[0]!.goals!])
+  expect([g!.purpose, g!.nodes.map(n => [n.at, n.key, n.op])]).toEqual([true, [['g', 'Ada is a baker', 'and'], ['g.1', 'the oven is hot', null], ['g.2', 'the shop is open', null]]])
+  expect(oven!.purpose).toBe(undefined)
+  const next = [{ key: 'the oven is hot', do: 'Light it', frees: 'Bread' }]
+  expect([g, oven, shop].map(x => withNext(x!, next).next?.length)).toEqual([1, 1, 0])
+  expect('next' in withNext(g!, null)).toBe(false)
+  expect(sayText(g!, null, 'hm').includes('my purpose "Ada is a baker" (state fs_1)')).toBe(true)
 })
