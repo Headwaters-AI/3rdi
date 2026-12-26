@@ -2,6 +2,18 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.17.0
+
+- A face can have a purpose: the one statement all its goals serve. It is the line on the face's card, and what others see when you share it.
+- The pen on that line opens PURPOSE. Press CHAT to change it with your agent, who goes through the goals with you before anything is written.
+- The GOALS tab is now STATE: the map of everything under the purpose, then NEXT STEPS, then the goals. NEXT STEPS is at most three things, the ones that set the most free. Your agent chooses them again as your goals change, on a face with SOME or FULL trust. Needs hwai 0.3.31.
+- FACES and TEAMS show the purpose and its map. Hover a goal for its name, press it to open it.
+- ◔ VIEW on a purpose opens one map of it in your browser, with your goals around it and the next steps beside it.
+- Trust is a sign: ᗣ ∅ for none, ᗣ ♡ for some, ᗣ ♥ for full. It shows on every face's card, and is changed on an opened face, beside SHARE.
+- Any face with goals and SOME or FULL trust can learn at night, not only ~me.
+- A shared face says so in blue, and a public one has a blue outline.
+- When something you press on a feed does not work, it says so as an error you can dismiss.
+
 ## 0.16.0
 
 - VIEW, beside CHAT on a goal, opens the goal's map in your browser: every step drawn as a circuit, with what is done, open, waiting and blocked on you. Press a step to see its details and what is under it.

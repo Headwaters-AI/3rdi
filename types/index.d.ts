@@ -5,6 +5,8 @@ export type BlockNode = { number: string; key: string; truth: 'proved' | 'workin
   draft?: string }
 export type FeedRow = { feed: string; title: string; blurb: string; problem: string | null
   status: 'new' | 'skipped' | 'connected' | 'running' | 'paused' | 'done' | 'disabled' | 'error'; phase: number; pct: number; note: string
+  /** the note says something the person pressed did not work: shown as an error, until dismissed or the next note */
+  failed?: boolean
   /** findings the last sync wrote to the state, for the goal step's note */
   found?: number
   /** the same, kept when the feeds are read again: which boxes show the goal step */
@@ -51,14 +53,24 @@ export type GoalInfo = { state: string; key: string; number: string; premises: n
   parts?: { key: string; ask: boolean; depth: number }[]; active: { who: string; on: string; color: string }[]
   /** blocked: what needs the person now */
   waits: Wait[]
+  /** the state's purpose: how many goals it has */
+  purpose?: number
+  /** those goals, each as if it stood alone */
+  goals?: GoalInfo[]
   /** waiting: what needs someone else, or the person but not before `from` */
   later: Wait[] }
+/** one of the few things worth asking the person for: the step, what to do, and what it sets free */
+export type Help = { key: string; do: string; frees: string; minutes?: number; cost?: string; needs?: string }
+/** a step blocked on the person, as `hwai state:leverage` gives it */
+export type Ask = { key: string; score: number; closes: string[]; frees: string[]; hands_over: { key: string; steps: number } | null; goals: { key: string }[] }
 export type Hit = { alias: string; owner: string; name: string; specialty: string; description: string; fit?: number }
 export type FaceInfo = { alias: string; name: string; specialty: string; stateId: string | null; shared: string[]; published?: boolean; goals: GoalInfo[]
   /** the face's tags (hwai face:edit --tag) */
   tags?: string[]
   /** what the list already says of it, so opening it draws at once: its description, attributes and lock */
-  description?: string; attributes?: Record<string, string>; locked?: boolean }
+  description?: string; attributes?: Record<string, string>; locked?: boolean
+  /** how far agents may rely on it (none, some, full); absent until it is known */
+  trust?: string }
 // a team (a group of kind "team"): its faces, shared with its members, and the states it owns with their goals
 export type TeamFace = { uid: string; alias: string; mine: boolean }
 export type TeamInfo = { id: string; name: string; description?: string | null; faces: TeamFace[]
@@ -87,7 +99,7 @@ export type App = {
   about: { name: string; age: string; gender: string }
   // trust, fidelity and tests: absent until the face is read (hwai face:get)
   face: { specialty: string; description: string; attributes: Record<string, string>; locked?: boolean; trust?: string; fidelity?: number | null; tests?: number } | null
-  faceBox?: 'trust' | 'fidelity' | null   // the box open under the opened face's card (SHARE has its own)
+  faceBox?: 'trust' | 'fidelity' | 'purpose' | null   // the box open under the opened face's card (SHARE has its own)
   /** the open face's settings box (the gear): lock, delete (asked twice) */
   faceSettings?: { alias: string; tab?: 'details' | 'tags' | 'teams' | 'admin'; confirmDelete?: boolean; edit?: boolean } | null
   feeds: FeedRow[]
@@ -99,6 +111,8 @@ export type App = {
   open: { state: string; number: string; key?: string } | null
   /** each state's #things: where each lives, and the premises that name it */
   things?: Record<string, Thing[]>
+  /** for each state, what helps most now: an agent's choice (picks), or the calculated order (asks) */
+  next?: Record<string, { picks?: Help[]; asks?: Ask[] }>
   selected: string | null
   sources: Source[]
   filter: 'goals' | 'faces' | 'teams' // home: the faces with goals as boards, every face as a card, or each team with its goals and faces

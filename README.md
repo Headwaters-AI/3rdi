@@ -40,7 +40,7 @@ claude --plugin-dir ./3rdi
 | `hooks/art.ts` | the logo and title, made by `tools/gen.py` |
 | `types/index.d.ts` | the mod's state contract |
 | `tests/` | `claude plugin test .` |
-| `skills/` | the skills 3rdI's buttons start (`[3rdI task]`, `[3rdI unblock]`, `[3rdI discuss]`); the steps they follow are in the Headwaters skill's references |
+| `skills/` | the skills 3rdI's buttons start (`[3rdI task]`, `[3rdI unblock]`, `[3rdI discuss]`, `[3rdI purpose]`); the steps they follow are in the Headwaters skill's references |
 
 ## Checks
 

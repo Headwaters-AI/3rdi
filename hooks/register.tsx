@@ -673,8 +673,8 @@ export const register: Register = on => {
       if (onFeeds) void enterApp($, ctxOf())
     }
     const chip = (key: string, name: string, kind: 'primary' | 'secondary', press?: () => unknown) => {
-      // The one Enter would press is teal. The terminal inverts a focused button, so it is drawn
-      // inverted already (teal letters on dark) and shows as teal ground, dark letters.
+      // The one Enter would press is yellow. The terminal inverts a focused button, so it is drawn
+      // inverted already (yellow letters on dark) and shows as yellow ground, dark letters.
       const lit = ring === key && e.props.isFocused === true
       const { bg, fg } = lit ? { bg: pal.button.active.fg, fg: pal.button.active.bg } : pal.button[kind]
       return (
@@ -1399,7 +1399,7 @@ export const register: Register = on => {
         sky1(); sky1()
         say('p', 'Please choose your Headwaters plan now.')
         sky1()
-        // a card per plan: its SELECT button chooses it; the chosen one's edge, name and price are teal
+        // a card per plan: its SELECT button chooses it; the chosen one's edge, name and price are yellow
         const pick = await read($, chosen)
         for (const x of PLANS) {
           const about = (x.about ? wrap(x.about, w - 4) : [])
@@ -1946,8 +1946,8 @@ export const PAL: Palette = {
   button: { primary: { bg: '#c9c9cb', fg: '#111111' }, secondary: { bg: '#5e5f62', fg: '#f2f2f2' },
   // a button that cannot be pressed yet: barely off the ground
   dim: { bg: '#2c2d31', fg: '#6a6b70' },
-  // the button Enter would press: hwai's teal
-  active: { bg: '#4cc9d6', fg: '#0e1012' } },
+  // the button Enter would press: 3rdI's yellow
+  active: { bg: '#c8ff37', fg: '#0e1012' } },
   dots: [
     ramp([0x3a, 0x3b, 0x3f], [0xe2, 0xe3, 0xe6]),
     ramp([0x2a, 0x45, 0x49], [0x7c, 0xc2, 0xc9]),  // hwai's teal (#4cc9d6), muted
