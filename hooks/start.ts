@@ -4,8 +4,8 @@
 import { draw, TRUTH_COLOR, type BlockNode, type Seg } from './blocks'
 import type { Entry } from './hopper'
 import { air, isAir } from './sky'
-import { breath, flightMs, mix, rainFrom, raining, wayTo, WET, wetAir, wetCells, type Spot } from './weather'
-import { AGENT, atWork, btn, g, K, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
+import { BITE_MS, breath, flightMs, mix, rainFrom, raining, stepsOf, typed, wayTo, WET, wetAir, wetCells, type Bite, type Spot } from './weather'
+import { AGENT, atWork, btn, g, K, muted, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
 
 const sp = (n: number): Row => (n > 0 ? [{ t: ' '.repeat(n) }] : [])
 export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floor((n - width(r)) / 2)); return pad([...sp(l), ...r], n) }
@@ -70,11 +70,11 @@ const mapAt = (t: number): Cell[][] => { if (KEPT?.tick !== t) KEPT = { tick: t,
 const offset = (w: number, seen: number) => ({ dx: Math.floor((W - w) / 2), dy: seen >= H ? Math.floor((H - seen) / 2) : Math.max(0, Math.min(H - seen, 21 - Math.floor(seen / 2))) })
 
 // ---- the opening: empty clouds, rain from the feeds, then the goals are made one after another, the middle one first.
-// A ghost comes down and eats its way out from the goal's middle: each bite of cloud becomes what the goal has there, a
+// A ghost comes down and eats its way over the goal's place row by row, as a typewriter goes: each bite of cloud becomes what the goal has there, a
 // letter, a block, a diamond, all of it still open. Then its agents come down, each to its own step, and turn that into
 // their colour bite by bite, and stay at work on it. Only then does the next goal begin. It runs once, while the first
 // screen is looked at; then the map is as it stays
-const FIRST = 2800, BITE = 24, HUE = 75
+const FIRST = 2800, HUE = 75
 type Trip = { color: string; at: number[]; way: Spot[] }
 type Task = { of: number; node: string; from: number; to: number }
 type Plan = { born: Float64Array; hued: Float64Array; task: (Task | undefined)[]; trips: Trip[]; tasks: Task[]; ends: number[]; end: number }
@@ -89,34 +89,25 @@ const planOf = (w: number, h: number): Plan => {
   let T = FIRST
   for (const [of, [, cx, cy, , , color, steps]] of GOALS.entries()) {
     // each goal goes a little faster than the one before
-    const quick = Math.min(2.6, 1 + of * 0.3), cells: Spot[] = [], hidden: number[] = []
+    const quick = Math.min(1.7, 1 + of * 0.12), cells: Spot[] = [], hidden: number[] = []
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (map[y]![x]?.of === of) {
       const X = x - dx, Y = y - dy
       if (X >= 0 && X < w && Y >= 0 && Y < h) cells.push({ x: X, y: Y }); else hidden.push(y * W + x)
     }
     // down from the top to the first cell, around the goals that stand
     const down = (x: number, to: Spot): Spot[] => { const at = Math.max(0, Math.min(w - 2, x)); return [{ x: at, y: -1 }, ...wayTo(w, h, { x: at, y: 0 }, { x: Math.min(w - 2, to.x), y: to.y }, (q, r) => { const z = map[r + dy]?.[q + dx]; return z && z.of < of ? 30 : 1 })] }
-    // one trip: the way down, then every bite in turn, two cells wide; a gap between two bites takes its time to cross
-    const trip = (hue: string, start: number, x: number, bites: Spot[][], step: number, eaten: (c: Spot, at: number) => void): number => {
-      const way = down(x, bites[0]![0]!), fly = flightMs(way) / quick, at = way.map((_, i) => start + fly * i / way.length)
-      let t = start + fly, was = bites[0]![0]!
-      for (const b of bites) {
-        const p = { x: Math.min(w - 2, b[0]!.x), y: b[0]!.y }, n = Math.min(6, Math.max(1, Math.round(far(was, p))))
-        for (let i = 1; i < n; i++) { way.push({ x: Math.round(was.x + (p.x - was.x) * i / n), y: Math.round(was.y + (p.y - was.y) * i / n) }); at.push(t); t += step / quick }
-        way.push(p); at.push(t)
-        for (const c of b) eaten(c, t)
-        t += step / quick; was = p
-      }
+    // one trip: the way down, then every bite in turn
+    const trip = (hue: string, start: number, x: number, bites: Bite[], step: number, eaten: (c: Spot, at: number) => void): number => {
+      const way = down(x, bites[0]!), fly = flightMs(way) / quick, at = way.map((_, i) => start + fly * i / way.length)
+      let t = start + fly
+      for (const b of bites) { way.push({ x: b.x, y: b.y }); at.push(t); for (const c of b.eats) eaten(c, t); t += step / quick }
       plan.trips.push({ color: hue, at: [...at, t], way })
       return t
     }
     const bitesOf = (cs: Spot[]): Spot[][] => { const by = new Map<string, Spot[]>(); for (const c of cs) { const k = `${Math.floor((c.x + dx - cx) / 2)}|${c.y}`; by.set(k, [...(by.get(k) ?? []), c]) } return [...by.values()] }
     const cell = (c: Spot) => (c.y + dy) * W + c.x + dx
     if (cells.length) {
-      // out from the middle, ring by ring
-      const mid0 = { x: cx - dx, y: cy - dy }, ring = (b: Spot[]) => Math.round(far(b[0]!, mid0)), turn = (b: Spot[]) => Math.atan2(b[0]!.y - mid0.y, (b[0]!.x - mid0.x) / 2)
-      const bites = bitesOf(cells).map(b => ({ b, r: ring(b), a: turn(b) })).sort((p, q) => p.r - q.r || p.a - q.a).map(x => x.b)
-      T = trip(K.wait, T, w - 6, bites, BITE, (c, t) => { plan.born[cell(c)] = t }) + 250
+      T = trip(K.wait, T, w - 6, typed(cells, w), BITE_MS, (c, t) => { plan.born[cell(c)] = t }) + 250
     }
     for (const k of hidden) plan.born[k] = T
     const works = nodesOf(steps, color).filter(n => n.sprite)
@@ -128,7 +119,7 @@ const planOf = (w: number, h: number): Plan => {
         // from the top of its step, always to the nearest bite left
         const left = bitesOf(mine), bites = [left.splice(left.reduce((b, x, i) => x[0]!.y < left[b]![0]!.y ? i : b, 0), 1)[0]!]
         while (left.length) { const p = bites[bites.length - 1]![0]!; bites.push(left.splice(left.reduce((b, x, i) => far(x[0]!, p) < far(left[b]![0]!, p) ? i : b, 0), 1)[0]!) }
-        task.to = trip(n.sprite!.color, task.from, Math.round(w * (k + 1) / (works.length + 1)), bites, HUE, (c, t) => { plan.hued[cell(c)] = t; plan.task[cell(c)] = task })
+        task.to = trip(n.sprite!.color, task.from, Math.round(w * (k + 1) / (works.length + 1)), stepsOf(bites, w), HUE, (c, t) => { plan.hued[cell(c)] = t; plan.task[cell(c)] = task })
       }
       plan.tasks.push(task); done = Math.max(done, task.to)
     }
@@ -191,7 +182,7 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
 // what a feed can be: mail, messages, time, code, notes, money, design, work chat, files
 const SHOWN = ['GMAIL', 'SIGNAL', 'CALENDAR', 'GITHUB ISSUES', 'NOTION', 'STRIPE', 'FIGMA', 'SLACK', 'GOOGLE DRIVE']
 /** our name and example feeds, as Home's own top line shows them: nothing here can be pressed yet */
-export const exampleLine = (w: number, tick = 0, at = Infinity, now?: number, h = 0): Row[] => {
+export const exampleLine = (w: number, tick = 0, at = Infinity, now?: number, h = 0, again?: () => unknown): Row[] => {
   // the agents of the goals that stand, and the ghosts on their way to build one
   const plan = at < Infinity && h > 1 ? planOf(w, h) : null, going = !!plan && at < plan.end
   const work = !plan || !going ? GOALS.reduce((n, x) => n + x[6].split('t').length - 1, 0)
@@ -199,7 +190,8 @@ export const exampleLine = (w: number, tick = 0, at = Infinity, now?: number, h 
   const wets = going ? [0, 3, 5].map(k => k + 2 * Math.floor(at / 2100)) : []
   const end = [...g(going ? 'syncing 3' : 'in 4m', K.dim), ...sp(3), ...(work ? atWork(work, tick) : sp(3))]
   const row: Row = [...sp(2), ...g('∴ 3rdI', K.bright, true), ...sp(2)]
-  const room = w - 3 - width(end) - 10, places: { id: string; x: number; w: number }[] = []
+  // room for the longest it says at the right, so the feeds stay as they are when the sync ends
+  const room = w - 3 - 16 - 4, places: { id: string; x: number; w: number }[] = []
   for (const f of SHOWN) { if (width(row) + f.length + 3 > room) break; places.push({ id: `open:${f}`, x: width(row), w: f.length + 2 }); row.push(...g(` ${f} `, K.dim, true, K.field), ...sp(1)) }
   // three at a time rain, each lit as a feed that syncs is
   const from = places.length ? places.filter((_, i) => wets.some(k => k % places.length === i)) : []
@@ -208,7 +200,8 @@ export const exampleLine = (w: number, tick = 0, at = Infinity, now?: number, h 
     const k = breath(now)
     for (const p of from) for (const s of row) if (s.t === ` ${p.id.slice(5)} `) { s.fg = mix(K.text, '#ffffff', k); s.bg = mix(K.field, WET, 0.12 + 0.3 * k) }
   }
-  row.push(...g(' ... ', K.dim, true, K.field), ...sp(1), ...g(' ↺ ', K.dim, true, K.field))
+  // ↺ plays it all again
+  row.push(...(again ? muted('login-again', '↺', again).map(x => ({ ...x, name: 'Play it again' })) : g(' ↺ ', K.dim, true, K.field)))
   return [[], pad([...pad(row, w - 2 - width(end)), ...end], w)]
 }
 /** `box` laid over `rows`, its top left corner at (x, y). What is under it is a picture: nothing there is pressed */
@@ -239,10 +232,10 @@ export const askPage = (title: string, body: Row[], cols: number, rows: number, 
   return over([...exampleLine(cols, 0, at, undefined, seen), ...grownMap(cols, Math.max(0, rows - 2), 0, seen, at)], box, Math.floor((cols - w) / 2), Math.max(2, Math.floor((rows - box.length) / 2)), cols)
 }
 /** the first screen: the map, the tagline, LOGIN and SIGN UP */
-export const welcomePage = (cols: number, rows: number, tick: number, login: Row, signup: Row, said: string | null, at = Infinity, now?: number): Row[] => {
+export const welcomePage = (cols: number, rows: number, tick: number, login: Row, signup: Row, said: string | null, at = Infinity, now?: number, again?: () => unknown): Row[] => {
   const foot: Row[] = [[], ...TAGLINE.map(t => mid(g(t, K.wait, true), cols)), said ? mid(g(said, K.alert), cols) : [], mid([...login, ...sp(7), ...signup], cols), []]
   const h = Math.max(0, rows - 2 - FOOT)
-  return [...exampleLine(cols, tick, at, now, h), ...grownMap(cols, h, tick, h, at, now), ...foot]
+  return [...exampleLine(cols, tick, at, now, h, again), ...grownMap(cols, h, tick, h, at, now), ...foot]
 }
 /** the one line 3rdI speaks on, at the foot of a page */
 export const noteLines = (text: string, w: number): Row[] => wrap(text, Math.min(104, w - 4)).map(l => mid(g(l, K.accent), w))

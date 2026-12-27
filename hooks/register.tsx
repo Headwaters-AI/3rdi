@@ -395,7 +395,7 @@ export const register: Register = on => {
     if (where === 'login') await read($, fast)
     const now = Date.now()
     if (where === 'login') return drawn('page-welcome', welcomePage(cols, rows, await read($, anim),
-      wide('login', doing === 'login' ? 'Waiting…' : 'Login', false, signIn), wide('signup', 'Sign up', true, go('signup')), said, opening(now), now))
+      wide('login', doing === 'login' ? 'Waiting…' : 'Login', false, signIn), wide('signup', 'Sign up', true, go('signup')), said, opening(now), now, async () => { replay(); await update($, fast, n => n + 1) }))
 
     if (where === 'signup') {
       const f = typed, gens = await read($, gen), found = await read($, checked)

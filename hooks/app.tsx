@@ -13,7 +13,7 @@ import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_H
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
 import { isAir } from './sky'
-import { alongAt, breath, flightMs, glowOf, landOn, mix, BUILD_MS, rainFrom, raining, SPREAD_MS, wayTo, wetAir, wetCells, WET, type Spot } from './weather'
+import { alongAt, breath, flightMs, glowOf, landOn, mix, BITE_MS, rainFrom, raining, SPREAD_MS, typed, wayTo, wetAir, wetCells, WET, type Spot } from './weather'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
 // unring: no button looks focused (after a box that held the focus closes, the ring lands on whatever is near)
@@ -300,7 +300,7 @@ export const atWork = (n: number, tick: number): Row => g(`${Math.floor(tick / 2
 export const agentBtn = (key: string, label: string, on: () => unknown): Row => btn(key, `${AGENT} ${label}`, false, on, label)
 // UNBLOCK drafts a message to the agent, so it has the ghost too, on the blocked yellow
 const unblockBtn = (key: string, on: () => unknown, name = 'Unblock'): Row => btn(key, `${AGENT} Unblock`, false, on, name, false, K.ink, K.wait)
-const muted = (key: string, label: string, on: () => unknown): Row => [{ t: ` ${label.toUpperCase()} `, fg: K.dim, bg: K.field, b: true, k: key, on, name: label }]
+export const muted = (key: string, label: string, on: () => unknown): Row => [{ t: ` ${label.toUpperCase()} `, fg: K.dim, bg: K.field, b: true, k: key, on, name: label }]
 const link = (key: string, t: string, fg: string, on: () => unknown, b = false): Row => [{ t, fg, b, k: key, on, name: t.trim() }]
 // what a premise names: #things and @owner~faces, as the server reads them (utils/mentions.py)
 const NAMED_RE = /(?<![\w#&/@~])(#[A-Za-z][A-Za-z0-9._-]*|@[A-Za-z0-9._-]+~[A-Za-z0-9._-]+)/g
@@ -476,10 +476,15 @@ let LOW: Row[] = []                                   // what Home last drew und
 let LOOK: { was: View | null | undefined; v: View } | null = null
 // the proposals already seen, and when a sync (reading, then writing goals) was last under way
 let SEEN_CHANGES: Set<string> | null = null, SYNCED_AT = 0
-export const launch = (btn: string, state: string, key: string, goal = false, now = Date.now()) => { if (LOW.some(r => r.some(x => x.k === btn))) FLIGHT = { btn, state, key, goal, asked: now, low: LOW } }
-const spreadOf = (f: Flight) => f.goal ? BUILD_MS : SPREAD_MS
+export const launch = (btn: string, state: string, key: string, goal = false, now = Date.now()) => {
+  if (!LOW.some(r => r.some(x => x.k === btn))) return
+  if (FLIGHT?.goal) BUILDS.push({ state: FLIGHT.state, key: FLIGHT.key, t0: now })      // one still on its way builds from now
+  FLIGHT = { btn, state, key, goal, asked: now, low: LOW }
+}
+// the goals being made on Home's map: accepted, and their ghost there since `t0`. What it has not come by yet is still clouds
+let BUILDS: { state: string; key: string; t0: number }[] = []
 /** does Home's map move now more than its ghosts do: it is then drawn more often */
-export const lively = (now = Date.now()): boolean => now - DRAWN_AT < 1000 && (raining(now) || !!FLIGHT)
+export const lively = (now = Date.now()): boolean => now - DRAWN_AT < 1000 && (raining(now) || !!FLIGHT || BUILDS.length > 0)
 let DRAWN_AT = 0                                      // when Home was last drawn: on any other page nothing is drawn faster
 // a drawn map without its empty rows above and below
 const trimmed = (lines: ReturnType<typeof drawBlocks>['lines']) => {
@@ -646,6 +651,8 @@ const stepAt = (goals: readonly GoalInfo[], key: string): OnMap | undefined => {
   return undefined
 }
 const within = (z: Cell, t: OnMap) => z.goal === t.goal && z.node !== undefined && (!t.n || z.node === t.n || z.node.startsWith(`${t.n}.`))
+const ofGoal = (z: Cell, t: OnMap) => t.n ? within(z, t) : z.goal === t.goal
+const cellsIn = (win: Cell[][], t: OnMap): Spot[] => win.flatMap((r, y) => r.flatMap((z, x) => ofGoal(z, t) && !isAir(z) ? [{ x, y }] : []))
 // where it works: under its walking ghost, else on any cell of it
 const spotIn = (win: Cell[][], t: OnMap): Spot | undefined => {
   let any: Spot | undefined
@@ -1514,7 +1521,7 @@ async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss'
     ? await hwaiPressed($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])  // spawning takes no --said (the server refuses one on a proposal)
     : await hwaiPressed($, ['state:delete', y.key, '--state-id', y.state])
   await update($, app, x => ({ ...x, busy: null, error: r.ok ? null : r.error, ...(r.ok && act === 'dismiss' ? { rejected: (x.rejected ?? 0) + 1 } : {}) }))
-  if (act === 'spawn' && !r.ok) { FLIGHT = null; await take(false) }
+  if (act === 'spawn' && !r.ok) { FLIGHT = null; BUILDS = BUILDS.filter(b => b.key !== y.key); await take(false) }
   await reloadGoals($, c, y.state)
   TAKEN.get(y.state)?.delete(y.key)
 }
@@ -3568,14 +3575,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const slot: Row[] = said.length || !live.length ? said : ill.length ? sick : key0
     const low0: Row[] = [...slot, ...(slot.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
     // a flight that found no way in time, or is over, gives the page back
-    if (FLIGHT && (FLIGHT.state !== sid || (FLIGHT.t0 === undefined ? now - FLIGHT.asked > 1500 : now - FLIGHT.t0 > FLIGHT.ms! + spreadOf(FLIGHT)))) FLIGHT = null
+    if (FLIGHT?.goal && FLIGHT.t0 !== undefined && now - FLIGHT.t0 >= FLIGHT.ms!) { BUILDS.push({ state: FLIGHT.state, key: FLIGHT.key, t0: FLIGHT.t0 + FLIGHT.ms! }); FLIGHT = null }
+    if (FLIGHT && (FLIGHT.state !== sid || (FLIGHT.t0 === undefined ? now - FLIGHT.asked > 1500 : now - FLIGHT.t0 > FLIGHT.ms! + SPREAD_MS))) FLIGHT = null
     const fly = FLIGHT, low: Row[] = fly ? held0(fly) : low0
     if (!fly) LOW = low0
 
     // the map takes what is left
     // (with no goal there is no map: the first goals need only the room they take)
     const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - (live.length ? 3 : 2)), W = C
-    const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
+    const goals = [...live].sort((p, q) => p.key.localeCompare(q.key)), makers: (Spot & { i: number })[] = []
     const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, H, z0)
     if (!goals.length) {
       // what the sync has found, from the first find until the goals made from it are there
@@ -3626,10 +3634,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const glows = [...new Set((cs ?? []).flatMap(x => x.goal && glowOf(x.goal, now) > 0 ? [x.goal] : []))].flatMap(key => { const t = stepAt(goals, key); return t ? [{ ...t, k: glowOf(key, now) }] : [] })
       // the ghost's way: from its button straight up to the map, then around every goal but its own, to where it will work
       if (fly && fly.t0 === undefined && to && (fly.goal || to.color)) {
-        const end = (fly.goal ? middleIn : spotIn)(win, to), r0 = low.findIndex(r => r.some(x => x.k === fly.btn)), row = low[r0]
+        const end = fly.goal ? typed(cellsIn(win, to), W)[0] : spotIn(win, to), r0 = low.findIndex(r => r.some(x => x.k === fly.btn)), row = low[r0]
         if (end && row) {
           const bx = Math.min(W - 2, row.slice(0, row.findIndex(x => x.k === fly.btn)).reduce((n, x) => n + width([x]), 0) - 1)
-          const mine = (x: number, y: number) => fly.goal ? win[y]![x]!.goal === to.goal : within(win[y]![x]!, to)
+          const mine = (x: number, y: number) => fly.goal ? ofGoal(win[y]![x]!, to) : within(win[y]![x]!, to)
           const cost = (x: number, y: number) => isAir(win[y]![x]!) && (x + 1 >= W || isAir(win[y]![x + 1]!)) || mine(x, y) ? 1 : win[y]![x]!.goal === to.goal ? 3 : 40
           const up = Array.from({ length: r0 + 1 }, (_, i): Spot => ({ x: bx, y: H + 1 + r0 - i }))
           fly.way = [...up, ...wayTo(W, H, { x: bx, y: H - 1 }, { x: Math.min(end.x, W - 2), y: end.y }, cost)]
@@ -3640,13 +3648,24 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const at1 = fly?.way && !landed ? alongAt(fly.way, gone1 / fly.ms!) : -1, end1 = fly?.way?.[fly.way.length - 1]
       // where it has just been the clouds are eaten, and close again behind it
       const eaten = new Set(at1 < 0 ? [] : fly!.way!.slice(Math.max(0, at1 - 9), at1 + 1).flatMap(p => [`${p.x}:${p.y}`, `${p.x + 1}:${p.y}`]))
-      const spot = to && map.places[to.goal], wideAs = fly?.goal && spot ? Math.hypot(spot.w / 4.2, spot.h / 2) + 1 : Math.max(8, W / 3)
-      const reach = landed ? ((gone1 - fly!.ms!) / spreadOf(fly!)) * wideAs : -1
+      const reach = landed ? ((gone1 - fly!.ms!) / SPREAD_MS) * Math.max(8, W / 3) : -1
+      // each goal being made: what its ghost has not eaten yet, and where the ghost is
+      const unmade = new Set<number>()
+      if (fly?.goal && to) for (const c of cellsIn(win, to)) unmade.add(c.y * W + c.x)
+      BUILDS = BUILDS.filter(b => {
+        const t = b.state === sid ? stepAt(goals, b.key) : undefined
+        if (!t) return now - b.t0 < 3000
+        const bites = typed(cellsIn(win, t), W), i = Math.floor((now - b.t0) / BITE_MS)
+        if (i >= bites.length) return false
+        for (const q of bites.slice(i + 1)) for (const c of q.eats) unmade.add(c.y * W + c.x)
+        for (const q of bites.slice(Math.max(0, i - 5), i)) { eaten.add(`${q.x}:${q.y}`); eaten.add(`${q.x + 1}:${q.y}`) }
+        makers.push({ ...bites[i]!, i })
+        return true
+      })
       const dressed = new Map<unknown, Map<string, object>>()
       const dress = (z: Cell, x: number, y: number): Cell => {
         let fg = z.color, bg = z.bg, text = z.text
-        // a goal is not there until the ghost is: it is built from its middle out, clouds until then
-        if (fly?.goal && to && z.goal === to.goal && !(end1 && Math.hypot((x - end1.x) / 2.1, y - end1.y) <= reach)) return { text: ' ' }
+        if (unmade.has(y * W + x)) return { text: ' ' }
         // its step takes its colour only when the ghost gets there, from where it lands
         if (fly && !fly.goal && to?.color) {
           const hue = to.color
@@ -3669,7 +3688,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         for (let i = x; i < x + n;) { let q = i; const e0 = eaten.has(`${i}:${y}`); while (q < x + n && eaten.has(`${q}:${y}`) === e0) q++; row.push(...(e0 ? sp(q - i) : wetAir(wet, i, y, q - i, corner.x, corner.y).map(z => ({ t: z.text, fg: z.color })))); i = q }
         return row
       }
-      const drawn = (fly || glows.length ? win.map((r, y) => r.map((z, x) => isAir(z) ? z : dress(z, x, y))) : win).map((cells, i): Row => {
+      const drawn = (fly || glows.length || unmade.size ? win.map((r, y) => r.map((z, x) => isAir(z) ? z : dress(z, x, y))) : win).map((cells, i): Row => {
         const row: Row = []
         for (let x = 0; x < cells.length;) {
           const z = cells[x]!, y = goalOf(z)
@@ -3703,6 +3722,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const i = alongAt(fly.way, (now - fly.t0) / fly.ms!), p = fly.way[i]!, y = m0 - H + p.y
       if (out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(i / 2) % 2 ? AGENT : 'ᗧ'} `, fly.hue!, true))
     }
+    for (const p of makers) { const y = m0 - H + p.y; if (out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(p.i / 4) % 2 ? AGENT : 'ᗧ'} `, K.wait, true)) }
   }
   // a step blocked on the person, and the goal it is in
   const waitAt = (key: string) => eachGoal(a.faces.flatMap(f => f.goals)).flatMap(y => y.waits.filter(q => q.what === key).map(q => ({ y, q })))[0]

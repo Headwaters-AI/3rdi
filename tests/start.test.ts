@@ -34,26 +34,26 @@ const shot = (t0: number, ms: number) => {
 test('the first screen opens on empty clouds and rain; the first goal is eaten out of them bite by bite, then its agents come and colour it, and only then comes the next', () => {
   replay()
   const t0 = Date.now() + 9e7, log: ReturnType<typeof shot>[] = []
-  for (let ms = 0; ms < 40_000 && (log[log.length - 1]?.up.length ?? 0) < 2; ms += 174) log.push(shot(t0, ms))
-  const early = log[9]!
+  for (let ms = 0; ms < 60_000 && (log[log.length - 1]?.up.length ?? 0) < 2; ms += 261) log.push(shot(t0, ms))
+  const early = log[6]!
   expect([early.n, early.up.length, early.ghosts, /[⡇⠇]/.test(early.ls.join('')), early.ls[1]!.includes('syncing 3')]).toEqual([0, 0, 0, true, true])
   // `built`: the first frame with all of it there; `lit`: the first with a colour; `next`: the first with more than it has
-  const most = Math.max(...log.slice(0, -12).filter(x => x.up.length === 1 && x.lit === 0).map(x => x.n)), built = log.findIndex(x => x.n === most), lit = log.findIndex(x => x.lit > 0)
-  expect([built > 40, lit > built]).toEqual([true, true])
+  const most = Math.max(...log.slice(0, -8).filter(x => x.up.length === 1 && x.lit === 0).map(x => x.n)), built = log.findIndex(x => x.n === most), lit = log.findIndex(x => x.lit > 0)
+  expect([built > 30, lit > built]).toEqual([true, true])
   // it never jumps, and until it is built only its maker is there
   for (let i = 1; i <= built; i++) expect([i, log[i]!.n - log[i - 1]!.n < 45, log[i]!.ghosts <= 1]).toEqual([i, true, true])
   // the colour grows, and is all there before the next goal has its name
   const full = Math.max(...log.map(x => x.lit)), done = log.findIndex(x => x.lit >= full - 8)
-  expect([full > 40, done > lit + 5, done < log.length - 5]).toEqual([true, true, true])
+  expect([full > 40, done > lit + 3, done < log.length - 3]).toEqual([true, true, true])
   replay()
 })
 test('the goals of the first screen come in their order, one at a time, and it ends on the map it always was', () => {
   replay()
   const t0 = Date.now() + 2e8, seen: string[][] = []
   let ms = 0
-  for (; ms < 150_000 && (ms < 3000 || playing(t0 + ms)); ms += 870) seen.push(shot(t0, ms).up)
+  for (; ms < 200_000 && (ms < 3000 || playing(t0 + ms)); ms += 870) seen.push(shot(t0, ms).up)
   for (let i = 1; i < seen.length; i++) expect(seen[i]!.length - seen[i - 1]!.length <= 1).toBe(true)
-  expect([seen[seen.length - 1], ms < 90_000]).toEqual([NAMES, true])
+  expect([seen[seen.length - 1], ms < 150_000]).toEqual([NAMES, true])
   const bare = (ls: string[]) => ls.map(l => l.replace(/[\u2800-\u28ff]/g, ' ')), full = bare(text(welcomePage(110, 50, 0, L, L, null)))
   expect([bare(shot(t0, ms).ls), playing(t0 + ms + 9000)]).toEqual([full, false])
   replay()
@@ -73,5 +73,15 @@ for (const [w, h] of [[60, 24], [80, 40], [140, 60], [40, 12]] as const) test(`t
   replay()
   const t0 = Date.now() + 4e8 + w * 1e6
   for (let t = 0; t < 40000; t += 900) { const p = text(welcomePage(w, h, 0, L, L, null, opening(t0 + t), t0 + t)); expect([p.length, Math.max(...p.map(l => [...l].length)) <= w]).toEqual([Math.max(h, 9), true]) }
+  replay()
+})
+test('↺ on the first screen plays the opening again from empty clouds', async () => {
+  replay()
+  const t0 = Date.now() + 7e8, page = (ms: number, again = () => replay()) => welcomePage(110, 50, 0, L, L, null, opening(t0 + ms), t0 + ms, again) as any[]
+  for (let t = 0; t < 12000; t += 500) page(t)
+  const rs = page(12000)
+  expect(blocks(text(rs)) > 100).toBe(true)
+  await rs.flat().find((x: any) => x.k === 'login-again').on()
+  expect(blocks(text(page(12100)))).toBe(0)
   replay()
 })

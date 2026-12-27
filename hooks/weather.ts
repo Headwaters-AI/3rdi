@@ -148,5 +148,29 @@ export const alongAt = (way: readonly Spot[], t: number): number => {
   return way.length - 1
 }
 export const SPREAD_MS = 700
-/** a goal takes longer to build than a step to take its colour */
-export const BUILD_MS = 1300
+
+// ---- a goal is made bite by bite: two cells at a time, each turned from cloud into what the goal has there
+export const BITE_MS = 36
+export type Bite = Spot & { eats: Spot[] }
+/** bites in their order as places to be at, one after another; a gap between two is crossed, not jumped */
+export const stepsOf = (bites: readonly Spot[][], w: number): Bite[] => {
+  const out: Bite[] = []
+  for (const eats of bites) {
+    const p = { x: Math.min(w - 2, eats[0]!.x), y: eats[0]!.y }, was = out[out.length - 1]
+    const n = was ? Math.min(6, Math.max(1, Math.round(Math.hypot((was.x - p.x) / 2, was.y - p.y)))) : 1
+    for (let i = 1; i < n; i++) out.push({ x: Math.round(was!.x + (p.x - was!.x) * i / n), y: Math.round(was!.y + (p.y - was!.y) * i / n), eats: [] })
+    out.push({ ...p, eats })
+  }
+  return out
+}
+/** the way over a goal's cells as a typewriter's: the first row left to right, the one below right to left, and so on */
+export const typed = (cells: readonly Spot[], w: number): Bite[] => {
+  const rows = new Map<number, number[]>()
+  for (const c of cells) rows.set(c.y, [...(rows.get(c.y) ?? []), c.x])
+  return stepsOf([...rows].sort((p, q) => p[0] - q[0]).flatMap(([y, xs], i) => {
+    const x0 = Math.min(...xs), by = new Map<number, Spot[]>()
+    for (const x of xs.sort((p, q) => p - q)) { const k = (x - x0) >> 1; by.set(k, [...(by.get(k) ?? []), { x, y }]) }
+    const row = [...by].sort((p, q) => p[0] - q[0]).map(x => x[1])
+    return i % 2 ? row.reverse() : row
+  }), w)
+}
