@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, NEXT, chosenOf, draw, goalsOf } from '../hooks/app'
+import { APP0, NEXT, chosenOf, draw, goalsOf, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -18,7 +18,7 @@ const at = (o: any = {}) => ({ ...APP0, page: 'home', stage: 4, feedsLoaded: tru
   next: { fs_h: { picks: [PICK], order: [PICK, { goal: 'The garden feeds us' }] } }, changes: { fs_h: [change()] }, ...o })
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.block ? flat(x.block.rows) : x.input ? x.input.value : x.t).join('')).join('\n')
 const spans = (rs: any[]): any[] => rs.flatMap(r => r.flatMap((x: any) => x.block ? spans(x.block.rows) : [x]))
-const world = (a: any) => { const w = { a, version: 1 }; return { w, $: { state: { get: async () => ({ value: w.a, version: w.version }), set: async (_: any, v: any) => { w.a = v; w.version++; return { isSet: true } } } } as any } }
+const world = (a: any) => { const w = { a, version: 1 }; return { w, $: { state: { get: async () => ({ value: w.a, version: w.version }), set: async (_: any, v: any, o: any) => { if (o?.ifVersion !== undefined && o.ifVersion !== w.version) return { isSet: false }; w.a = v; w.version++; return { isSet: true } } } } as any } }
 const rowsOf = async (a: any, cols = 108, h = 48) => draw(world(a).$, {} as any, cols, 'ada', 0, h)
 const page = async (a: any, cols?: number, h?: number) => flat(await rowsOf(a, cols, h))
 
@@ -58,6 +58,21 @@ test('CLEAR on a step takes it off Home, for good unless the step changes; its g
   expect(w.a.faces[0].goals.some((y: any) => y.waits.some((q: any) => q.what === 'the oven is chosen'))).toBe(true)
   const changed = items.map((x: any) => x.key === 'the oven is chosen' ? { ...x, updated_at: '2027-01-02T00:00:00Z' } : x)
   expect((await page({ ...w.a, faces: [face(goalsOf('fs_h', changed))] })).includes('Choose the oven')).toBe(true)
+})
+test('a feed, + and ALL open ~me on FEEDS with its N NEW closed; + with ADD FEED open', async () => {
+  const seven = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma'].map(t => feed(t))
+  for (const [k, add] of [['home-feed-gmail', false], ['home-feeds', false], ['home-add-feed', true]] as const) {
+    const { w, $ } = world(at({ feeds: seven }))
+    Object.assign($, { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, store: { get: async () => undefined, set: async () => ({}) } })
+    await spans(await draw($, {} as any, 80, 'ada', 0, 48)).find(x => x.k === k)!.on()
+    expect([w.a.openFace, w.a.faceTab, w.a.addFeed, w.a.propsOpen]).toEqual(['me', 'feeds', add, ['shut:feeds:me']])
+  }
+})
+test('a face closed, HOME shows no feeds of its own, and reads ~me\'s again', async () => {
+  const { w, $ } = world(at({ openFace: 'soprano' })), ran: string[] = []
+  Object.assign($, { process: { run: async (x: any) => { ran.push(JSON.stringify(x)); return { exitCode: 1, stdout: '', stderr: '' } } }, store: { get: async () => undefined, set: async () => ({}) } })
+  await openFaceAt($, {} as any, null)
+  expect([w.a.openFace, w.a.feeds, w.a.feedsLoaded]).toEqual([null, [], false])
 })
 test('nothing waits: only the map; and before any goal, a word in its place', async () => {
   const quiet = await page(at({ next: {}, changes: {}, faces: [face(goalsOf('fs_h', items.filter((x: any) => x.status !== 'proposed')))] }))

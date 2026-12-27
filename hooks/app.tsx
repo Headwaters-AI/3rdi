@@ -557,16 +557,19 @@ export const eachGoal = (gs: readonly GoalInfo[]): GoalInfo[] => gs.flatMap(x =>
 export async function openFaceAt($: Api, c: Ctx, alias: string | null) {
   // a face always opens on its GOALS tab. What the home list already holds of it is drawn at once; face:get
   // (loadAbout) then refreshes it
-  const known = alias ? (await read($, app)).faces.find(x => x.alias === alias) : undefined
+  const was = await read($, app), known = alias ? was.faces.find(x => x.alias === alias) : undefined
   if (known) for (const k of ['name', 'age', 'gender']) GEN.set(k, (GEN.get(k) ?? 0) + 1)
   await set($, { openFace: alias, open: null, selected: null, addFeed: false, addPick: null, addGoal: false, faceBox: null, ...(alias ? { faceTab: 'goals' } : {}),
     ...(alias ? { sources: [], feeds: [], feedsLoaded: false, face: null, stateId: null } : {}),
+    // closed: HOME's feeds line is ~me's, never the face's just left
+    ...(!alias && was.openFace && was.openFace !== 'me' ? { feeds: [], feedsLoaded: false } : {}),
     ...(known ? {
       face: { specialty: known.specialty, description: known.description ?? '', attributes: known.attributes ?? {}, locked: !!known.locked, ...FACE_KEPT.get(known.alias) },
       about: { name: known.name, age: known.attributes?.age ?? '', gender: known.attributes?.gender ?? '' },
       stateId: known.stateId } : {}) })
   void loadAbout($, c)
-  if (alias) { void loadSources($, c); void loadFeeds($, c) }
+  if (alias) void loadSources($, c)
+  void loadFeeds($, c)
   const sid = alias ? (await read($, app)).faces.find(x => x.alias === alias)?.stateId : null
   if (sid) void loadChanges($, sid)
 }
@@ -1679,6 +1682,8 @@ async function keepNext($: Api, sid: string, goals: GoalInfo[], v: { picks?: Hel
   await update($, app, x => ({ ...x, next: { ...(x.next ?? {}), [sid]: v } }))
   await viewNext($, sid, helpsMost(v, goals))
 }
+// a tab whose N NEW is closed, in propsOpen
+const shutKey = (tab: string, alias: string) => `shut:${tab}:${alias}`
 // CLEAR on a step takes it off Home, never out of its goal
 const clearKey = (sid: string, key: string) => `${sid} ${key}`
 const CLEARED = 'home.cleared'
@@ -2970,7 +2975,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // each box saying where it came from. A closed tab is kept as `shut:<tab>:<face>` in propsOpen
   const propsTop = (ps: Prop[], fromOf: (p: Prop) => string, tab: string) => {
     if (!ps.length) return
-    const sk = `shut:${tab}:${openF()?.alias ?? ''}`, shown = !(a.propsOpen ?? []).includes(sk)
+    const sk = shutKey(tab, openF()?.alias ?? ''), shown = !(a.propsOpen ?? []).includes(sk)
     out.push([], [...sp(3), ...btn(`props-${tab}`, `${ps.length} new ${shown ? '−' : '+'}`, false, async () => {
       const o = new Set((await read($, app)).propsOpen ?? []); if (shown) o.add(sk); else o.delete(sk); await set($, { propsOpen: [...o] })
     }, undefined, false, K.wait, K.btn)])
@@ -3068,7 +3073,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const me = a.faces.find(f => f.alias === 'me')
     if (!me) return
     const sid = me.stateId, live = me.goals.filter(y => !y.proposed)
-    const toFeeds = (add: boolean) => async () => { await openFaceAt($, c, 'me'); await set($, { faceTab: 'feeds', addFeed: add }) }
+    const toFeeds = (add: boolean) => async () => { await openFaceAt($, c, 'me'); const o = (await read($, app)).propsOpen ?? []; await set($, { faceTab: 'feeds', addFeed: add, propsOpen: [...new Set([...o, shutKey('feeds', 'me')])] }) }
     // the feeds, as many as fit, then ALL; when the next one syncs; how many agents are at work
     const on = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
     const reading = on.filter(f => f.status === 'running'), ats = on.flatMap(f => f.at ? [f.at] : []), at = Math.min(...ats)
