@@ -3680,18 +3680,18 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // one box at a time opens under a face's card: SHARE, its trust, what fidelity is, or how its purpose is changed
   const openBox = async (b: NonNullable<App['faceBox']>) =>
     set($, { faceBox: a.faceBox === b ? null : b, ...(a.share ? { share: { ...a.share, open: false } } : {}) })
-  // a face's trust as a sign: the heart and how much (nothing until it is known).
-  const trustSign = (t?: string) => t ? `${HEART} ${TRUST_MARK[t] ?? TRUST_MARK.none}` : ''
-  // in the list of faces, not to press: a heart on a face that is living (some or full), nothing on one that is not
+  // how live a face is, on the button that sets it (nothing until it is known)
+  const liveSign = (t?: string) => t ? `${TRUST_MARK[t] ?? TRUST_MARK.none} LIVE` : ''
+  // on a face's card and its box: a heart when it is live (some or full), nothing when it is not
   const liveHeart = (t?: string): Row => t === 'some' || t === 'full' ? g(`${HEART} `, K.white) : []
   // on an opened face, under its fidelity: trust and SHARE, each opening its box under the card
   const faceBtns = (f: FaceInfo, canShare: boolean): Row[] => {
-    const trust = trustSign(a.face?.trust ?? f.trust)
+    const live = liveSign(a.face?.trust ?? f.trust)
     const share = async () => {
       await set($, { faceBox: null, share: { alias: f.alias, sid: f.stateId, open: true, adding: null, busy: 'Loading…', face: { published: !!f.published, with: f.shared.map(x => x.replace(/^@/, '')) }, state: null } })  // what is known already, so the card keeps its colour while it loads
       await loadShare($, c, f.alias, f.stateId)
     }
-    return [...(trust ? [btn('face-trust', trust, false, () => openBox('trust'), 'Trust', true)] : []),
+    return [...(live ? [btn('face-trust', live, false, () => openBox('trust'), 'Live face', true)] : []),
       ...(canShare ? [btn(`share-${f.alias}`, `${SHARE} Share`, false, share, 'Share', false, K.ink, K.share)] : [])]
   }
   // a card's last lines: ~alias, with a sign at the right of its row; a long alias goes on below, cut anywhere
@@ -3719,7 +3719,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const faceBoxSect = (alias: string) => {
     const inner = panelW(C, 'screen') - 2, x = (k: string) => xBtn(k, async () => { await set($, { faceBox: null }) })
     if (a.faceBox === 'trust' && a.face?.trust) out.push([], ...panel(C, 'screen',
-      [[], ...trustLines('face', a.face.trust, alias === 'me' ? 'face' : 'other-face', inner, t => setFaceTrust($, alias, t)), []], K.line, g(` ${HEART} LIVING FACE `, K.text, true), x('close-face-trust')))
+      [[], ...trustLines('face', a.face.trust, alias === 'me' ? 'face' : 'other-face', inner, t => setFaceTrust($, alias, t)), []], K.line, g(` ${HEART} LIVE FACE `, K.text, true), x('close-face-trust')))
     const tests = Math.min(100, a.face?.tests ?? 0)
     if (a.faceBox === 'fidelity') out.push([], ...panel(C, 'screen',
       [[], typeof a.face?.fidelity === 'number' ? [...sp(1), ...g(`${Math.round(a.face.fidelity)}%`, K.bright, true)]
@@ -4421,7 +4421,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         ? pad([...specPen, ...g(spec[0] ?? '', CS, true)], CW).map(s => ({ ...s, bg: CB }))
         : cr(g(spec[i - lead] ?? '', CS, true)))
     }
-    card.push(cr([]), ...cardFoot(FA, CW, CS, CB, []))
+    card.push(cr([]), ...cardFoot(FA, CW, CS, CB, liveHeart(a.face?.trust ?? a.faces.find(f => f.alias === FA)?.trust)))
     // the name beside the card when 10 columns fit there (down to a 52-column pane), else under it, as wide as the page allows
     const beside = C - 6 - CW - 4 >= 10
     const FW = beside ? Math.min(40, C - 6 - CW - 4) : Math.max(8, Math.min(40, C - 6))

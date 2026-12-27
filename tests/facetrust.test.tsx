@@ -23,13 +23,13 @@ test('the name and fidelity stand beside the card; trust and SHARE under them', 
   expect(at(p, 'Fidelity i') > at(p, 'Ada Lovelace')).toBe(true)
   expect(p.includes('73%')).toBe(false)                                 // the score is in the box the i opens
   expect(at(p, '█████████████████░░░░░░░')).toBe(at(p, 'Fidelity') + 1)
-  expect(at(p, ' ♥ ◐   ↥ SHARE ') > at(p, 'Fidelity i')).toBe(true)
+  expect(at(p, ' ◐ LIVE   ↥ SHARE ') > at(p, 'Fidelity i')).toBe(true)
   expect(p.includes('SOME TRUST')).toBe(false)
-  expect(at(p, 'LIVING FACE')).toBe(-1)
+  expect(at(p, 'LIVE FACE')).toBe(-1)
 })
 test('before a hundred tests the bar counts them; before the first it says NOT SCORED', async () => {
   const p = await page(face({ trust: 'none', fidelity: null, tests: 43 }))
-  expect(/Fidelity i[\s\S]*██████████░░░░░░░░░░░░░░/.test(p) && p.includes('♥ ○')).toBe(true)
+  expect(/Fidelity i[\s\S]*██████████░░░░░░░░░░░░░░/.test(p) && p.includes(' ○ LIVE ') && !p.includes('♥')).toBe(true)
   expect(p.includes('43') || p.includes('NOT SCORED')).toBe(false)
   const none = await page(face({ trust: 'none', fidelity: null, tests: 0 }))
   expect(at(none, 'NOT SCORED')).toBe(at(none, 'Fidelity i') + 1)
@@ -39,13 +39,13 @@ test('before a hundred tests the bar counts them; before the first it says NOT S
 })
 test('each box opens under the card, above the tabs, and says whose face it is', async () => {
   const t = await page(face({ trust: 'full', fidelity: null, tests: 0 }, 'trust'))
-  expect(at(t, '♥ LIVING FACE') > at(t, 'Ada Lovelace') && at(t, '♥ LIVING FACE') < at(t, ' STATE ')).toBe(true)
+  expect(at(t, '♥ LIVE FACE') > at(t, 'Ada Lovelace') && at(t, '♥ LIVE FACE') < at(t, ' STATE ')).toBe(true)
   expect(/  ○ NONE:[\s\S]*  ◐ SOME:[\s\S]*✓ ● FULL:/.test(t)).toBe(true)
   const mine = await page(face({ trust: 'some', fidelity: 72.6, tests: 100 }, 'fidelity'))
   const other = await page(face({ trust: 'some', fidelity: 72.6, tests: 100 }, 'fidelity', 'ada'))
   expect(mine.includes('chooses what you would')).toBe(true)
   expect(other.includes('chooses what this person would')).toBe(true)
-  expect(mine.includes('LIVING FACE')).toBe(false)
+  expect(mine.includes('LIVE FACE')).toBe(false)
   expect(at(mine, '73%') > at(mine, 'FIDELITY')).toBe(true)
   const some = await page(face({ trust: 'some', fidelity: null, tests: 43 }, 'fidelity'))
   expect(some.includes('Not scored yet  43 of the 100 answers it needs')).toBe(true)
@@ -55,18 +55,18 @@ test('in a narrow pane the name and fidelity stay beside the card, down to 52 co
     const p = await page(face({ trust: 'some', ...f }), cols)
     expect(at(p, 'Name')).toBe(at(p, '▙▖'))
     expect(at(p, f.tests ? '█' : 'NOT SCORED')).toBe(at(p, 'Fidelity i') + 1)
-    expect(at(p, '♥ ◐') > at(p, 'Fidelity i') && at(p, '↥ SHARE') >= at(p, '♥ ◐') && p.split('\n')[at(p, '♥ ◐')]!.indexOf('♥') > 30).toBe(true)
+    expect(at(p, '◐ LIVE') > at(p, 'Fidelity i') && at(p, '↥ SHARE') >= at(p, '◐ LIVE') && p.split('\n')[at(p, '◐ LIVE')]!.indexOf('◐ LIVE') > 30).toBe(true)
     expect(Math.max(...p.split('\n').map(l => [...l].length)) <= cols).toBe(true)
   }
 })
 test('in the narrowest pane both go below the card, in the same order', async () => {
   const p = await page(face({ trust: 'some', fidelity: 72.6, tests: 100 }), 51)
-  const rows = ['Name', 'Ada Lovelace', 'Fidelity i', '♥ ◐'].map(t => at(p, t))
+  const rows = ['Name', 'Ada Lovelace', 'Fidelity i', '◐ LIVE'].map(t => at(p, t))
   expect(rows.every((r, i) => r >= 0 && (!i || r > rows[i - 1]!))).toBe(true)
 })
 test('nothing is claimed of a face not read yet', async () => {
   const p = await page(face({}))
-  expect(p.includes('♥ ') || p.includes('Fidelity')).toBe(false)
+  expect(p.includes('♥') || p.includes('LIVE') || p.includes('Fidelity')).toBe(false)
   expect(at(p, 'Name')).toBe(at(p, '▙▖'))                               // where it stays once the rest is read
 })
 test('a long name shows two lines, the second ending in …; the whole name is there to edit', async () => {
@@ -79,12 +79,12 @@ test('a long name shows two lines, the second ending in …; the whole name is t
   const rows = await draw({ state: { get: async () => ({ value: { ...a, editing: 'name' }, version: 1 }), set: async () => ({}) } } as any, {} as any, 70, 'ada', 0)
   expect(JSON.stringify(rows).includes(name)).toBe(true)
 })
-test('in the list of faces a living face has a heart, one that is not has none, and no card has share; a long name goes on below it and the card keeps its height', async () => {
+test('in the list of faces a live face has a heart, one that is not has none, and no card has share; a long name goes on below it and the card keeps its height', async () => {
   const f = (alias: string, trust?: string) => ({ alias, name: alias, specialty: 'counting', stateId: null, shared: [], goals: [], trust })
   const a = { ...APP0, page: 'home', filter: 'faces', stage: 4, faces: [f('me', 'full'), f('ada', 'none'), f('a-very-long-name-for-a-face', 'some'), f('unread')] }
   const p = await page(a, 120), ls = p.split('\n')
   const drawn = JSON.stringify(await draw({ state: { get: async () => ({ value: a, version: 1 }), set: async () => ({}) } } as any, {} as any, 120, 'ada', 0))
-  expect(drawn.includes('"name":"Trust"')).toBe(false)                   // not a button
+  expect(drawn.includes('"name":"Live face"')).toBe(false)                   // not a button
   const row = ls[at(p, '~me')]!
   expect(/[○◐●]/.test(row)).toBe(false)
   expect(p.includes('↥')).toBe(false)

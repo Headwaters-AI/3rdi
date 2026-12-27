@@ -6,9 +6,11 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 - Every map lies in clouds, from the first screen on, and before there is anything on it. A goal is empty in the middle, or its name.
 - On the first screen each ghost walks and eats all of its color, each at its own moment. On every map a ghost now reaches the thin edges of its step too, and a step too thin to draw no longer goes without its ghost.
-- The feeds at the top of Home are quieter, ADD FEED with them, and what a sync does is said at the right, after them. How many agents are at work moved beside VIEW, with its ghost moving. A feed pressed there opens on your FEEDS tab with its settings open. Back on Home, what was opened there is closed again.
+- The feeds at the top of Home are quieter, ADD FEED with them, and what a sync does is said at the right, after them. With all of them shown, `...` becomes LESS, after the last one. ADD FEED's box takes their whole place while it is open. Back on Home, what was opened there is closed again.
+- A feed pressed on Home opens on your FEEDS tab with its settings open.
+- How many agents are at work moved beside VIEW, with its ghost moving.
 - A step that waits on someone else, or on a day to come, no longer offers TASK, only CHAT. A blocked or waiting step has its diamond wherever it is named.
-- The box behind a face's heart is called LIVING FACE. In the list of faces only a living face has a heart. With all of them shown, `...` becomes LESS, after the last one. ADD FEED's box takes their whole place while it is open.
+- A live face (some or full) has a heart on its card. How live it is moved to a LIVE button on its page.
 
 ## 0.19.4
 
