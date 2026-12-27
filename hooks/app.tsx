@@ -4466,7 +4466,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push(...said)
     return out
   }
-  if (!opening && a.page === 'feeds') return centered(chooser(), a.addPick ? 'Your agents go only as far as you let them.' : 'Connect one feed, and your world starts to appear on the map.')
+  if (!opening && a.page === 'feeds') return centered(chooser(), a.addPick ? 'Your agents go only as far as you let them.' : "Connect one feed, and we'll start to build your goal map.")
 
   // ---------------- JOIN: what a plan gives, its payment page, then ChatGPT for a monthly one
   if (a.page === 'join') {
