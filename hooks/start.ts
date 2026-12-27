@@ -112,7 +112,7 @@ export const askBox = (title: string, body: Row[], w: number, close: Row = []): 
 }
 export const TAGLINE = ['AI has a left brain.', '3rdI gives it the right.', 'You set the goals.']
 /** the lines under the first screen's map: the tagline, a message, the buttons, and the space around them */
-const FOOT = TAGLINE.length + 5
+const FOOT = TAGLINE.length + 4
 /** a set-up box in the middle of the grown map, whose goals stay where the first screen has them */
 export const askPage = (title: string, body: Row[], cols: number, rows: number, close: Row = []): Row[] => {
   const w = Math.min(cols - 2, 58), box = askBox(title, body.map(r => mid(r, w - 2)), w, close)
@@ -120,7 +120,7 @@ export const askPage = (title: string, body: Row[], cols: number, rows: number, 
 }
 /** the first screen: the map, the tagline, LOGIN and SIGN UP */
 export const welcomePage = (cols: number, rows: number, tick: number, login: Row, signup: Row, said: string | null): Row[] => {
-  const foot: Row[] = [[], ...TAGLINE.map(t => mid(g(t, K.wait, true), cols)), said ? mid(g(said, K.alert), cols) : [], mid([...login, ...sp(7), ...signup], cols), [], []]
+  const foot: Row[] = [[], ...TAGLINE.map(t => mid(g(t, K.wait, true), cols)), said ? mid(g(said, K.alert), cols) : [], mid([...login, ...sp(7), ...signup], cols), []]
   return [...exampleLine(cols), ...grownMap(cols, Math.max(0, rows - 2 - FOOT), tick), ...foot]
 }
 /** the one line 3rdI speaks on, at the foot of a page */
