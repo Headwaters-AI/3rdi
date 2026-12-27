@@ -5,6 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.19.1
 
 - A proposed goal stays open after you edit it with the pen.
+- Creating an account can be left with the ✕ at the top right.
 - The first sync no longer proposes the same goal twice in other words: two agents could start on the same findings.
 
 ## 0.19.0

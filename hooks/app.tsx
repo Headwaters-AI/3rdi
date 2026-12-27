@@ -427,7 +427,7 @@ export async function unblockDraft($: any, x: GoalInfo, ws = x.waits) {
   if (!f.isFilled) $.ui.toast('Could not reach the chat box')
 }
 // a close: a ✕ on grey, as the + that opens a goal
-const xBtn = (k: string, on: () => unknown, fg: string = K.bright, bg: string = K.btn): Row => [{ t: ' ✕ ', fg, bg, b: true, k, name: 'Close', on }]
+export const xBtn = (k: string, on: () => unknown, fg: string = K.bright, bg: string = K.btn): Row => [{ t: ' ✕ ', fg, bg, b: true, k, name: 'Close', on }]
 // the animation's tick for what draw() calls (a card's map turns its tasked premises from ghost to pac-man)
 let TICK = 0
 // a drawn map without its empty rows above and below

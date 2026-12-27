@@ -87,18 +87,20 @@ export const over = (rows: Row[], box: Row[], x: number, y: number, w: number): 
   const chars = r.flatMap(s => [...s.t].map((t): Sg => ({ t, fg: s.fg, bg: s.bg, b: s.b })))
   return [...chars.slice(0, x), ...sp(x - chars.length), ...b, ...chars.slice(x + width(b), w)]
 })
-/** the yellow double-lined box set-up happens in: a title, what it asks, and its one button */
-export const askBox = (title: string, body: Row[], w: number): Row[] => {
+/** the yellow double-lined box set-up happens in: a title, what it asks, its one button, and at the top right
+ * `close`, where it can be left */
+export const askBox = (title: string, body: Row[], w: number, close: Row = []): Row[] => {
   // as few lines as the title fits on, evenly long
   const inner = w - 2, n = wrap(title, inner - 8).length
   let k = 12; while (wrap(title, k).length > n) k++
   const line = (r: Row): Row => [...g('║', K.wait, false, K.bg), ...pad(r, inner).map(s => s.input ? s : { ...s, bg: s.bg ?? K.bg }), ...g('║', K.wait, false, K.bg)]
   const edge = (a: string, z: string): Row => g(`${a}${'═'.repeat(inner)}${z}`, K.wait, false, K.bg)
-  return [edge('╔', '╗'), line([]), ...wrap(title, k).map(l => line(mid(g(l, K.white, true), inner))), line([]), ...body.map(line), line([]), edge('╚', '╝')]
+  const top: Row = close.length ? [...g(`╔${'═'.repeat(inner - 1 - width(close))}`, K.wait, false, K.bg), ...close, ...g('═╗', K.wait, false, K.bg)] : edge('╔', '╗')
+  return [top, line([]), ...wrap(title, k).map(l => line(mid(g(l, K.white, true), inner))), line([]), ...body.map(line), line([]), edge('╚', '╝')]
 }
 /** a set-up box in the middle of the grown map */
-export const askPage = (title: string, body: Row[], cols: number, rows: number): Row[] => {
-  const w = Math.min(cols - 2, 58), box = askBox(title, body.map(r => mid(r, w - 2)), w)
+export const askPage = (title: string, body: Row[], cols: number, rows: number, close: Row = []): Row[] => {
+  const w = Math.min(cols - 2, 58), box = askBox(title, body.map(r => mid(r, w - 2)), w, close)
   return over([...exampleLine(cols), ...grownMap(cols, Math.max(0, rows - 2))], box, Math.floor((cols - w) / 2), Math.max(2, Math.floor((rows - box.length) / 2)), cols)
 }
 export const TAGLINE = ['AI has a left brain.', '3rdI gives it the right.', 'You set the goals.']

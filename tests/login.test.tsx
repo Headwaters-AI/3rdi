@@ -170,6 +170,12 @@ test('a wrong field keeps its text, and Enter on an emptied submit never erases 
   expect(await ui.find({ type: 'Input', key: 'email.2', text: 'nope' } as never)).toBeTruthy()
   await ui.input({ key: 'email.2', text: 'ada@example.com' })
   expect(await ui.find({ type: 'Text', text: /email does not look right/ })).toBeFalsy()
+  // the ✕ leaves for the first screen, and what was typed goes
+  await ui.press({ key: 'close-signup' })
+  expect(await ui.find({ type: 'Text', text: /3rdI reads the feeds/ })).toBeFalsy()
+  await ui.press({ key: 'signup' })
+  expect(await ui.find({ type: 'Text', text: /3rdI reads the feeds/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Input', text: 'ada@example.com' } as never)).toBeFalsy()
 })
 
 test('the empty change a field sends after Enter does not erase it', async ($, on) => {

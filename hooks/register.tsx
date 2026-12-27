@@ -7,7 +7,7 @@ import { ACTIVATION, APP0 } from './app'
 import { background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive } from './app'
 import { checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
-import { checkViewed, resetApp, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
+import { checkViewed, resetApp, xBtn, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, type Ctx, type Row } from './app'
 import { askPage, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -454,7 +454,8 @@ export const register: Register = on => {
         line(field('username', 'Username', 'my_handle')), [], line(field('email', 'Email', 'you@example.com')), [], line(field('password', 'Password', '\u2022'.repeat(8))), [],
         ...(err ? wrap(err, 50).map(t => g(t, AK.alert)) : [[]]), [], go1, [], [],
         [...g('Have an account? ', AK.dim), ...btn('to-login', doing === 'login' ? 'Waiting…' : 'Login', false, signIn)],
-      ], cols, rows))
+        // back to the first screen, what was typed dropped; not while the account is being made
+      ], cols, rows, doing === 'create' ? [] : xBtn('close-signup', go('login'))))
     }
 
     // the app: about you, the first feed, then Home and all the rest
