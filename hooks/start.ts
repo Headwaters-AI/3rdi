@@ -6,7 +6,7 @@ import type { Entry } from './hopper'
 import { AGENT, btn, g, K, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
 
 const sp = (n: number): Row => (n > 0 ? [{ t: ' '.repeat(n) }] : [])
-const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floor((n - width(r)) / 2)); return pad([...sp(l), ...r], n) }
+export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floor((n - width(r)) / 2)); return pad([...sp(l), ...r], n) }
 
 // each goal: its name, its middle and size on a canvas of 110 by 41, the first colour its agents take, and its
 // steps: d done, o open, b blocked, w waiting, t an agent on it, each with its own parts in brackets

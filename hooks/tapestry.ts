@@ -3,7 +3,8 @@
 import { draw, type BlockNode, type Seg } from './blocks'
 
 export type Patch = { key: string; nodes: BlockNode[] }
-export type Cell = Seg & { goal?: number }
+/** one letter of the map; `of`: the piece it was drawn as, so a row is put back together as the goal's own page has it */
+export type Cell = Seg & { goal?: number; of?: Seg }
 export type Placed = { x: number; y: number; w: number; h: number }
 export type Tapestry = { w: number; h: number; places: Placed[]; lines: Cell[][] }
 
@@ -59,7 +60,7 @@ export function tapestry(goals: readonly Patch[], tick = 0, room?: { w: number; 
     const full = alone && alone.h > sizeOf(g).h ? alone : sizeOf(g)
     const s = zoom === 1 ? full : { w: Math.max(20, Math.round(full.w * zoom)), h: Math.max(9, Math.round(full.h * zoom)) }
     const rows = draw(g.nodes, s.w, s.h, { label: nameLines(g.key), arms: true, tick }).lines
-      .map(l => l.flatMap(z => [...z.text].map((ch): Cell | null => ch !== ' ' || z.bg ? { ...z, text: ch } : null)))
+      .map(l => l.flatMap(z => [...z.text].map((ch): Cell | null => ch !== ' ' || z.bg ? { ...z, text: ch, of: z } : null)))
     const ys = rows.flatMap((r, y) => r.some(Boolean) ? [y] : []), xs = rows.flatMap(r => r.flatMap((z, x) => z ? [x] : []))
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
     return rows.slice(y0, y1 + 1).map(r => Array.from({ length: x1 - x0 + 1 }, (_, x) => r[x0 + x] ?? null))

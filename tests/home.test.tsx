@@ -155,9 +155,17 @@ test('the number is ~me\'s proposals, and opens them on FACES; at none there is 
   expect([w.a.filter, w.a.propsOpen]).toEqual(['faces', ['me']])
   expect(spans(await rowsOf(at({ changes: {}, faces: [face([])] }))).some(x => x.k === 'waiting')).toBe(false)
 })
-test('a goal on the map lights whole, says its full name, and opens; the arrows move the map', async () => {
+test('a step on the map lights with what is under it, says its number and words in place of the note, and opens; the arrows move the map', async () => {
   const { w, $ } = world(at()), all = spans(await draw($, {} as any, 70, 'ada', 0, 36))
-  expect(all.find(x => x.reveals)!.reveals.map((x: any) => flat(x.rows).trim()).includes('The choir sings somewhere new every season')).toBe(true)
+  const says = all.find(x => x.reveals)!.reveals.map((x: any) => [x.scope, flat(x.rows).trim()])
+  expect(says).toContainEqual(['p-fs_h-1.2', '■ 1.2 the oven is chosen'])
+  expect(says).toContainEqual(['p-fs_h-1', '■ 1 The bakery on Elm Street is thriving'])
+  // the step itself is what answers, in the colour of what it waits on, and it follows its goal
+  const step = all.find(x => x.scope === 'p-fs_h-1.2')!
+  expect([step.follow, step.name, step.lit.bg ?? step.lit.fg]).toEqual([['p-fs_h-1'], '1.2 the oven is chosen', '#c8ff37'])
+  // said under the map, where the note is: after the last of the map's cells
+  const rows = await draw($, {} as any, 70, 'ada', 0, 36), at0 = rows.findIndex((r: any) => r.some((x: any) => x.reveals))
+  expect(at0).toBeGreaterThan(rows.reduce((m: number, r: any, i: number) => r.some((x: any) => x.k?.startsWith('hm-')) ? i : m, 0))
   // the map's row, under the feeds: zoom, FIT, the arrows, VIEW and CHAT; what can do nothing now cannot be pressed
   const row = async () => spans(await draw($, {} as any, 70, 'ada', 0, 36)).filter(x => /^home-(zoom|pan|view|chat)/.test(x.k ?? '')).map(x => x.k)
   const text = flat(await draw($, {} as any, 70, 'ada', 0, 36)), order = [' GMAIL ', '───', ' − ', ' + ', ' FIT ', ' ← ', ' ↑ ', ' ↓ ', ' → ', ' ◔ VIEW ', ' ᗣ CHAT ']

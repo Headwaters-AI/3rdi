@@ -11,7 +11,7 @@ import { hwai, hwaiPressed, hwPath } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
 import type { BlockNode } from './blocks'
-import { askPage, homeNote, noteLines, over } from './start'
+import { askPage, homeNote, mid, noteLines, over } from './start'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
 // unring: no button looks focused (after a box that held the focus closes, the ring lands on whatever is near)
@@ -448,6 +448,16 @@ const trimmed = (lines: ReturnType<typeof drawBlocks>['lines']) => {
 const litCell = (s: { text: string; sprite?: unknown }, fg: string | undefined, bg: string | undefined, L: string): Pick<Sg, 'lit' | 'here'> => ({
   lit: s.sprite ? { fg: L } : bg ? { fg: lighter(bg), bg: darker(bg) } : /^█+$/.test(s.text) ? { fg: L, bg: L } : /[◆ᗧᗣ]/.test(s.text) ? { fg: fg ?? L, bg: L } : { fg: L },
   ...(/^[▀▄]+$/.test(s.text) ? { here: { fg: K.bg, bg: L } } : {}) })
+// a step on a map, the same on every map: it is a hover group of its own and follows the steps above it, so the
+// pointer on it lights it and everything under it, in the colour of what it waits on or is tasked in
+const stepScope = (state: string, n: string) => `p-${state}-${n}`
+const stepsAbove = (state: string, n: string) => n.split('.').slice(0, -1).map((_, i, p) => stepScope(state, p.slice(0, i + 1).join('.')))
+const lightsOf = (x: GoalInfo) => {
+  const on = new Map<string, string>([...x.waits.map(w => [w.on, K.wait] as const), ...x.later.map(w => [w.on, K.dim] as const), ...x.active.map(t => [t.on, t.color] as const)])
+  return (n: string) => { for (let p = n; p; p = p.includes('.') ? p.slice(0, p.lastIndexOf('.')) : '') { const c = on.get(p); if (c) return c } return HOVER_LIT }
+}
+const stepCell = (s: { text: string; bold?: boolean; sprite?: unknown }, o: { state: string; n: string; k: string; name: string; on: () => unknown; fg: string | undefined; bg: string | undefined; light: string }): Sg =>
+  ({ t: s.text, fg: o.fg, ...(o.bg ? { bg: o.bg } : {}), b: s.bold, k: o.k, name: o.name, on: o.on, scope: stepScope(o.state, o.n), follow: stepsAbove(o.state, o.n), ...litCell(s, o.fg, o.bg, o.light) })
 const markOf = (n: BlockNode) => g('■ ', n.truth === 'proved' ? K.white : n.truth === 'waits' ? K.wait : n.color ?? K.dark)
 // the legend under a map: squares sit mid-line like the diamond; it runs onto the next line when it does not fit.
 // Under the pointer, the name of what is there takes the legend's place, on as many lines as it has
@@ -3114,11 +3124,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // done) and the count on the right, ADD GOAL's box in its place while open, then the goals' cards.
   // owner: a face's alias or `team:<id>`, where a new goal goes and whose filter this is; w wide, lead cells in
   // a goal opens inside its face or team, which opens with it
-  const showGoal = (y: GoalInfo) => async () => {
+  const showGoal = (y: GoalInfo, step?: string) => async () => {
     const f = a.faces.find(z => z.stateId === y.state), t = a.teams?.find(z => z.states.some(q => q.id === y.state))
     if (f && a.openFace !== f.alias) await openFaceAt($, c, f.alias)
     else if (!f && t && a.openTeam !== t.id) await set($, { openTeam: t.id, teamTab: 'goals', teamSettings: null })
-    await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: null, zoom: null })
+    await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: step ?? null, zoom: null })
   }
   const viewGoal = async (x: GoalInfo) => {
     if (!viewKnows(x.state)) await loadGoals($, c, x.state)
@@ -3268,10 +3278,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : a.addFeed && free ? noteLines(a.addPick ? 'Each feed has its own trust. Your comfort level matters to us.' : 'Add as many feeds as you like. Each one brings more of your world onto the map.', C) : note ? noteLines(note, C) : []
     const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2, all.length > 1) : own ? ownGoal(C - 2) : []
-    const low: Row[] = [...said, ...(said.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
+    // the line under the map: the note, and in its place what is under the pointer on the map, with its number
+    const slot: Row[] = said.length || !live.length ? said : [[]]
+    const low: Row[] = [...slot, ...(slot.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
 
-    // the map takes what is left. A name written on it is cut to three lines, so the goal under the pointer is
-    // said in full on the line above
+    // the map takes what is left
     // (with no goal there is no map: the first goals need only the room they take)
     const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - out.length - low.length - (live.length ? 4 : 3)), W = C
     const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
@@ -3291,7 +3302,6 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const y = z.goal === undefined ? undefined : goals[z.goal]
         return y?.goals ? y.goals.find(q => z.node !== undefined && (z.node === q.number || z.node.startsWith(`${q.number}.`))) : y
       }
-      const shown = goals.flatMap(y => y.goals ?? [y])
       // the map's own row, as on a goal's page: zoom, move, then VIEW and CHAT
       const pans = map.w > W || map.h > H
       const zoomTo = (z: number, whole = false) => async () => {
@@ -3308,20 +3318,32 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       out.push(mapRow(W, 2, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
         left: map.w > W && v.x > 0 && move(-dx, 0), up: map.h > H && v.y > 0 && move(0, -dy), down: map.h > H && v.y < map.h - H && move(0, dy), right: map.w > W && v.x < map.w - W && move(dx, 0) },
         [...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)]))
-      out.push([{ t: '', reveals: shown.map(y => ({ scope: goalScope(y), w: W, rows: [((t: string) => [...sp(Math.floor((W - len(t)) / 2)), ...g(t, K.bright, true)])(clip(y.key, W - 4))] })) }])
+      const seen = new Map<string, { y: GoalInfo; n: string }>(), lights = new Map<GoalInfo, (n: string) => string>()
       const drawn = windowOf(map, W, H, v).map((cells, i): Row => {
         const row: Row = []
         for (let x = 0; x < cells.length;) {
           const z = cells[x]!, y = goalOf(z)
           let t = z.text, q = x + 1
-          for (; q < cells.length; q++) { const w = cells[q]!; if (w.color !== z.color || w.bg !== z.bg || !!w.bold !== !!z.bold || !!w.sprite !== !!z.sprite || goalOf(w) !== y || (w.text === ' ') !== (z.text === ' ')) break; t += w.text }
-          const cell: Sg = { t, fg: z.color, b: z.bold, ...(z.bg ? { bg: z.bg } : {}) }
-          row.push(y && t.trim() ? { ...cell, k: `hm-${y.state}-${y.number}-${i}-${x}`, name: y.key, on: showGoal(y), scope: goalScope(y), ...litCell({ text: t, sprite: z.sprite }, z.color, z.bg, HOVER_LIT) } : cell)
+          for (; z.of && q < cells.length && cells[q]!.of === z.of; q++) t += cells[q]!.text
+          // a step answers for itself, the middle of a goal (its name) for the whole goal
+          const n = y && t.trim() ? (z.node && !z.node.startsWith('#') ? z.node : y.number) : undefined
+          if (!y || !n) row.push({ t, fg: z.color, b: z.bold, ...(z.bg ? { bg: z.bg } : {}) })
+          else {
+            if (!lights.has(y)) lights.set(y, lightsOf(y))
+            seen.set(stepScope(y.state, n), { y, n })
+            row.push(stepCell({ text: t, bold: z.bold, sprite: z.sprite }, { state: y.state, n, k: `hm-${y.state}-${n}-${i}-${x}`, name: `${n} ${y.nodes.find(q => q.number === n)?.key ?? y.key}`, on: showGoal(y, n === y.number ? undefined : n), fg: z.color, bg: z.bg, light: lights.get(y)!(n) }))
+          }
           x = q
         }
         return row
       })
       out.push(...over2(drawn))
+      // as many lines as the note has, and the blank one after it
+      const most = slot.length + (box1.length ? 1 : 0), says = (text: string, mark: Row): Row[] => {
+        const ls = wrap(text, Math.min(104, W - 8)), cut = ls.length > most ? [...ls.slice(0, most - 1), clip(ls.slice(most - 1).join(' '), Math.min(104, W - 8))] : ls
+        return Array.from({ length: Math.max(slot.length, cut.length) }, (_, i) => cut[i] === undefined ? [] : mid([...(i ? [] : mark), ...g(cut[i]!, K.bright, true)], W))
+      }
+      low[0] = [{ t: '', reveals: [...seen].map(([scope, { y, n }]) => { const p = y.nodes.find(q => q.number === n); return { scope, w: W, rows: says(`${n} ${p?.key ?? y.key}`, p ? markOf(p) : []) } }) }, ...low[0]!]
     }
     out.push([], ...low)
   }
@@ -3842,14 +3864,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // zoomed in, the view is the window as it stands; at fit, empty rows above and below are trimmed
     const shown = panning ? drawn : trimmed(drawn)
     const sel = a.selected
-    // which list item a map cell belongs to: a waiting premise itself, or the tasked premise it sits under
-    const listed = [...x.waits.map(w => w.on), ...x.later.map(w => w.on), ...x.active.map(t => t.on)]
-    const colorOn = new Map<string, string>([...x.waits.map(w => [w.on, K.wait] as const), ...x.later.map(w => [w.on, K.dim] as const), ...x.active.map(t => [t.on, t.color] as const)])
-    const ownerOf = (n: string) => listed.filter(o => n === o || n.startsWith(`${o}.`)).sort((p, q) => q.length - p.length)[0]
-    // each premise is a hover group; a cell heats its own and lights with its ancestors', so the pointer on a
-    // premise lights it and everything under it (a BLOCKED ON or ACTIVE TASKS line heats its premise's group)
-    const groupOf = (n: string) => `p-${x.state}-${n}`
-    const above = (n: string) => { const p = n.split('.'), out: string[] = []; for (let k = 1; k < p.length; k++) out.push(groupOf(p.slice(0, k).join('.'))); return out }
+    const light = lightsOf(x), groupOf = (n: string) => stepScope(x.state, n)
     const inSel = (n?: string) => !sel || (n !== undefined && (n === sel || n.startsWith(`${sel}.`)))
     // the map area keeps a minimum height, the drawing centred in it, so a small goal does not shrink it
     const MIN_H = 12
@@ -3868,9 +3883,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const bg = s.bg && !faded ? s.bg : undefined
         // a premise is a button: pressing it selects it
         if (!s.node || !s.text.trim() || s.node.startsWith('#')) return { t: s.text, fg, b: s.bold }
-        const L = colorOn.get(ownerOf(s.node) ?? '') ?? HOVER_LIT
-        return { t: s.text, fg, ...(bg ? { bg } : {}), b: s.bold, k: `n-${s.node}-${out.length}-${s.text.length}`, name: `Premise ${s.node}`, on: async () => { await set($, { selected: s.node === sel ? null : s.node! }) },
-          scope: groupOf(s.node), follow: above(s.node), ...litCell(s, fg, bg, L) }
+        return stepCell(s, { state: x.state, n: s.node, k: `n-${s.node}-${out.length}-${s.text.length}`, name: `Premise ${s.node}`, on: async () => { await set($, { selected: s.node === sel ? null : s.node! }) }, fg, bg, light: light(s.node) })
       })])
     }
     for (let i = padTop + shown.length; i < MIN_H; i++) out.push([])
