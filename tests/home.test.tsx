@@ -179,7 +179,7 @@ test('a step on the map lights with what is under it, says its number and words 
   const { w, $ } = world(at()), all = spans(await draw($, {} as any, 70, 'ada', 0, 36))
   const says = all.find(x => x.reveals)!.reveals.map((x: any) => [x.scope, flat(x.rows).trim()])
   expect(says).toContainEqual(['p-fs_h-1.2', '■ 1.2 the oven is chosen'])
-  expect(says).toContainEqual(['p-fs_h-1', '■ 1 The bakery on Elm Street is thriving'])
+  expect(says.some((x: any) => x[0] === 'p-fs_h-1')).toBe(false)   // the goal's own name says nothing
   // the step itself is what answers, in the colour of what it waits on, and it follows its goal
   const step = all.find(x => x.scope === 'p-fs_h-1.2')!
   expect([step.follow, step.name, step.lit.bg ?? step.lit.fg]).toEqual([['p-fs_h-1'], '1.2 the oven is chosen', '#c8ff37'])
@@ -197,7 +197,9 @@ test('a step on the map lights with what is under it, says its number and words 
   await press('home-zoom-fit'); expect([w.a.homeZoom <= 1, w.a.homeAt]).toEqual([true, null])
   const fitted = await row(); if (w.a.homeZoom > 0.4) expect(fitted.some(k => k.startsWith('home-pan') || k === 'home-zoom-fit')).toBe(false)
   expect(['home-zoom-in', 'home-view', 'home-chat'].every(k => fitted.includes(k))).toBe(true)
-  expect(all.some(x => x.k?.startsWith('hm-fs_h-1-'))).toBe(true)
+  // the goal's own name is only read: no press, no hover
+  expect(all.some(x => x.k?.startsWith('hm-fs_h-1-'))).toBe(false)
+  expect(all.filter(x => x.k?.startsWith('hm-')).length).toBeGreaterThan(0)
 })
 test('the ranking keeps proposals and proposed goals as well as steps', () => {
   const order = [{ proposal: 'prp_1' }, PICK, { goal: 'The garden feeds us' }]

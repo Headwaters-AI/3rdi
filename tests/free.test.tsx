@@ -67,11 +67,11 @@ test('before joining, a press on the map puts in the chat what CHAT on its page 
     return { got: got.join(''), a: x.w.a }
   }
   const on = (scope: string) => (x: any) => x.scope === scope && !!x.on
-  const step = await said({}, on('p-fs_h-2.1')), goal = await said({}, on('p-fs_h-2')), blocked = await said({}, on('p-fs_h-1.1'))
+  const step = await said({}, on('p-fs_h-2.1')), blocked = await said({}, on('p-fs_h-1.1'))
   expect(step.got.includes('I want to discuss premise 2.1 "I sleep eight hours" (open) of the goal "I am strong and rested" (state fs_h).')).toBe(true)
-  expect(goal.got.includes('I want to discuss the goal "I am strong and rested" (state fs_h).')).toBe(true)
+  expect((await see(at({}))).s.some(on('p-fs_h-2'))).toBe(false)   // the goal's own name is only read
   expect(blocked.got.includes('help me unblock it')).toBe(true)
-  for (const r of [step, goal, blocked]) expect([r.a.open, r.a.openFace, r.a.page]).toEqual([null, null, 'home'])
+  for (const r of [step, blocked]) expect([r.a.open, r.a.openFace, r.a.page]).toEqual([null, null, 'home'])
   // the same words as the page's own CHAT
   const page = await said({ free: false, working: {}, open: { state: 'fs_h', number: '2', key: 'I am strong and rested' }, selected: '2.1' }, x => x.k === 'discuss-premise')
   expect(page.got).toBe(step.got)
@@ -138,4 +138,17 @@ test('a card added in the browser shows by itself with $5 to add, and paying lif
   active = true
   await s.find(z => z.k === 'topup-5')!.on()
   expect([x.w.a.free, x.w.a.working]).toEqual([false, {}])
+})
+test('with nothing to say, the line under Home\'s map is the map\'s legend; a note takes its place, and with no map there is neither', async () => {
+  const words = async (o: any, w = 108) => (await draw(world(at(o)).$, {} as any, w, 'ada', 0, 48)).map((r: any) => spans([r]).map(z => z.t ?? '').join(''))
+  const quiet = { free: false, working: {}, begun: ['fs_h'], changes: {} }
+  const all = ['goal', 'done', 'open', 'blocked', 'waiting', 'tasked']
+  NEWEST.set('fs_h', 1 as any)      // the goals were read
+  const wide = (await words(quiet)).filter((l: string) => l.includes('◆ blocked'))
+  expect([wide.length, all.every(k => wide[0]!.includes(k))]).toEqual([1, true])
+  const narrow = (await words(quiet, 44)).join('\n')
+  expect(all.every(k => narrow.includes(` ${k}`))).toBe(true)
+  expect((await words({ changes: { fs_h: [task('The bakery is thriving')] } })).join('').includes('◆ blocked')).toBe(false)
+  expect((await words({ ...quiet, faces: [{ ...face(), goals: [] }] })).join('').includes('◆ blocked')).toBe(false)
+  NEWEST.delete('fs_h')
 })

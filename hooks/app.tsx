@@ -467,19 +467,20 @@ const lightsOf = (x: GoalInfo) => {
 const stepCell = (s: { text: string; bold?: boolean; sprite?: unknown }, o: { state: string; n: string; k: string; name: string; on: () => unknown; fg: string | undefined; bg: string | undefined; light: string }): Sg =>
   ({ t: s.text, fg: o.fg, ...(o.bg ? { bg: o.bg } : {}), b: s.bold, k: o.k, name: o.name, on: o.on, scope: stepScope(o.state, o.n), follow: stepsAbove(o.state, o.n), ...litCell(s, o.fg, o.bg, o.light) })
 const markOf = (n: BlockNode) => g('■ ', n.truth === 'proved' ? K.white : n.truth === 'waits' ? K.wait : n.color ?? K.dark)
-// the legend under a map: squares sit mid-line like the diamond; it runs onto the next line when it does not fit.
-// Under the pointer, the name of what is there takes the legend's place, on as many lines as it has
-// (a name may run onto the line below the legend, over the blank line that follows it)
-const legend = (w: number, names: { scope: string; mark: Row; name: string }[]): Row[] => {
+// what the marks on a map mean: squares sit mid-line like the diamond; it runs onto the next line when it does not fit
+const mapKey = (w: number): Row[] => {
   const KEYS: [string, string[], string][] = [['⢕⡪', [K.dark], 'goal'], ['■', [K.white], 'done'], ['■', [K.dark], 'open'], ['◆', [K.wait], 'blocked'], ['◆', [K.dark], 'waiting'], ['■■■', TASKS.slice(0, 3), 'tasked']]
-  const items = KEYS.map(([glyph, cs, t]) => [...[...glyph].flatMap((ch, j) => g(ch, cs[j % cs.length]!)), ...g(` ${t}`, K.dim)])
   const lines: Row[] = []
-  let line: Row = []
-  for (const it of items) {
-    if (line.length && width(line) + 3 + width(it) > w - 6) { lines.push([...sp(3), ...line]); line = [] }
-    line = line.length ? [...line, ...sp(3), ...it] : it
+  for (const [glyph, cs, t] of KEYS) {
+    const it = [...[...glyph].flatMap((ch, j) => g(ch, cs[j % cs.length]!)), ...g(` ${t}`, K.dim)], last = lines[lines.length - 1]
+    if (last && width(last) + 3 + width(it) <= w - 6) last.push(...sp(3), ...it); else lines.push([...it])
   }
-  if (line.length) lines.push([...sp(3), ...line])
+  return lines
+}
+// the legend under a goal's map. Under the pointer, the name of what is there takes its place, on as many lines
+// as it has (a name may run onto the line below the legend, over the blank line that follows it)
+const legend = (w: number, names: { scope: string; mark: Row; name: string }[]): Row[] => {
+  const lines = mapKey(w).map((l): Row => [...sp(3), ...l])
   const H = Math.max(2, lines.length)
   const rows = (n: { mark: Row; name: string }): Row[] => wrap(n.name, w - 10).slice(0, H).map((l, i) => [...sp(3), ...(i ? sp(2) : n.mark), ...g(l, K.bright, true)])
   // at the start of the legend's own line (inside any border drawn around it later), as wide as that line
@@ -3394,8 +3395,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(note, C) : []
     const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
-    // the line under the map: the note, and in its place what is under the pointer on the map, with its number
-    const slot: Row[] = said.length || !live.length ? said : [[]]
+    // the line under the map: the note, or with nothing to say what the map's marks mean; and in its place what is under the pointer on the map, with its number
+    const slot: Row[] = said.length || !live.length ? said : mapKey(C).map(l => mid(l, C))
     const low: Row[] = [...slot, ...(slot.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
 
     // the map takes what is left
@@ -3441,8 +3442,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           const z = cells[x]!, y = goalOf(z)
           let t = z.text, q = x + 1
           for (; z.of && q < cells.length && cells[q]!.of === z.of; q++) t += cells[q]!.text
-          // a step answers for itself, the middle of a goal (its name) for the whole goal
-          const n = y && t.trim() ? (z.node && !z.node.startsWith('#') ? z.node : y.number) : undefined
+          // a step answers for itself; the middle of a goal, with its name, is only read, as on the goal's own page
+          const n = y && t.trim() && z.node && !z.node.startsWith('#') ? z.node : undefined
           if (!y || !n) row.push({ t, fg: z.color, b: z.bold, ...(z.bg ? { bg: z.bg } : {}) })
           else {
             if (!lights.has(y)) lights.set(y, lightsOf(y))
