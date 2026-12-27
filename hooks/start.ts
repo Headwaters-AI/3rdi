@@ -10,27 +10,29 @@ const sp = (n: number): Row => (n > 0 ? [{ t: ' '.repeat(n) }] : [])
 export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floor((n - width(r)) / 2)); return pad([...sp(l), ...r], n) }
 
 // each goal: its name, its middle and size on a canvas of 110 by 41, the first colour its agents take, and its
-// steps: d done, o open, b blocked, w waiting, t an agent on it, each with its own parts in brackets
+// steps: d done, o open, b blocked, w waiting, t an agent on it, each with its own parts in brackets. The open
+// parts of an agent's step are its work too: they have its colour, and its ghost eats its way through them all
 const GOALS: [string[], number, number, number, number, number, string][] = [
-  [['Elm Street has', 'a place to', 'eat and sing'], 55, 21, 56, 26, 0, 'wo(to(tdd)o(btt))o(o(od)b)o(o(tbt)d(dddd)o(do))o(o(ddt)o(bod))o(o(dwdt)o(do)o(dbd))o(d(dd)o(bddb)o(bo))o(o(dobb)o(two)o(bb)d(dd))o(o(ddb)d(ddd)o(ddbw)o(wt))'],
-  [['I am strong', 'and rested'], 18, 8, 38, 17, 1, 'dto(d(dd)o(obbd))o(d(dd)o(dob)o(dodd))oo(o(wobt)o(bdbd)o(td)o(dw))'],
-  [['I play the', 'accordion well'], 91, 8, 38, 17, 2, 'o(o(bdb)o(wobd)o(bddd))o(o(dbd)o(bdd)o(wbd))o(o(odo)o(tbd)d)o(o(bwd)o(dot)o(dbd)d)o(o(dbo)b)o(o(bod)o(wd)o(dw))'],
-  [['The book is', 'in the shops'], 17, 35, 38, 17, 3, 'o(d(dddd)o(do))o(o(btd)o(ddo)d(dddd)o(oddb))o(o(bdb)o(dw)tb)o(o(ddw)o(ddb))o(o(wd)o(td))t'],
-  [['My house is', 'calm and open'], 92, 34, 38, 17, 4, 'o(o(dt)o(odto)o(dtw))o(o(bt)o(wowt))o(o(dtbd)o)o(o(wdd)o(dwo)d(dd)d)o(d(ddd)o(bbd)d(dd))o(o(boo)d(dd))'],
-  [['The garden', 'feeds us'], 55, 40, 34, 14, 5, 'o(dto)o(wdt)o(ddbb)d(dd)d(dd)'],
-  [['I owe nobody', 'anything'], 9, 21, 26, 12, 6, 'o(bdt)oo(do)o(ob)'],
-  [['The river', 'is clean'], 101, 21, 26, 12, 7, 'o(do)o(ood)o(doo)b'],
+  [['Elm Street has', 'a place to', 'eat and sing'], 55, 21, 56, 26, 0, 'wo(ot(odd)o(boo))o(o(od)b)o(t(obo)d(dddd)o(do))o(o(ddo)t(bod))o(o(dwdo)o(do)o(dbd))t(d(dd)o(bddb)o(bo))o(t(dobb)o(owo)o(bb)d(dd))o(o(ddb)d(ddd)o(ddbw)o(wo))'],
+  [['I am strong', 'and rested'], 18, 8, 38, 17, 1, 'doo(d(dd)t(obbd))o(d(dd)t(dob)o(dodd))oo(t(wobo)o(bdbd)o(od)o(dw))'],
+  [['I play the', 'accordion well'], 91, 8, 38, 17, 2, 'o(o(bdb)t(wobd)o(bddd))o(o(dbd)o(bdd)o(wbd))t(o(odo)o(obd)d)o(o(bwd)o(doo)o(dbd)d)o(t(dbo)b)o(o(bod)o(wd)o(dw))'],
+  [['The book is', 'in the shops'], 17, 35, 38, 17, 3, 'o(d(dddd)t(do))o(o(bod)t(ddo)d(dddd)o(oodb))o(o(bdb)o(dw)ob)t(o(ddw)o(ddb))o(o(wd)o(od))o'],
+  [['My house is', 'calm and open'], 92, 34, 38, 17, 4, 'o(o(do)t(odoo)o(dow))o(t(bo)o(wowo))o(o(dobd)o)t(o(wdd)o(dwo)d(dd)d)o(d(ddd)o(bbd)d(dd))o(o(boo)d(dd))'],
+  [['The garden', 'feeds us'], 55, 40, 34, 14, 5, 't(doo)o(wdo)o(ddbb)d(dd)d(dd)'],
+  [['I owe nobody', 'anything'], 9, 21, 26, 12, 6, 'o(bdo)to(do)o(ob)'],
+  [['The river', 'is clean'], 101, 21, 26, 12, 7, 'o(do)t(ood)o(doo)b'],
 ]
+const WORKING = GOALS.reduce((n, x) => n + x[6].split('t').length - 1, 0)
 const W = 110, H = 48
 const TRUTH: Record<string, BlockNode['truth']> = { d: 'proved', o: 'open', b: 'waits', w: 'waiting', t: 'working' }
 const nodesOf = (steps: string, color: number): BlockNode[] => {
   const out: BlockNode[] = [{ number: '1', key: 'goal', truth: 'open', fill: 0, goal: true, op: 'and' }]
-  const at = [0], path = ['1']
+  const at = [0], path = ['1'], mine: (string | undefined)[] = [undefined]
   for (const ch of steps) {
-    if (ch === '(') { path.push(out[out.length - 1]!.number); out[out.length - 1]!.op = 'and'; at.push(0); continue }
-    if (ch === ')') { path.pop(); at.pop(); continue }
-    const number = `${path[path.length - 1]}.${++at[at.length - 1]!}`, c = taskColor(color % TASKS.length)
-    out.push({ number, key: number, truth: TRUTH[ch]!, fill: 0, op: null, ...(ch === 't' ? { color: c, sprite: { glyph: AGENT, color: c } } : {}) })
+    if (ch === '(') { path.push(out[out.length - 1]!.number); mine.push(out[out.length - 1]!.color); out[out.length - 1]!.op = 'and'; at.push(0); continue }
+    if (ch === ')') { path.pop(); at.pop(); mine.pop(); continue }
+    const number = `${path[path.length - 1]}.${++at[at.length - 1]!}`, c = taskColor(color % TASKS.length), under = ch === 'o' ? mine[mine.length - 1] : undefined
+    out.push({ number, key: number, truth: under ? 'working' : TRUTH[ch]!, fill: 0, op: null, ...(ch === 't' ? { color: c, sprite: { glyph: AGENT, color: c } } : under ? { color: under } : {}) })
     if (ch === 't') color++
   }
   return out
@@ -85,7 +87,7 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h): Row[] => {
 const SHOWN = ['GMAIL', 'SIGNAL', 'CALENDAR', 'GITHUB ISSUES', 'NOTION', 'STRIPE', 'FIGMA', 'SLACK', 'GOOGLE DRIVE']
 /** our name and example feeds, as Home's own top line shows them: nothing here can be pressed yet */
 export const exampleLine = (w: number): Row[] => {
-  const end = g(`${AGENT} 22 at work`, TASKS[0]), tail = g(' sync in 4m', K.dim)
+  const end = g(`${AGENT} ${WORKING} at work`, TASKS[0]), tail = g(' sync in 4m', K.dim)
   const row: Row = [...sp(2), ...g('∴ 3rdI', K.bright, true), ...sp(2)]
   const room = w - 3 - width(end) - width(tail) - 6
   for (const f of SHOWN) { if (width(row) + f.length + 3 > room) break; row.push(...g(` ${f} `, K.bright, true, K.btn), ...sp(1)) }

@@ -39,6 +39,8 @@ const parentOf = (n: string) => (n.includes('.') ? n.slice(0, n.lastIndexOf('.')
 // the ghost of a task walks its task's cells like pac-man: one step to the nearest cell not yet eaten (so over to the
 // next island once this one is done), and round again. A figure is two cells wide, and so is its step
 export const WALK_TICKS = 9
+// each ghost steps at a moment of its own, not all of them at once
+const late = (name: string) => [...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % WALK_TICKS, 0)
 const WALKS = new Map<string, [number, number][]>()
 function walk(name: string, spots: [number, number][], from: [number, number]): [number, number][] {
   const key = `${name}|${from}|${spots.join(';')}`, had = WALKS.get(key)
@@ -264,7 +266,6 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
       for (let r = 0; r < rows && !best; r++) for (let x = 0; x < W; x++)
         if (id[2 * r]![x] === n.number || id[2 * r + 1]![x] === n.number) { best = { r, x: x + 1, len: 1 }; break }
     }
-    if (!best) continue
     // Ghost, pac-man and hourglass draw wider than one cell in most fonts: leave the cell to their right
     // empty (no colour, no background) so the glyph has room to spill instead of being cut off.
     const put = (r: number, x: number, glyph: string) => {
@@ -275,16 +276,20 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
     }
     // a premise at work: with a tick, its figure turns from ghost to pac-man and back, and walks the cells of its task
     const t = opts.tick
-    if (t === undefined) { put(best.r, best.x - 1, n.sprite.glyph); continue }
+    if (t === undefined) { if (best) put(best.r, best.x - 1, n.sprite.glyph); continue }
     const ours = (v: string | null | undefined) => {
       const m = v == null ? undefined : byNum.get(v)
       return !!m && (v === n.number || v!.startsWith(`${n.number}.`)) && m.truth !== 'proved' && (v === n.number || m.color === n.sprite!.color)
     }
-    const whole = (r: number, x: number) => ours(id[2 * r]![x]) && ours(id[2 * r + 1]![x])
+    // every bit of its colour that shows is on its way, thin edges too; a cell shows its top half's premise first
+    const some = (r: number, x: number) => ours(colorAt(x, 2 * r) ? id[2 * r]![x] : colorAt(x, 2 * r + 1) ? id[2 * r + 1]![x] : null)
     const spots: [number, number][] = []
-    for (let r = 0; r < rows; r++) for (let x = 0; x < W - 1; x++) if (whole(r, x) && whole(r, x + 1)) { spots.push([r, x]); x++ }
-    const path = walk(n.number, spots, [best.r, best.x - 1])
-    const [r, x] = path.length ? path[Math.floor(t / WALK_TICKS) % path.length]! : [best.r, best.x - 1]
+    for (let r = 0; r < rows; r++) for (let x = 0; x < W; x++) if (some(r, x)) { spots.push([r, Math.min(x, W - 2)]); x++ }
+    // a step whose own block is too thin to show starts on a part that does
+    const from = best ? [best.r, best.x - 1] as [number, number] : spots[0]
+    if (!from) continue
+    const path = walk(n.number, spots, from)
+    const [r, x] = path.length ? path[Math.floor((t + late(n.number)) / WALK_TICKS) % path.length]! : from
     put(r, x, Math.floor(t / 2) % 2 ? 'ᗣ' : 'ᗧ')
   }
 

@@ -71,3 +71,15 @@ test('a refused claim, or an agent that cannot start, leaves the step as it was'
   await startTask(y.$, {} as any, ch)
   expect([y.tasks(), y.ran.at(-1)]).toEqual([0, 'release'])
 })
+test('a ghost eats every cell that shows its colour, thin edges and islands too, and nothing else', () => {
+  const G = '#8fc1a9', kid = (n: string, o: any = {}) => ({ number: n, key: n, truth: 'open', fill: 0, op: null, ...o })
+  const nodes = [kid('1', { goal: true, op: 'and' }), kid('1.1', { op: 'and', truth: 'working', color: G, sprite: { glyph: 'ᗣ', color: G } }), kid('1.1.1', { truth: 'working', color: G }), kid('1.1.2', { truth: 'proved' }), kid('1.1.3', { truth: 'working', color: G }),
+    ...[2, 3, 4, 5].flatMap(i => [kid(`1.${i}`, { op: 'and' }), kid(`1.${i}.1`), kid(`1.${i}.2`, { truth: 'proved' })])] as BlockNode[]
+  const cells = (t?: number) => draw(t === undefined ? nodes.map(n => ({ ...n, sprite: undefined })) : nodes, 38, 17, { arms: true, tick: t }).lines.map(l => l.flatMap(z => [...z.text].map(ch => ({ ch, c: z.color }))))
+  const plain = cells(), green = new Set(plain.flatMap((r, y) => r.flatMap((z, x) => z.c === G ? [`${y}:${x}`] : [])))
+  const been = new Set<string>()
+  for (let i = 0; i < 200; i++) cells(i * WALK_TICKS).forEach((r, y) => r.forEach((z, x) => { if (/[ᗣᗧ]/.test(z.ch)) been.add(`${y}:${x}`) }))
+  expect(green.size).toBeGreaterThan(10)
+  expect([...green].filter(k => { const [y, x] = k.split(':').map(Number) as [number, number]; return !been.has(k) && !been.has(`${y}:${x - 1}`) })).toEqual([])
+  expect([...been].filter(k => !green.has(k))).toEqual([])
+})

@@ -5,6 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.19.5
 
 - Every map lies in clouds, from the first screen on, and before there is anything on it. A goal is empty in the middle, or its name.
+- On the first screen each ghost walks and eats all of its color, each at its own moment. On every map a ghost now reaches the thin edges of its step too, and a step too thin to draw no longer goes without its ghost.
 
 ## 0.19.4
 
