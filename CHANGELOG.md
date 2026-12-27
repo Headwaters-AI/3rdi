@@ -2,6 +2,17 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.19.3
+
+- SPAWN AGENT shows at once: the step takes its color, its ghost appears and the note says your agent is on it, from the press on.
+- The work is done by an agent of its own, so your chat stays free. A step is given back when its agent ends.
+- Home shows each proposal, task and step to unblock whole, with its buttons. MORE and SKIP are gone, and what you are looking at stays until you answer it.
+- A working ghost moves around its map: every two seconds or so it eats the next piece in its color, and hops to the next group when one is done.
+
+## 0.19.2
+
+- Proposals are short: what kind and whose, the goal, the step, and one line of what happens. CHAT has your agent read the rest first: why it was proposed, what it was read from, and exactly what taking it does.
+
 ## 0.19.1
 
 - A proposed goal stays open after you edit it with the pen.

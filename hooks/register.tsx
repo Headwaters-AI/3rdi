@@ -7,7 +7,7 @@ import { ACTIVATION, APP0 } from './app'
 import { background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive } from './app'
 import { checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
-import { checkViewed, resetApp, xBtn, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
+import { checkViewed, endTask, resetApp, xBtn, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, type Ctx, type Row } from './app'
 import { askPage, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -179,7 +179,11 @@ export const register: Register = on => {
     return next(e)
   })
   // the answer to what the person wrote on a goal's page shows on that page too
-  on('turn.complete', async ($, e, next) => { await viewAnswer($, e).catch(() => undefined); return next(e) })
+  on('turn.complete', async ($, e, next) => {
+    await viewAnswer($, e).catch(() => undefined)
+    void endTask($, ctxOf(), e.agentId).catch(() => undefined)
+    return next(e)
+  })
 
   // /3rdi, typed in lower case, runs /3rdI: a command holds one spelling, matched by its exact case
   // the session in use: alerts stay quiet (noteActive)

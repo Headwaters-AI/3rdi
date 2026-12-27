@@ -55,7 +55,7 @@ const canvas = (tick: number): Cell[][] => {
 let KEPT: { tick: number; map: Cell[][] } | null = null
 /** the part of it a pane of w by h shows, its middle in the middle of the first `seen` lines */
 export const grownMap = (w: number, h: number, tick = 0, seen = h): Row[] => {
-  const t = Math.floor(tick / 2) % 2
+  const t = Math.floor(tick / 2)
   if (KEPT?.tick !== t) KEPT = { tick: t, map: canvas(t * 2) }
   const dx = Math.floor((W - w) / 2), dy = seen >= H ? Math.floor((H - seen) / 2) : Math.max(0, Math.min(H - seen, 21 - Math.floor(seen / 2)))
   return Array.from({ length: h }, (_, y) => {
@@ -121,8 +121,8 @@ const Count = (n: number) => count(n).replace(/^./, c => c.toUpperCase())
 const goalsWord = (n: number) => `${count(n)} goal${n === 1 ? '' : 's'}`
 /** what Home knows when it chooses its one line */
 export type Now = {
-  /** the proposal at the bottom, whether it is opened, and whether taking it opens JOIN */
-  e?: Entry; open?: boolean; paid?: boolean
+  /** the proposal at the bottom, and whether taking it opens JOIN */
+  e?: Entry; paid?: boolean
   /** goals on the map; those the agent found (while the first ones are chosen, the answered ones too); those rejected here */
   live: number; found: number; rejected: number
   /** the feed being read or turned into goals now, and the one whose goals these are */
@@ -150,7 +150,7 @@ export const homeNote = (n: Now): string | null => {
   const free = n.working === null ? ' This becomes the goal you work on for free.' : ''
   if (e === 'TASK' && n.paid && n.working) return `Your agent can move a second goal at the same time: ${n.e!.change?.goal ?? ''}.`
   if (n.work && (early || n.working !== undefined)) return `${AGENT} Your agent is on it. Watch it work on your map.`
-  if (e === 'TASK' && (early || n.working !== undefined)) return `${n.open ? 'Give the word, and it starts.' : 'Your agent sees a move it can make for you.'}${free}`
+  if (e === 'TASK' && (early || n.working !== undefined)) return `Your agent sees a move it can make for you.${free}`
   if (!n.e && early && n.looking) return 'This is your map, and it is all real. Your agent is looking for its first move.'
   return null
 }

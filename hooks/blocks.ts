@@ -40,6 +40,26 @@ type Laid = BlockNode & { depth: number; leaves: number; kids: string[] }
 
 const parentOf = (n: string) => (n.includes('.') ? n.slice(0, n.lastIndexOf('.')) : null)
 
+// the ghost of a task walks its task's cells like pac-man: one step to the nearest cell not yet eaten (so over to the
+// next island once this one is done), and round again. A figure is two cells wide, and so is its step
+export const WALK_TICKS = 9
+const WALKS = new Map<string, [number, number][]>()
+function walk(name: string, spots: [number, number][], from: [number, number]): [number, number][] {
+  const key = `${name}|${from}|${spots.join(';')}`, had = WALKS.get(key)
+  if (had) return had
+  const left = [...spots], out: [number, number][] = []
+  let [r, x] = from
+  while (left.length) {
+    let b = 0, far = Infinity
+    left.forEach(([r1, x1], i) => { const d = Math.hypot((x1 - x) / 2.15, r1 - r); if (d < far) { far = d; b = i } })
+    const at = left.splice(b, 1)[0]!
+    out.push(at); r = at[0]; x = at[1]
+  }
+  if (WALKS.size > 60) WALKS.clear()
+  WALKS.set(key, out)
+  return out
+}
+
 function tree(nodes: BlockNode[]) {
   const byNum = new Map<string, Laid>()
   for (const n of nodes) byNum.set(n.number, { ...n, depth: n.number.split('.').length - 1, leaves: 0, kids: [] })
@@ -252,14 +272,25 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
     if (!best) continue
     // Ghost, pac-man and hourglass draw wider than one cell in most fonts: leave the cell to their right
     // empty (no colour, no background) so the glyph has room to spill instead of being cut off.
-    const put = (x: number, glyph: string) => {
+    const put = (r: number, x: number, glyph: string) => {
       x = Math.max(0, Math.min(W - 2, x))
-      overlay.set(`${best!.r}:${x}`, { text: glyph, color: n.sprite!.color, bold: true, node: n.number, sprite: true })
-      overlay.set(`${best!.r}:${x + 1}`, { text: ' ', node: n.number, sprite: true })
+      const node = id[2 * r]![x] ?? n.number
+      overlay.set(`${r}:${x}`, { text: glyph, color: n.sprite!.color, bold: true, node, sprite: true })
+      overlay.set(`${r}:${x + 1}`, { text: ' ', node, sprite: true })
     }
-    // a premise at work: with a tick, its figure turns from ghost to pac-man and back, in place
+    // a premise at work: with a tick, its figure turns from ghost to pac-man and back, and walks the cells of its task
     const t = opts.tick
-    put(best.x - 1, t === undefined ? n.sprite.glyph : Math.floor(t / 2) % 2 ? 'ᗣ' : 'ᗧ')
+    if (t === undefined) { put(best.r, best.x - 1, n.sprite.glyph); continue }
+    const ours = (v: string | null | undefined) => {
+      const m = v == null ? undefined : byNum.get(v)
+      return !!m && (v === n.number || v!.startsWith(`${n.number}.`)) && m.truth !== 'proved' && (v === n.number || m.color === n.sprite!.color)
+    }
+    const whole = (r: number, x: number) => ours(id[2 * r]![x]) && ours(id[2 * r + 1]![x])
+    const spots: [number, number][] = []
+    for (let r = 0; r < rows; r++) for (let x = 0; x < W - 1; x++) if (whole(r, x) && whole(r, x + 1)) { spots.push([r, x]); x++ }
+    const path = walk(n.number, spots, [best.r, best.x - 1])
+    const [r, x] = path.length ? path[Math.floor(t / WALK_TICKS) % path.length]! : [best.r, best.x - 1]
+    put(r, x, Math.floor(t / 2) % 2 ? 'ᗣ' : 'ᗧ')
   }
 
   // ----- where each block sits, in cells -----

@@ -9,10 +9,16 @@ description: >
 
 # [3rdI task]
 
+**In the person's chat, hand it on.** If this message reached you in the chat with the person, do not do the
+work here. Claim the premise at once (step 1, before reading anything: their map shows it at work from the
+claim on), then start one background agent with the message, the name you claimed it under and this skill to
+follow, tell the person in one line that it is on it, and stay free for them. If you cannot start an agent,
+do the work yourself. The agent that does the work follows the rest, and starts no other agent for it.
+
 Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premise with its parts, and
 `hwai state:thing:list --state-id <fs_...>` for where any `#thing` it names lives.
 
-1. **Claim it,** so no other agent takes it. The name is how your writes are known (your harness and
+1. **Claim it,** so no other agent takes it (skip this when the message says it is already claimed for you). The name is how your writes are known (your harness and
    model, e.g. `claude-code`); the prompt is the person's message:
    ```sh
    hwai state:task "<key>" <your name> --state-id <fs_...> --prompt "<their message>"

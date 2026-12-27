@@ -136,9 +136,9 @@ export type App = {
   next?: Record<string, { picks?: Help[]; asks?: Ask[]; order?: { key?: string; proposal?: string; goal?: string }[] }>
   /** states whose account has never paid: the one goal it works on, null before it is chosen (#2840) */
   working?: Record<string, string | null>
-  /** Home: where its map has been moved to (none: its biggest goal in the middle), the proposal opened with MORE,
-   *  and those put off with SKIP, which go to the end of the line */
-  homeAt?: { x: number; y: number } | null; homeZoom?: number; homeFeed?: string | null; homeFeeds?: boolean; homeOpen?: string | null; homeSkipped?: string[]
+  /** Home: where its map has been moved to (none: its biggest goal in the middle), how close it is
+   *  looked at, and what is open of its feeds */
+  homeAt?: { x: number; y: number } | null; homeZoom?: number; homeFeed?: string | null; homeFeeds?: boolean
   /** steps taken off Home with CLEAR (state and key), each with when the step had last changed: a later change
    *  brings it back. Kept in the store, so a restart does not */
   homeCleared?: Record<string, string>

@@ -14,5 +14,9 @@ Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premis
   (`hwai state:add "<part>" "<value>" --and "<key>"`), mark who it waits on, or hand it to an agent
   (TASK in 3rdI).
 - **A goal:** say in a few lines where it stands and what blocks it, and ask what they want to do.
+- **A proposal:** read it whole (`hwai state:proposals --state-id <fs_...> --json`): its `note` is why, its `ops`
+  hold what taking it does, a task's full instruction and the evidence it cites. 3rdI shows the person only the
+  gist, so say the rest in a few plain lines, then ask whether to take it, change it or drop it. Never accept it
+  for them.
 
 Act on what they write under the `===`.
