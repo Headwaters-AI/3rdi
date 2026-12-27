@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.20.3
+
+- On the first screen goals start small and grow: while new ones are made, ghosts go back to those that stand and put premises in, and their shape changes.
+
 ## 0.20.2
 
 - The first screen starts on the top row, as Home does.

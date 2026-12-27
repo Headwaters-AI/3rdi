@@ -37,35 +37,68 @@ const nodesOf = (steps: string, color: number): BlockNode[] => {
   }
   return out
 }
-type Cell = Seg & { of: number } | null
-/** the whole made-up map, on its own canvas; the first goals win where two would touch. `bare`: no agent at work yet */
-const canvas = (tick: number, bare = false): Cell[][] => {
-  const all: Cell[][] = Array.from({ length: H }, () => Array.from({ length: W }, () => null))
-  for (const of of GOALS.keys()) {
-    const mine = drawnGoal(of, tick, bare).filter(([x, y]) => ![-1, 0, 1].some(d => all[y]![x + d]))
-    for (const [x, y, z] of mine) all[y]![x] = z
+// how a goal grew: its forms from the first to the one above, each with more premises, put in between or at the end.
+// What an agent works on, and what that hangs from, is there from the start
+type Twig = { ch: string; kids: Twig[]; from: number; busy: boolean }
+const formsOf = (steps: string, n: number): string[] => {
+  const root: Twig[] = [], lists = [root]
+  for (const ch of steps) {
+    const top = lists[lists.length - 1]!
+    if (ch === '(') lists.push(top[top.length - 1]!.kids); else if (ch === ')') lists.pop(); else top.push({ ch, kids: [], from: 0, busy: ch === 't' })
   }
-  return all
+  let i = 0
+  const age = (t: Twig, up: number): boolean => {
+    const k = i++, own = k % 5 < 2 ? 0 : 1 + (k * 7) % 11 % (n - 1), at = Math.max(up, own)
+    let busy = t.busy
+    for (const c of t.kids) if (age(c, at)) busy = true
+    t.busy = busy; t.from = busy ? 0 : at
+    return busy
+  }
+  for (const t of root) age(t, 0)
+  const write = (ts: Twig[], v: number): string => ts.filter(t => t.from <= v).map(t => { const k = write(t.kids, v); return t.ch + (k ? `(${k})` : '') }).join('')
+  return Array.from({ length: n }, (_, v) => v === n - 1 ? steps : write(root, v))
 }
-// one of its goals. Each is drawn anew every other tick, half of them at a time: their ghosts do not all step at once
-type Placed = [number, number, Seg & { of: number }][]
-const DRAWN = new Map<number, { tick: number; cells: Placed }>()
-const drawnGoal = (of: number, now: number, bare: boolean): Placed => {
-  const tick = now + 2 - (now + of) % 2, had = bare ? undefined : DRAWN.get(of)
+const FORMS = GOALS.map((x, of) => formsOf(x[6], of ? of < 5 ? 3 : 2 : 4))
+const LAST = (of: number) => FORMS[of]!.length - 1
+/** `who`: the colour of the agent whose ghost this is */
+type Cell = Seg & { of: number; who?: string } | null
+type Form = Map<number, NonNullable<Cell>>
+// one form of a goal on the canvas, by cell; `bare`: with no ghost on it. Each is drawn anew every other tick, half of
+// the goals at a time: their ghosts do not all step at once
+const DRAWN = new Map<string, { tick: number; cells: Form }>()
+const drawnGoal = (of: number, v: number, now: number, bare = false): Form => {
+  const tick = bare ? 0 : now + 2 - (now + of) % 2, key = `${of}|${v}|${bare}`, had = DRAWN.get(key)
   if (had?.tick === tick) return had.cells
-  const [name, cx, cy, w, h, color, steps] = GOALS[of]!, cells: Placed = [], nodes = nodesOf(steps, color)
+  const [name, cx, cy, w, h, color] = GOALS[of]!, cells: Form = new Map(), nodes = nodesOf(FORMS[of]![v]!, color)
   draw(bare ? nodes.map(n => ({ ...n, sprite: undefined })) : nodes, w, h, { label: name, arms: true, tick }).lines.forEach((l, j) => {
-    let x = cx - Math.floor(w / 2)
+    let x = cx - Math.floor(w / 2), who: string | undefined
     const y = cy - Math.floor(h / 2) + j
     for (const z of l) for (const ch of z.text) {
-      if (!isAir({ ...z, text: ch }) && y >= 0 && y < H && x >= 0 && x < W) cells.push([x, y, { ...z, text: ch, of }])
+      who = z.sprite ? z.color ?? who : undefined
+      if (!isAir({ ...z, text: ch }) && y >= 0 && y < H && x >= 0 && x < W) cells.set(y * W + x, { ...z, text: ch, of, ...(who ? { who } : {}) })
       x++
     }
   })
-  if (!bare) DRAWN.set(of, { tick, cells })
+  DRAWN.set(key, { tick, cells })
   return cells
 }
-let KEPT: { tick: number; map: Cell[][] } | null = null
+// whose each cell of the canvas is, in any of its forms; the first goals win where two would touch
+let OWNER: Int8Array | null = null
+const owner = (): Int8Array => {
+  if (OWNER) return OWNER
+  const own = new Int8Array(W * H).fill(-1)
+  for (const of of GOALS.keys()) {
+    const all = new Set(FORMS[of]!.flatMap((_, v) => [...drawnGoal(of, v, 0, true).keys()]))
+    for (const k of [...all].filter(k => ![-1, 0, 1].some(d => own[k + d] !== undefined && own[k + d]! >= 0))) own[k] = of
+  }
+  return OWNER = own
+}
+let KEPT: { tick: number; map: Cell[] } | null = null
+/** the whole made-up map as it stays */
+const mapAt = (t: number): Cell[] => {
+  if (KEPT?.tick !== t) KEPT = { tick: t, map: Array.from(owner(), (of, k) => of < 0 ? null : drawnGoal(of, LAST(of), t).get(k) ?? null) }
+  return KEPT.map
+}
 /** `n` cells of the clouds behind a map, from (x, y) on it */
 export const airRow = (x: number, y: number, n: number, quiet = false): Row => air(x, y, n, quiet).map(z => ({ t: z.text, fg: z.color }))
 /** the clouds with no map in them yet, and what is said in the middle of them */
@@ -75,67 +108,79 @@ export const emptySky = (w: number, h: number, text = '', sky = (y: number): Row
   const bw = Math.max(...ls.map(l => [...l].length)) + 6, box = [sp(bw), ...ls.map(l => mid(g(l, K.bright), bw)), sp(bw)]
   return over(rows, box, Math.floor((w - bw) / 2), Math.max(0, Math.floor((h - box.length) / 2)), w)
 }
-const mapAt = (t: number): Cell[][] => { if (KEPT?.tick !== t) KEPT = { tick: t, map: canvas(t) }; return KEPT.map }
 const offset = (w: number, seen: number) => ({ dx: Math.floor((W - w) / 2), dy: seen >= H ? Math.floor((H - seen) / 2) : Math.max(0, Math.min(H - seen, 21 - Math.floor(seen / 2))) })
 
 // ---- the opening: empty clouds, rain from the feeds, then the goals are made one after another, the middle one first.
-// A ghost comes down and eats its way over the goal's place row by row, as a typewriter goes: each bite of cloud becomes what the goal has there, a
-// letter, a block, a diamond, all of it still open. Then its agents come down, each to its own step, and turn that into
-// their colour bite by bite, and stay at work on it. Only then does the next goal begin. It runs once, while the first
-// screen is looked at; then the map is as it stays
+// A ghost comes down and eats its way over the goal's place row by row, as a typewriter goes: each bite of cloud becomes
+// what the goal has there, a letter, a block, a diamond, all of it still open. Then its agents come down, each to its own
+// step, and turn that into their colour bite by bite, and stay at work on it. Only then does the next goal begin.
+// Meanwhile ghosts go back to the goals that stand and put new premises in: they eat what changes, and the goal takes
+// another shape. It runs once, while the first screen is looked at; then the map is as it stays
 const FIRST = 2800, HUE = 75
 type Trip = { color: string; at: number[]; way: Spot[] }
-type Task = { of: number; node: string; from: number; to: number }
-type Plan = { born: Float64Array; hued: Float64Array; task: (Task | undefined)[]; trips: Trip[]; tasks: Task[]; ends: number[]; end: number }
-let BARE: Cell[][] | null = null, PLAN: { key: string; plan: Plan } | null = null, END = Infinity
-const bareMap = () => (BARE ??= canvas(0, true))
+type Task = { of: number; color: string; from: number; to: number }
+// a form of a goal, and when each cell takes it
+type Stage = { v: number; born: Float64Array; from: number; to: number }
+type Plan = { stages: Stage[][]; hued: Float64Array; task: (Task | undefined)[]; trips: Trip[]; tasks: Task[]; end: number }
+let PLAN: { key: string; plan: Plan } | null = null, END = Infinity
 const far = (a: Spot, b: Spot) => Math.hypot((a.x - b.x) / 2, a.y - b.y)
 const planOf = (w: number, h: number): Plan => {
   const key = `${w}|${h}`
   if (PLAN?.key === key) return PLAN.plan
-  const { dx, dy } = offset(w, h), map = bareMap()
-  const plan: Plan = { born: new Float64Array(W * H).fill(Infinity), hued: new Float64Array(W * H), task: new Array(W * H), trips: [], tasks: [], ends: [], end: 0 }
+  const { dx, dy } = offset(w, h), own = owner()
+  const plan: Plan = { stages: GOALS.map(() => []), hued: new Float64Array(W * H), task: new Array(W * H), trips: [], tasks: [], end: 0 }
+  const cell = (c: Spot) => (c.y + dy) * W + c.x + dx
+  // the cells of a goal that a pane of this size shows, of those given
+  const inView = (ks: Iterable<number>): Spot[] => [...ks].map(k => ({ x: k % W - dx, y: Math.floor(k / W) - dy })).filter(c => c.x >= 0 && c.x < w && c.y >= 0 && c.y < h)
+  const mine = (of: number, v: number) => [...drawnGoal(of, v, 0, true).keys()].filter(k => own[k] === of)
+  // one trip: down from the top around the other goals that stand, then every bite in turn
+  const trip = (of: number, upTo: number, hue: string, start: number, x0: number, bites: Bite[], step: number, quick: number, eaten: (c: Spot, at: number) => void): number => {
+    const x = Math.max(0, Math.min(w - 2, x0)), to = bites[0]!
+    const way = [{ x, y: -1 }, ...wayTo(w, h, { x, y: 0 }, { x: Math.min(w - 2, to.x), y: to.y }, (q, r) => { const z = own[(r + dy) * W + q + dx] ?? -1; return z >= 0 && z !== of && z <= upTo ? 30 : 1 })]
+    const fly = flightMs(way) / quick, at = way.map((_, i) => start + fly * i / way.length)
+    let t = start + fly
+    for (const b of bites) { way.push({ x: b.x, y: b.y }); at.push(t); for (const c of b.eats) eaten(c, t); t += step / quick }
+    plan.trips.push({ color: hue, at: [...at, t], way })
+    return t
+  }
+  // the next form of a goal that stands: only what changes is eaten
+  const grow = (of: number, upTo: number, start: number) => {
+    const had = plan.stages[of]!, was = had[had.length - 1]!
+    if (was.v >= LAST(of)) return
+    const from = Math.max(start, was.to + 1500), v = was.v + 1, a = drawnGoal(of, was.v, 0, true), b = drawnGoal(of, v, 0, true), born = new Float64Array(W * H)
+    const cells = inView([...new Set([...mine(of, was.v), ...mine(of, v)])].filter(k => { const p = a.get(k), q = b.get(k); return p?.text !== q?.text || p?.color !== q?.color || p?.bg !== q?.bg }))
+    const to = cells.length ? trip(of, upTo, K.wait, from, w - 6, typed(cells, w), BITE_MS, 1.3, (c, t) => { born[cell(c)] = t }) : from
+    for (let k = 0; k < born.length; k++) if (!born[k]) born[k] = to
+    had.push({ v, born, from, to })
+  }
   let T = FIRST
-  for (const [of, [, cx, cy, , , color, steps]] of GOALS.entries()) {
+  for (const [of, [, cx, , , , color]] of GOALS.entries()) {
     // each goal goes a little faster than the one before
-    const quick = Math.min(1.7, 1 + of * 0.12), cells: Spot[] = [], hidden: number[] = []
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (map[y]![x]?.of === of) {
-      const X = x - dx, Y = y - dy
-      if (X >= 0 && X < w && Y >= 0 && Y < h) cells.push({ x: X, y: Y }); else hidden.push(y * W + x)
-    }
-    // down from the top to the first cell, around the goals that stand
-    const down = (x: number, to: Spot): Spot[] => { const at = Math.max(0, Math.min(w - 2, x)); return [{ x: at, y: -1 }, ...wayTo(w, h, { x: at, y: 0 }, { x: Math.min(w - 2, to.x), y: to.y }, (q, r) => { const z = map[r + dy]?.[q + dx]; return z && z.of < of ? 30 : 1 })] }
-    // one trip: the way down, then every bite in turn
-    const trip = (hue: string, start: number, x: number, bites: Bite[], step: number, eaten: (c: Spot, at: number) => void): number => {
-      const way = down(x, bites[0]!), fly = flightMs(way) / quick, at = way.map((_, i) => start + fly * i / way.length)
-      let t = start + fly
-      for (const b of bites) { way.push({ x: b.x, y: b.y }); at.push(t); for (const c of b.eats) eaten(c, t); t += step / quick }
-      plan.trips.push({ color: hue, at: [...at, t], way })
-      return t
-    }
-    const bitesOf = (cs: Spot[]): Spot[][] => { const by = new Map<string, Spot[]>(); for (const c of cs) { const k = `${Math.floor((c.x + dx - cx) / 2)}|${c.y}`; by.set(k, [...(by.get(k) ?? []), c]) } return [...by.values()] }
-    const cell = (c: Spot) => (c.y + dy) * W + c.x + dx
-    if (cells.length) {
-      T = trip(K.wait, T, w - 6, typed(cells, w), BITE_MS, (c, t) => { plan.born[cell(c)] = t }) + 250
-    }
-    for (const k of hidden) plan.born[k] = T
-    const works = nodesOf(steps, color).filter(n => n.sprite)
+    const quick = Math.min(1.7, 1 + of * 0.12), all = mine(of, 0), cells = inView(all), form = drawnGoal(of, 0, 0, true), born = new Float64Array(W * H).fill(Infinity), from = T
+    // while this one is made, one that stands grows, and an older one again
+    if (cells.length) for (const back of [1, 3, 5]) if (of >= back) grow(of - back, of, T + 1200 * back)
+    if (cells.length) T = trip(of, of, K.wait, T, w - 6, typed(cells, w), BITE_MS, quick, (c, t) => { born[cell(c)] = t }) + 250
+    for (const k of all) if (born[k] === Infinity) born[k] = T
+    const works = nodesOf(FORMS[of]![0]!, color).filter(n => n.sprite)
     let done = T
     for (const [k, n] of works.entries()) {
-      const mine = cells.filter(c => { const z = map[c.y + dy]![c.x + dx]!; return z.color === n.sprite!.color && z.node !== undefined && (z.node === n.number || z.node.startsWith(`${n.number}.`)) })
-      const task: Task = { of, node: n.number, from: T + k * 260 / quick, to: T }
-      if (mine.length) {
-        // from the top of its step, always to the nearest bite left
-        const left = bitesOf(mine), bites = [left.splice(left.reduce((b, x, i) => x[0]!.y < left[b]![0]!.y ? i : b, 0), 1)[0]!]
+      const hue = n.sprite!.color, left0 = cells.filter(c => form.get(cell(c))!.color === hue), task: Task = { of, color: hue, from: T + k * 260 / quick, to: T }
+      if (left0.length) {
+        // two cells a bite, from the top of its step, always to the nearest one left
+        const by = new Map<string, Spot[]>()
+        for (const c of left0) { const q = `${Math.floor((c.x + dx - cx) / 2)}|${c.y}`; by.set(q, [...(by.get(q) ?? []), c]) }
+        const left = [...by.values()], bites = [left.splice(left.reduce((b, x, i) => x[0]!.y < left[b]![0]!.y ? i : b, 0), 1)[0]!]
         while (left.length) { const p = bites[bites.length - 1]![0]!; bites.push(left.splice(left.reduce((b, x, i) => far(x[0]!, p) < far(left[b]![0]!, p) ? i : b, 0), 1)[0]!) }
-        task.to = trip(n.sprite!.color, task.from, Math.round(w * (k + 1) / (works.length + 1)), stepsOf(bites, w), HUE, (c, t) => { plan.hued[cell(c)] = t; plan.task[cell(c)] = task })
+        task.to = trip(of, of, hue, task.from, Math.round(w * (k + 1) / (works.length + 1)), stepsOf(bites, w), HUE, quick, (c, t) => { plan.hued[cell(c)] = t; plan.task[cell(c)] = task })
       }
       plan.tasks.push(task); done = Math.max(done, task.to)
     }
-    plan.ends.push(done); T = done + (cells.length ? 500 : 0)
+    plan.stages[of]!.push({ v: 0, born, from, to: done }); T = done + (cells.length ? 500 : 0)
   }
-  plan.end = T
-  PLAN = { key, plan }; END = T
+  // and those that have not taken their last form yet
+  for (let more = true, k = 0; more;) { more = false; for (const of of GOALS.keys()) if (plan.stages[of]!.length <= LAST(of)) { grow(of, GOALS.length, T + 900 * k++); more = true } }
+  plan.end = Math.max(T, ...plan.stages.flat().map(x => x.to + 300))
+  PLAN = { key, plan }; END = plan.end
   return plan
 }
 let OPENING = { at: 0, seen: 0 }
@@ -151,29 +196,39 @@ const soFar = () => OPENING.seen ? OPENING.at : Infinity
 /** the part of it a pane of w by h shows, its middle in the middle of the first `seen` lines; `at`: how far the
  *  opening is, `now` while it rains */
 export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity, now?: number): Row[] => {
-  const map = mapAt(tick), { dx, dy } = offset(w, seen), wet = now === undefined ? undefined : wetCells(now, w, h, dx, dy)
+  const { dx, dy } = offset(w, seen), wet = now === undefined ? undefined : wetCells(now, w, h, dx, dy)
   const sky = (x: number, y: number, n: number): Row => wet ? wetAir(wet, x, y, n, dx, dy).map(z => ({ t: z.text, fg: z.color })) : airRow(x + dx, y + dy, n)
-  const plan = at < Infinity && seen > 1 ? planOf(w, seen) : null, bare = plan && at < plan.end ? bareMap() : null
+  const whole = at < Infinity && seen > 1 ? planOf(w, seen) : null, plan = whole && at < whole.end ? whole : null, own = owner(), map = plan ? [] : mapAt(tick)
   // the ghosts on their way or at their first bites, and the clouds each has just eaten, which close again behind it
   const ghosts = new Map<number, Sg>()
-  if (plan && bare && now !== undefined) for (const { color, at: ts, way } of plan.trips) {
+  if (plan && now !== undefined) for (const { color, at: ts, way } of plan.trips) {
     if (at < ts[0]! || at >= ts[ts.length - 1]!) continue
     let n = 0; while (n + 1 < way.length && ts[n + 1]! <= at) n++
     for (const q of way.slice(Math.max(0, n - 7), n)) if (q.y >= 0) for (const x of [q.x, q.x + 1]) ghosts.set(q.y * w + x, { t: ' ' })
     const p = way[n]!
     if (p.y >= 0) { ghosts.set(p.y * w + p.x, { t: Math.floor(at / 180) % 2 ? AGENT : 'ᗧ', fg: color, b: true }); ghosts.set(p.y * w + p.x + 1, { t: ' ', b: true }) }
   }
+  // each goal's form now and the one it is changing into, and which agents' ghosts are seen on each: the one on the old
+  // form until that spot is eaten, then the one on the new
+  const live = plan?.stages.map((ss, of) => {
+    const on = ss.filter(q => at >= q.from).slice(-2), forms = on.map(q => drawnGoal(of, q.v, tick)), shown = on.map(() => new Set<string>()), seenOf = new Set<string>()
+    on.forEach((q, i) => { for (const [k, z] of forms[i]!) if (z.who && z.text !== ' ' && !seenOf.has(z.who)) {
+      const task = q.v ? undefined : plan.tasks.find(t => t.of === of && t.color === z.who), next = on[i + 1]
+      if (at >= q.born[k]! && (!task || at >= task.to) && !(next && at >= Math.min(next.born[k]!, next.born[k + 1] ?? Infinity))) { shown[i]!.add(z.who); seenOf.add(z.who) }
+    } })
+    return { on, forms, shown }
+  })
   const cellAt = (x: number, y: number): Cell => {
-    const z = map[y + dy]?.[x + dx] ?? null
-    if (!z || !plan || !bare) return z
-    const k = (y + dy) * W + x + dx
-    if (at < plan.born[k]!) return null
-    // until its agent has been all over it, a step shows what it was made of, open where it has not been yet
-    // (its ghost at work stands on a cell of the step, or of a part of it: the nearest task above that cell is its own)
-    const task = z.sprite ? plan.tasks.filter(t => t.of === z.of && z.node !== undefined && (z.node === t.node || z.node.startsWith(`${t.node}.`))).sort((p, q) => q.node.length - p.node.length)[0] : plan.task[k]
-    if (z.sprite ? at >= (task?.to ?? plan.ends[z.of]!) : !task || at >= task.to) return z
-    const b = bare[y + dy]![x + dx] ?? null
-    return b && plan.task[k] && at < plan.hued[k]! ? { ...b, color: TRUTH_COLOR.open } : b
+    if (x + dx < 0 || x + dx >= W || y + dy < 0 || y + dy >= H) return null
+    const k = (y + dy) * W + x + dx, of = own[k]!
+    if (of < 0) return null
+    if (!live || !plan) return map[k] ?? null
+    const { on, forms, shown } = live[of]!
+    let i = on.length - 1; while (i >= 0 && at < on[i]!.born[k]!) i--
+    if (i < 0) return null
+    const z = forms[i]!.get(k) ?? null, b = z?.who && !shown[i]!.has(z.who) ? drawnGoal(of, on[i]!.v, 0, true).get(k) ?? null : z
+    // until its agent has been there, a step is open
+    return b && !on[i]!.v && !b.who && plan.task[k] && at < plan.hued[k]! ? { ...b, color: TRUTH_COLOR.open } : b
   }
   return Array.from({ length: h }, (_, y) => {
     const row: Row = [], cells = Array.from({ length: w }, (_, x) => cellAt(x, y))
@@ -195,7 +250,7 @@ export const exampleLine = (w: number, tick = 0, at = Infinity, now?: number, h 
   // the agents of the goals that stand, and the ghosts on their way to build one
   const plan = at < Infinity && h > 1 ? planOf(w, h) : null, going = !!plan && at < plan.end
   const work = !plan || !going ? GOALS.reduce((n, x) => n + x[6].split('t').length - 1, 0)
-    : plan.tasks.filter(t => at >= t.from).length + (plan.trips.some(t => t.color === K.wait && at >= t.at[0]! && at < t.at[t.at.length - 1]!) ? 1 : 0)
+    : plan.tasks.filter(t => at >= t.from).length + plan.trips.filter(t => t.color === K.wait && at >= t.at[0]! && at < t.at[t.at.length - 1]!).length
   const wets = going ? [0, 3, 5].map(k => k + 2 * Math.floor(at / 2100)) : []
   const end = [...g(going ? 'syncing 3' : 'in 4m', K.dim), ...sp(3), ...(work ? atWork(work, tick) : sp(3))]
   const row: Row = [...sp(2), ...g('∴ 3rdI', K.bright, true), ...sp(2)]

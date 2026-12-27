@@ -52,7 +52,9 @@ test('the goals of the first screen come in their order, one at a time, and it e
   const t0 = Date.now() + 2e8, seen: string[][] = []
   let ms = 0
   for (; ms < 300_000 && (ms < 3000 || playing(t0 + ms)); ms += 870) seen.push(shot(t0, ms).up)
-  for (let i = 1; i < seen.length; i++) expect(seen[i]!.length - seen[i - 1]!.length <= 1).toBe(true)
+  // (a ghost on its way over a name hides it for a moment: what counts is when each is first there)
+  const first = NAMES.map(n => seen.findIndex(up => up.includes(n)))
+  expect(first.every((k, i) => k > (first[i - 1] ?? 0))).toBe(true)
   expect([seen[seen.length - 1], ms < 240_000]).toEqual([NAMES, true])
   const bare = (ls: string[]) => ls.map(l => l.replace(/[\u2800-\u28ff]/g, ' ')), full = bare(text(welcomePage(110, 50, 0, L, L, null)))
   expect([bare(shot(t0, ms).ls), playing(t0 + ms + 9000)]).toEqual([full, false])
@@ -87,4 +89,32 @@ test('↺ on the first screen plays the opening again from empty clouds', async 
 })
 test('the first screen and its boxes start on the top row, and fill the pane', () => {
   for (const [w, h] of [[110, 50], [80, 40], [62, 30]] as const) for (const p of [text(welcomePage(w, h, 0, L, L, null)), text(askPage('Who', [[]], w, h))]) expect([p.length, p[0]!.includes('∴ 3rdI'), /[\u2801-\u28ff█▀▄]/.test(p[1]!)]).toEqual([h, true, true])
+})
+// the middle goal by its columns, at one moment: its blocks, and the most ghosts of one colour in it
+const middle = (t0: number, t: number) => {
+  const rs: any[] = welcomePage(110, 50, Math.floor(t / 260), L, L, null, opening(t0 + t), t0 + t).slice(1, 32), hue: Record<string, number> = {}
+  const shape = rs.map(r => { let x = 0; return r.flatMap((s: any) => [...s.t].map((ch: string) => { const q = x++; if (q < 40 || q > 72) return ''; if (/[ᗣᗧ]/.test(ch) && s.fg !== '#c8ff37') hue[s.fg] = (hue[s.fg] ?? 0) + 1; return /[█▀▄◆]/.test(ch) ? ch : ' ' })).join('') }).join('\n')
+  return { shape, size: shape.replace(/\s/g, '').length, twice: Math.max(0, ...Object.values(hue)) > 1 }
+}
+test('the goals that stand grow while others are made: ghosts put premises in, and their shape changes', () => {
+  replay()
+  const t0 = Date.now() + 9e8, log: ReturnType<typeof middle>[] = []
+  middle(t0, 0)
+  for (let t = 900; t < 120_000; t += 900) { if (t > 30_000 && t % 8100 === 0) log.push(middle(t0, t)); else opening(t0 + t) }
+  expect([new Set(log.map(x => x.shape)).size > 4, log[log.length - 1]!.size > log[0]!.size]).toEqual([true, true])
+  replay()
+})
+// (one of another goal may come by on its way: gone at the next look)
+for (const [a, b] of [[30, 58], [58, 86], [86, 114]] as const) test(`no agent is there twice while its goal changes, ${a} to ${b} s in`, () => {
+  replay()
+  const t0 = Date.now() + 1.1e9 + a * 1e6
+  middle(t0, 0)
+  let was = false
+  for (let t = 900; t < b * 1000; t += 900) {
+    if (t < a * 1000) { opening(t0 + t); continue }
+    const now = middle(t0, t).twice
+    expect(was && now).toBe(false)
+    was = now
+  }
+  replay()
 })
