@@ -2,6 +2,12 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.20.0
+
+- A sync is seen on Home's map: each feed that syncs rains from its own button, the drops ripple the clouds, and the clouds they leave are others. When a sync finds something for a goal, the last drops fall on it and it glows. Beside the feeds it says how many are syncing.
+- SPAWN AGENT lets its ghost go: it leaves the button, eats its way through the clouds and around the other goals, and its step takes its color where it lands. The work starts at the press.
+- The map's own row stands above the feeds, and the line between the feeds and the map is gone.
+
 ## 0.19.5
 
 - Every map lies in clouds, from the first screen on, and before there is anything on it. A goal is empty in the middle, or its name.

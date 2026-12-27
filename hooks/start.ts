@@ -59,8 +59,8 @@ let KEPT: { tick: number; map: Cell[][] } | null = null
 /** `n` cells of the clouds behind a map, from (x, y) on it */
 export const airRow = (x: number, y: number, n: number, quiet = false): Row => air(x, y, n, quiet).map(z => ({ t: z.text, fg: z.color }))
 /** the clouds with no map in them yet, and what is said in the middle of them */
-export const emptySky = (w: number, h: number, text = ''): Row[] => {
-  const rows = Array.from({ length: h }, (_, y) => airRow(0, y, w)), ls = text ? wrap(text, Math.min(72, w - 10)) : []
+export const emptySky = (w: number, h: number, text = '', sky = (y: number): Row => airRow(0, y, w)): Row[] => {
+  const rows = Array.from({ length: h }, (_, y) => sky(y)), ls = text ? wrap(text, Math.min(72, w - 10)) : []
   if (!ls.length) return rows
   const bw = Math.max(...ls.map(l => [...l].length)) + 6, box = [sp(bw), ...ls.map(l => mid(g(l, K.bright), bw)), sp(bw)]
   return over(rows, box, Math.floor((w - bw) / 2), Math.max(0, Math.floor((h - box.length) / 2)), w)
@@ -160,7 +160,6 @@ export const homeNote = (n: Now): string | null => {
   if (e === 'CREATE GOAL' && early) return `Your agent found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Select ${n.found === 1 ? 'it if you want it on' : 'those you want to add to'} your map.`
   if (!n.live && n.failed) return `${n.failed} could not be read this time. Press it above to see why and try again.`
   if (!n.live) return n.rejected ? `None of the ${count(n.rejected)} were right. Start with one of your own.`.replace('None of the one were', 'That one was not') : 'Your map starts with one thing you want to be true.'
-  if (n.reading) return `Your agent is reading ${n.reading}. What it finds joins your map.`
   const free = n.working === null ? ' This becomes the goal you work on for free.' : ''
   if (e === 'TASK' && n.paid && n.working) return `Your agent can move a second goal at the same time: ${n.e!.change?.goal ?? ''}.`
   if (n.work && (early || n.working !== undefined)) return `${AGENT} Your agent is on it. Watch it work on your map.`
