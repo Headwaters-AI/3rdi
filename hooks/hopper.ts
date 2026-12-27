@@ -47,16 +47,20 @@ const inTurn = (xs: Entry[]): Entry[] => {
   return Array.from({ length: Math.max(free.length, paid.length) }, (_, i) => [free[i], paid[i]]).flat().filter((x): x is Entry => !!x)
 }
 
+/** a proposed goal's entry, by its lasting id: a rename keeps it open, or skipped */
+const goalId = (g: GoalInfo) => `goal:${g.id ?? g.key}`
+
 export function hopper(h: Hold): Entry[] {
   const goalOfStep = (k: string) => h.goals.find(g => !g.proposed && g.waits.some(w => w.what === k))?.key
-  const proposed = h.goals.filter(g => g.proposed).map((g): Entry => ({ id: `goal:${g.key}`, eyebrow: 'CREATE GOAL', line: g.key, paid: false, goal: g }))
+  const proposed = h.goals.filter(g => g.proposed).map((g): Entry => ({ id: goalId(g), eyebrow: 'CREATE GOAL', line: g.key, paid: false, goal: g }))
   const changes = h.changes.filter(c => c.applies).map((c): Entry => {
     const e = eyebrowOf(c)
     return { id: `prp:${c.id}`, eyebrow: e, line: c.offer ?? c.broad?.into ?? c.task?.key ?? c.what, paid: needsPlan(e, c.goal, h.working), change: c }
   })
   const steps = h.steps.map((s): Entry => ({ id: `step:${s.key}`, eyebrow: 'UNBLOCK', line: s.do, paid: needsPlan('UNBLOCK', goalOfStep(s.key), h.working), help: s }))
   const all = new Map([...(h.own ?? []), ...proposed, ...changes, ...steps].map(e => [e.id, e]))
-  const ranked = h.picks.map(p => all.get(p.proposal ? `prp:${p.proposal}` : p.goal ? `goal:${p.goal}` : `step:${p.key ?? ''}`)).filter((e): e is Entry => !!e)
+  const named = new Map(h.goals.map(g => [g.key, goalId(g)]))      // the agent ranks a goal by its name
+  const ranked = h.picks.map(p => all.get(p.proposal ? `prp:${p.proposal}` : p.goal ? named.get(p.goal) ?? '' : `step:${p.key ?? ''}`)).filter((e): e is Entry => !!e)
   // a Set keeps the first place each has: the agent's ranking, then the rest as they came
   let out = [...new Set([...ranked, ...all.values()])]
   if (h.working !== undefined) out = h.begun ? inTurn(out) : [...out.filter(e => !e.paid), ...out.filter(e => e.paid)]

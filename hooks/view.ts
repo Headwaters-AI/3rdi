@@ -160,10 +160,10 @@ export function viewUrl($: Api): Promise<string | null> {
 /** after a reload of 3rdI: the server again, when a page was served in this session */
 export async function viewBack($: Api) { if (await read($, place)) await viewUrl($) }
 /** a goal, or a purpose with its goals round it, in the browser */
-export async function openView($: Api, state: string, key: string): Promise<boolean> {
+export async function openView($: Api, state: string, key: string | null): Promise<boolean> {
   const at = await viewUrl($)
   if (!at) return false
-  const link = `${at}#${encodeURIComponent(`${state} ${key}`)}`
+  const link = `${at}#${key === null ? 'goals' : encodeURIComponent(`${state} ${key}`)}`   // no key: every goal at once
   for (const app of ['open', 'xdg-open']) {
     try { if ((await $.process.run([app, link], { timeoutMs: 10_000 })).exitCode === 0) return true } catch { /* not on this machine */ }
   }

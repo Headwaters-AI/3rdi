@@ -3,7 +3,8 @@
 import { draw, type BlockNode, type Seg } from './blocks'
 
 export type Patch = { key: string; nodes: BlockNode[] }
-export type Cell = Seg & { goal?: number }
+/** one letter of the map; `of`: the piece it was drawn as, so a row is put back together as the goal's own page has it */
+export type Cell = Seg & { goal?: number; of?: Seg }
 export type Placed = { x: number; y: number; w: number; h: number }
 export type Tapestry = { w: number; h: number; places: Placed[]; lines: Cell[][] }
 
@@ -49,15 +50,17 @@ export const layout = (sizes: { w: number; h: number }[]): Placed[] => {
   return at.map(p => ({ ...p, x: p.x - x0, y: p.y - y0 }))
 }
 
-/** `room`: the window it is seen through; a goal alone (a purpose, with all the others inside it) fills it */
-export function tapestry(goals: readonly Patch[], tick = 0, room?: { w: number; h: number }): Tapestry {
+/** `room`: the window it is seen through; a goal alone (a purpose, with all the others inside it) fills it.
+ *  `zoom`: how much bigger or smaller than that; never so small that a name has no room */
+export function tapestry(goals: readonly Patch[], tick = 0, room?: { w: number; h: number }, zoom = 1): Tapestry {
   if (!goals.length) return { w: 0, h: 0, places: [], lines: [] }
   const alone = room && goals.length === 1 ? { w: Math.min(room.w, Math.round(room.h * 2.4)), h: room.h } : null
   // each goal drawn, then cut to what it fills, so they sit by their shapes and not by empty corners
   const drawn = goals.map(g => {
-    const s = alone && alone.h > sizeOf(g).h ? alone : sizeOf(g)
+    const full = alone && alone.h > sizeOf(g).h ? alone : sizeOf(g)
+    const s = zoom === 1 ? full : { w: Math.max(20, Math.round(full.w * zoom)), h: Math.max(9, Math.round(full.h * zoom)) }
     const rows = draw(g.nodes, s.w, s.h, { label: nameLines(g.key), arms: true, tick }).lines
-      .map(l => l.flatMap(z => [...z.text].map((ch): Cell | null => ch !== ' ' || z.bg ? { ...z, text: ch } : null)))
+      .map(l => l.flatMap(z => [...z.text].map((ch): Cell | null => ch !== ' ' || z.bg ? { ...z, text: ch, of: z } : null)))
     const ys = rows.flatMap((r, y) => r.some(Boolean) ? [y] : []), xs = rows.flatMap(r => r.flatMap((z, x) => z ? [x] : []))
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
     return rows.slice(y0, y1 + 1).map(r => Array.from({ length: x1 - x0 + 1 }, (_, x) => r[x0 + x] ?? null))
@@ -81,4 +84,15 @@ export const clampView = (t: Tapestry, w: number, h: number, v: View): View =>
 export const viewOn = (t: Tapestry, w: number, h: number, i: number): View => {
   const p = t.places[i]
   return p ? clampView(t, w, h, { x: Math.round(p.x + p.w / 2 - w / 2), y: Math.round(p.y + p.h / 2 - h / 2) }) : { x: 0, y: 0 }
+}
+/** how far out it can go, and in */
+export const ZOOM_MIN = 0.4, ZOOM_MAX = 4
+/** the closest look at which the whole map is in the window, never closer than its own size */
+export const fitZoom = (goals: readonly Patch[], w: number, h: number): number =>
+  [1, 0.85, 0.7, 0.6, 0.5].find(z => { const t = tapestry(goals, 0, { w, h }, z); return t.w <= w && t.h <= h }) ?? ZOOM_MIN
+/** the goal nearest the middle of a view: zooming keeps it there */
+export const middleOf = (t: Tapestry, w: number, h: number, v: View): number => {
+  const cx = t.w <= w ? t.w / 2 : v.x + w / 2, cy = t.h <= h ? t.h / 2 : v.y + h / 2
+  const far = (p: Placed) => Math.hypot((p.x + p.w / 2 - cx) / 2.15, p.y + p.h / 2 - cy)
+  return t.places.reduce((b, p, i) => far(p) < far(t.places[b]!) ? i : b, 0)
 }

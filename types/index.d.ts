@@ -9,6 +9,8 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
   failed?: boolean
   /** findings the last sync wrote to the state, for the goal step's note */
   found?: number
+  /** what this sync has found so far, in words: shown until the goals made from it are there */
+  bears?: string
   /** the same, kept when the feeds are read again: which boxes show the goal step */
   hits?: number
   /** connected, and its sync is due: the background check pulls it */
@@ -51,6 +53,8 @@ export type Wait = { what: string; on: string; kind: 'you' | 'env' | 'test'; tes
   at?: string }
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
   realized: number; description: string; nodes: BlockNode[]
+  /** its lasting id, the same after a rename */
+  id?: string
   /** when it or any of its steps last changed (ISO): lists put the most recent first */
   updated?: string
   /** proposed by an agent from the feeds: nobody works on it until the person spawns it */
@@ -109,7 +113,7 @@ export type App = {
   join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null } | null
   /** proposed goals rejected in this session; states where an agent has finished a task; ~me's own offer turned down */
   rejected?: number; begun?: string[]; awakenNo?: boolean
-  /** when an agent was sent to look for the first move on ~me's map */
+  /** when an agent was sent to look for the first move on ~me's map; 1 once that is over, found or not */
   moved?: number
   /** signing in: the account is asked which set-up step it is on, and no step is drawn until it answers */
   entering?: boolean
@@ -134,7 +138,7 @@ export type App = {
   working?: Record<string, string | null>
   /** Home: where its map has been moved to (none: its biggest goal in the middle), the proposal opened with MORE,
    *  and those put off with SKIP, which go to the end of the line */
-  homeAt?: { x: number; y: number } | null; homeOpen?: string | null; homeSkipped?: string[]
+  homeAt?: { x: number; y: number } | null; homeZoom?: number; homeFeed?: string | null; homeFeeds?: boolean; homeOpen?: string | null; homeSkipped?: string[]
   /** steps taken off Home with CLEAR (state and key), each with when the step had last changed: a later change
    *  brings it back. Kept in the store, so a restart does not */
   homeCleared?: Record<string, string>

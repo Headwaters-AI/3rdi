@@ -6,7 +6,7 @@ import type { Entry } from './hopper'
 import { AGENT, btn, g, K, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
 
 const sp = (n: number): Row => (n > 0 ? [{ t: ' '.repeat(n) }] : [])
-const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floor((n - width(r)) / 2)); return pad([...sp(l), ...r], n) }
+export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floor((n - width(r)) / 2)); return pad([...sp(l), ...r], n) }
 
 // each goal: its name, its middle and size on a canvas of 110 by 41, the first colour its agents take, and its
 // steps: d done, o open, b blocked, w waiting, t an agent on it, each with its own parts in brackets
@@ -53,11 +53,11 @@ const canvas = (tick: number): Cell[][] => {
   return all
 }
 let KEPT: { tick: number; map: Cell[][] } | null = null
-/** the part of it a pane of w by h shows, its middle in the middle */
-export const grownMap = (w: number, h: number, tick = 0): Row[] => {
+/** the part of it a pane of w by h shows, its middle in the middle of the first `seen` lines */
+export const grownMap = (w: number, h: number, tick = 0, seen = h): Row[] => {
   const t = Math.floor(tick / 2) % 2
   if (KEPT?.tick !== t) KEPT = { tick: t, map: canvas(t * 2) }
-  const dx = Math.floor((W - w) / 2), dy = h >= H ? Math.floor((H - h) / 2) : Math.max(0, Math.min(H - h, 21 - Math.floor(h / 2)))
+  const dx = Math.floor((W - w) / 2), dy = seen >= H ? Math.floor((H - seen) / 2) : Math.max(0, Math.min(H - seen, 21 - Math.floor(seen / 2)))
   return Array.from({ length: h }, (_, y) => {
     const row: Row = []
     for (let x = 0; x < w; x++) {
@@ -87,25 +87,29 @@ export const over = (rows: Row[], box: Row[], x: number, y: number, w: number): 
   const chars = r.flatMap(s => [...s.t].map((t): Sg => ({ t, fg: s.fg, bg: s.bg, b: s.b })))
   return [...chars.slice(0, x), ...sp(x - chars.length), ...b, ...chars.slice(x + width(b), w)]
 })
-/** the yellow double-lined box set-up happens in: a title, what it asks, and its one button */
-export const askBox = (title: string, body: Row[], w: number): Row[] => {
+/** the yellow double-lined box set-up happens in: a title, what it asks, its one button, and at the top right
+ * `close`, where it can be left */
+export const askBox = (title: string, body: Row[], w: number, close: Row = []): Row[] => {
   // as few lines as the title fits on, evenly long
   const inner = w - 2, n = wrap(title, inner - 8).length
   let k = 12; while (wrap(title, k).length > n) k++
   const line = (r: Row): Row => [...g('║', K.wait, false, K.bg), ...pad(r, inner).map(s => s.input ? s : { ...s, bg: s.bg ?? K.bg }), ...g('║', K.wait, false, K.bg)]
   const edge = (a: string, z: string): Row => g(`${a}${'═'.repeat(inner)}${z}`, K.wait, false, K.bg)
-  return [edge('╔', '╗'), line([]), ...wrap(title, k).map(l => line(mid(g(l, K.white, true), inner))), line([]), ...body.map(line), line([]), edge('╚', '╝')]
-}
-/** a set-up box in the middle of the grown map */
-export const askPage = (title: string, body: Row[], cols: number, rows: number): Row[] => {
-  const w = Math.min(cols - 2, 58), box = askBox(title, body.map(r => mid(r, w - 2)), w)
-  return over([...exampleLine(cols), ...grownMap(cols, Math.max(0, rows - 2))], box, Math.floor((cols - w) / 2), Math.max(2, Math.floor((rows - box.length) / 2)), cols)
+  const top: Row = close.length ? [...g(`╔${'═'.repeat(inner - 1 - width(close))}`, K.wait, false, K.bg), ...close, ...g('═╗', K.wait, false, K.bg)] : edge('╔', '╗')
+  return [top, line([]), ...wrap(title, k).map(l => line(mid(g(l, K.white, true), inner))), line([]), ...body.map(line), line([]), edge('╚', '╝')]
 }
 export const TAGLINE = ['AI has a left brain.', '3rdI gives it the right.', 'You set the goals.']
+/** the lines under the first screen's map: the tagline, a message, the buttons, and the space around them */
+const FOOT = TAGLINE.length + 5
+/** a set-up box in the middle of the grown map, whose goals stay where the first screen has them */
+export const askPage = (title: string, body: Row[], cols: number, rows: number, close: Row = []): Row[] => {
+  const w = Math.min(cols - 2, 58), box = askBox(title, body.map(r => mid(r, w - 2)), w, close)
+  return over([...exampleLine(cols), ...grownMap(cols, Math.max(0, rows - 2), 0, Math.max(0, rows - 2 - FOOT))], box, Math.floor((cols - w) / 2), Math.max(2, Math.floor((rows - box.length) / 2)), cols)
+}
 /** the first screen: the map, the tagline, LOGIN and SIGN UP */
 export const welcomePage = (cols: number, rows: number, tick: number, login: Row, signup: Row, said: string | null): Row[] => {
   const foot: Row[] = [[], ...TAGLINE.map(t => mid(g(t, K.wait, true), cols)), said ? mid(g(said, K.alert), cols) : [], mid([...login, ...sp(7), ...signup], cols), [], []]
-  return [...exampleLine(cols), ...grownMap(cols, Math.max(0, rows - 2 - foot.length), tick), ...foot]
+  return [...exampleLine(cols), ...grownMap(cols, Math.max(0, rows - 2 - FOOT), tick), ...foot]
 }
 /** the one line 3rdI speaks on, at the foot of a page */
 export const noteLines = (text: string, w: number): Row[] => wrap(text, Math.min(104, w - 4)).map(l => mid(g(l, K.accent), w))
@@ -119,8 +123,8 @@ const goalsWord = (n: number) => `${count(n)} goal${n === 1 ? '' : 's'}`
 export type Now = {
   /** the proposal at the bottom, whether it is opened, and whether taking it opens JOIN */
   e?: Entry; open?: boolean; paid?: boolean
-  /** goals on the map; proposed ones left to see; those rejected here */
-  live: number; left: number; rejected: number
+  /** goals on the map; those the agent found (while the first ones are chosen, the answered ones too); those rejected here */
+  live: number; found: number; rejected: number
   /** the feed being read or turned into goals now, and the one whose goals these are */
   reading: string | null; from: string | null
   /** agents at work, whether one has finished here, whether ~me is being compiled */
@@ -139,9 +143,7 @@ export const homeNote = (n: Now): string | null => {
   if (n.compiling) return '~me is learning how you make the call.'
   if (e === 'AWAKEN ~ME') return '✓ Your agent made its move. The result is in the chat, and the next call is yours.'
   if (n.reading && !n.live) return 'Your agent is reading your feed and building your causal state. Give it a few minutes.'
-  if (e === 'CREATE GOAL' && n.open && !n.live) return 'Say it your way with ✎, then put it on the map.'
-  if (e === 'CREATE GOAL' && !n.live) return `Your agent found ${goalsWord(n.left)}${n.from ? ` in ${n.from}` : ''}. Select those you want to add to your map.`
-  if (e === 'CREATE GOAL' && early) return `${n.live === 1 ? 'Your first goal is on the map.' : 'The map is filling in.'} ${Count(n.left)} more to see.`
+  if (e === 'CREATE GOAL' && early) return `Your agent found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Select ${n.found === 1 ? 'it if you want it on' : 'those you want to add to'} your map.`
   if (!n.live && n.failed) return `${n.failed} could not be read this time. Press it above to see why and try again.`
   if (!n.live) return n.rejected ? `None of the ${count(n.rejected)} were right. Start with one of your own.`.replace('None of the one were', 'That one was not') : 'Your map starts with one thing you want to be true.'
   if (n.reading) return `Your agent is reading ${n.reading}. What it finds joins your map.`

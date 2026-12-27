@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, draw, firstMove, goalsOf, toAwaken } from '../hooks/app'
+import { APP0, draw, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const goal = (n: number, key: string, part: string, o: any = {}) => [P(`${n}`, key, { role: 'goal', op: 'and', children: [part] }), P(`${n}.1`, part, { parent: key, ...o })]
@@ -16,9 +16,13 @@ const see = async (a: any) => { const x = world(a); return { ...x, s: spans(awai
 
 test('before joining: HOME has no menu, JOIN is there, and a task on the working goal is free', async () => {
   const { s } = await see(at({ changes: { fs_h: [task('The bakery is thriving')] } })), t = s.map(x => x.t ?? '').join('')
-  expect(t.includes('∴ HOME') && !t.includes('HOME ▽')).toBe(true)
+  expect(t.includes('∴ 3rdI') && !t.includes('HOME')).toBe(true)
   expect(s.some(x => x.k === 'join')).toBe(true)
   expect(s.some(x => x.k === 'home-take')).toBe(true)
+  expect(s.some(x => x.k === 'home-add-feed')).toBe(true)
+  // no JOIN, and no + beside the feeds, while every goal is still only proposed
+  const early = await see(at({ faces: [{ ...face(), goals: face().goals.map((y: any) => ({ ...y, proposed: true })) }] }))
+  expect(early.s.some(x => ['join', 'home-add-feed'].includes(x.k))).toBe(false)
   const paid = await see(at({ free: false, working: {} }))
   expect(paid.s.some(x => x.k === 'join')).toBe(false)
   expect(paid.s.map(x => x.t ?? '').join('').includes('HOME ▽')).toBe(true)
@@ -47,4 +51,57 @@ test('the first move is looked for once, only when the new map has goals and not
   const go = async (o: any) => { const x = world(at({ working: { fs_h: null }, ...o })); x.$.agent = { spawn: async (p: any) => { x.w.spawned.push(p); return { agentId: 'a' } } }; x.$.process = { run: async () => ({ exitCode: 0, stdout: '', stderr: '' }) }; await firstMove(x.$).catch(() => undefined); return x.w }
   for (const o of [{ begun: ['fs_h'] }, { changes: { fs_h: [task('The bakery is thriving')] } }, { faces: [{ ...face(), goals: [] }] }, { mapping: true }])
     expect(Object.keys((await go(o)).kept).length).toBe(0)
+})
+
+test('before joining there is only Home: a face, a goal\'s page, a list, a team or a search is never drawn', async () => {
+  const home = (await see(at())).s.map(x => x.t ?? '').join('|')
+  for (const o of [{ openFace: 'me' }, { open: { state: 'fs_h', number: '1', key: 'The bakery is thriving' }, selected: '1.1' }, { filter: 'faces' }, { filter: 'teams', openTeam: 't' }, { newFace: true }, { newPick: { kind: 'pick' } },
+    { search: { q: '', busy: false, faces: null, fit: null } }, { openFace: 'me', open: { state: 'fs_h', number: '2', key: 'I am strong and rested' } }])
+    expect((await see(at(o))).s.map(x => x.t ?? '').join('|')).toBe(home)
+})
+test('before joining, a press on the map puts in the chat what CHAT on its page would, and stays on Home', async () => {
+  const said = async (o: any, find: (x: any) => boolean) => {
+    const x = await see(at(o)), got: string[] = []
+    ;(x.$ as any).prompt = { fill: async (p: any) => { got.push(p.text ?? p); return { isFilled: true } } }
+    await x.s.find(find)!.on()
+    return { got: got.join(''), a: x.w.a }
+  }
+  const on = (scope: string) => (x: any) => x.scope === scope && !!x.on
+  const step = await said({}, on('p-fs_h-2.1')), goal = await said({}, on('p-fs_h-2')), blocked = await said({}, on('p-fs_h-1.1'))
+  expect(step.got.includes('I want to discuss premise 2.1 "I sleep eight hours" (open) of the goal "I am strong and rested" (state fs_h).')).toBe(true)
+  expect(goal.got.includes('I want to discuss the goal "I am strong and rested" (state fs_h).')).toBe(true)
+  expect(blocked.got.includes('help me unblock it')).toBe(true)
+  for (const r of [step, goal, blocked]) expect([r.a.open, r.a.openFace, r.a.page]).toEqual([null, null, 'home'])
+  // the same words as the page's own CHAT
+  const page = await said({ free: false, working: {}, open: { state: 'fs_h', number: '2', key: 'I am strong and rested' }, selected: '2.1' }, x => x.k === 'discuss-premise')
+  expect(page.got).toBe(step.got)
+  // joined, the press opens the page with the step picked
+  const paid = await said({ free: false, working: {} }, on('p-fs_h-2.1'))
+  expect([paid.a.open?.number, paid.a.selected, paid.got]).toEqual(['2', '2.1', ''])
+})
+test('before joining, a feed opens its own box on Home, above the line', async () => {
+  const x = await see(at()); await x.s.find(y => y.k === 'home-feed-gmail')!.on()
+  const s = spans(await draw(x.$, {} as any, 108, 'ada', 0, 48))
+  expect([x.w.a.openFace, s.some(y => y.k === 'sync-gmail'), s.some(y => y.k === 'feed-set-gmail')]).toEqual([null, true, true])
+})
+
+test('after the first goals, no UNBLOCK shows while the first task is looked for; one does once that ends with none', async () => {
+  const next = { fs_h: { picks: [{ key: 'the oven is chosen', do: 'Choose the oven', why: '' }], order: [] } }, none = { fs_h: null }
+  const has = async (o: any) => { const t = (await see(at({ working: none, next, ...o }))).s.map(x => x.t ?? '').join(''); return [t.includes('UNBLOCK'), t.includes('Your agent is looking'), t.includes('SPAWN AGENT')] }
+  NEWEST.set('fs_h', 1 as any)      // the goals were read
+  expect(await has({})).toEqual([false, true, false])                       // about to be looked for
+  expect(await has({ moved: Date.now() })).toEqual([false, true, false])    // being looked for
+  expect(await has({ moved: Date.now(), changes: { fs_h: [task('The bakery is thriving')] } })).toEqual([false, false, true])
+  expect(await has({ moved: 1 })).toEqual([true, false, false])             // over, with nothing found
+  // over when its agent is, not before; and for good
+  const x = world(at({ working: none, next, moved: Date.now() })), d = 'Find the first move on your map', sets: any[] = []
+  let list: any[] = [{ id: 'a', description: d, status: 'running' }]
+  Object.assign(x.$, { agent: { list: async () => list }, process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) } })
+  ;(x.$ as any).store = { get: async () => undefined, set: async (k: string, v: any) => { sets.push([k, v]); return { isSet: true } } }
+  await moveOver(x.$ as any, {} as any)
+  expect([x.w.a.moved === 1, sets.length]).toEqual([false, 0])
+  list = [{ id: 'a', description: d, status: 'completed' }]
+  await moveOver(x.$ as any, {} as any)
+  expect([x.w.a.moved, sets.some(([k, v]) => k === 'first-move:fs_h' && v === 1)]).toEqual([1, true])
+  NEWEST.delete('fs_h')
 })

@@ -26,7 +26,7 @@ test('Home is where the app opens: the feeds, every goal on one map with its nam
   for (const filter of ['home', 'goals', 'all']) {
     const p = await page(at({ filter })), i = (t: string) => p.indexOf(t)
     expect(p.includes('∴ HOME ▽')).toBe(true)
-    const order = [' + ', ' GMAIL ', ' SIGNAL ', 'sync in 4h32m', 'ᗣ 1 at work', 'The bakery on', ' UNBLOCK', 'Choose the oven', ' SKIP ', ' MORE '].map(i)
+    const order = [' ADD FEED ', ' GMAIL ', ' SIGNAL ', 'sync in 4h32m', 'ᗣ 1 at work', 'The bakery on', ' UNBLOCK', 'Choose the oven', ' SKIP ', ' MORE '].map(i)
     expect(order.every((x, n) => x > (order[n - 1] ?? -1))).toBe(true)
     expect(p.includes('The garden feeds us') || p.includes('a walk every evening')).toBe(false)   // one at a time
   }
@@ -46,6 +46,15 @@ test('SKIP goes on to the next, in the agent\'s order, and round again; MORE ope
   expect(['You wrote about seeds three times.', 'CREATE GOAL', ' REJECT ', ' ᗣ CHAT ', ' ACCEPT '].every(t => open.includes(t)) && !open.includes(' MORE ') && !open.includes(' LESS ')).toBe(true)
   expect((await page(at({ homeOpen: 'prp:gone' }))).includes('Choose the oven')).toBe(true)      // what was open is gone: the next one
 })
+test('a proposed goal renamed with its pen stays open, and stays skipped', async () => {
+  const as = (key: string) => [face(goalsOf('fs_h', items.map((x: any) => x.key === 'The garden feeds us' ? { ...x, key, id: 'prem_garden' } : x.parent === 'The garden feeds us' ? { ...x, parent: key } : x)))]
+  for (const key of ['The garden feeds us', 'The garden feeds the street']) {
+    const open = await page({ ...at({ homeOpen: 'goal:prem_garden' }), faces: as(key) })
+    expect([key, 'You wrote about seeds three times.', ' ACCEPT '].every(t => open.includes(t)) && !open.includes(' MORE ')).toBe(true)
+    const past = await page({ ...at({ homeSkipped: ['step:the oven is chosen', 'goal:prem_garden'] }), faces: as(key) })
+    expect(past.includes(key)).toBe(false)
+  }
+})
 test('CLEAR on a step takes it off Home, for good unless the step changes; its goal keeps it', async () => {
   const { w, $ } = world(at({ homeOpen: 'step:the oven is chosen' })), kept: any = {}
   $.store = { set: async (k: string, v: any) => { kept[k] = v } }
@@ -59,10 +68,19 @@ test('CLEAR on a step takes it off Home, for good unless the step changes; its g
   const changed = items.map((x: any) => x.key === 'the oven is chosen' ? { ...x, updated_at: '2027-01-02T00:00:00Z' } : x)
   expect((await page({ ...w.a, faces: [face(goalsOf('fs_h', changed))] })).includes('Choose the oven')).toBe(true)
 })
-test('a feed, + and ALL open ~me on FEEDS with its N NEW closed; + with ADD FEED open', async () => {
-  const seven = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma'].map(t => feed(t))
-  for (const [k, add] of [['home-feed-gmail', false], ['home-feeds', false], ['home-add-feed', true]] as const) {
-    const { w, $ } = world(at({ feeds: seven }))
+test('ADD FEED opens over the line, on Home, and the map keeps its size below it', async () => {
+  const { w, $ } = world(at()), see = async () => draw($, {} as any, 108, 'ada', 0, 48), before = await see()
+  Object.assign($, { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) } })
+  await spans(before).find(x => x.k === 'home-add-feed')!.on()
+  const t = flat(await see()), at0 = ['ADD FEED', 'BUILT BY HEADWATERS', '\n  ────', ' FIT ', 'The bakery on', ' UNBLOCK'].reduce((i, x) => i < 0 ? i : t.indexOf(x, i), 0)
+  expect([w.a.openFace, w.a.addFeed, at0 > 0]).toEqual([null, true, true])
+  expect(t.slice(t.indexOf('\n  ────'))).toBe(flat(before).slice(flat(before).indexOf('\n  ────')))
+  await spans(await see()).find(x => x.k === 'home-add-feed')!.on()
+  expect(flat(await see())).toBe(flat(before))
+})
+test('a feed opens ~me on FEEDS with its N NEW closed', async () => {
+  for (const [k, add] of [['home-feed-gmail', false]] as const) {
+    const { w, $ } = world(at())
     Object.assign($, { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, store: { get: async () => undefined, set: async () => ({}) } })
     await spans(await draw($, {} as any, 80, 'ada', 0, 48)).find(x => x.k === k)!.on()
     expect([w.a.openFace, w.a.faceTab, w.a.addFeed, w.a.propsOpen]).toEqual(['me', 'feeds', add, ['shut:feeds:me']])
@@ -90,15 +108,63 @@ test('a task and an offer can be taken from the small box; opened, they are reje
     expect(btn.bg).toBe(eyebrow === 'TASK' ? nextTaskColor('fs_h') : open.find(x => x.k === `acc-${ch.id}`)!.bg)
   }
 })
-test('nothing waits: only the map; and before any goal, a word in its place', async () => {
+test('nothing waits: only the map; and before any goal, the person\'s own first one', async () => {
   const quiet = await page(at({ next: {}, changes: {}, faces: [face(goalsOf('fs_h', items.filter((x: any) => x.status !== 'proposed')))] }))
   expect(quiet.includes('The bakery on') && !quiet.includes(' SKIP ') && !quiet.includes(' MORE ')).toBe(true)
   const none = await page(at({ next: {}, changes: {}, feeds: [], faces: [{ ...face([]), stateId: null }] }))
-  expect(none.includes('Your goals will appear here.') && none.includes('No feed yet')).toBe(true)
+  expect(none.includes('What do you want to be true?') && none.includes('No feed yet') && !none.includes('will appear here')).toBe(true)
 })
-test('feeds that do not fit are behind ALL', async () => {
-  const p = await page(at({ feeds: ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma'].map(t => feed(t)) }), 80)
-  expect(p.includes(' GMAIL ') && p.includes(' ALL ') && !p.includes(' FIGMA ')).toBe(true)
+test('the first sync: the center says what was found, while reading and while the goals are made', async () => {
+  const none = { next: {}, changes: {}, faces: [{ ...face([]), stateId: null }] }, gm = (o: any) => [{ ...feed('Gmail'), ...o }]
+  const bears = 'Found 2 promises, 3 plans and 1 deadline.', say = 'Found so far: 2 promises, 3 plans and 1 deadline'
+  expect((await page(at({ ...none, feeds: gm({ status: 'running', phase: 0 }) }))).includes('Looking for your plans, promises and deadlines…')).toBe(true)
+  expect((await page(at({ ...none, feeds: gm({ status: 'running', phase: 2, bears, note: 'Sending what was found.' }) }))).includes(say)).toBe(true)
+  expect((await page(at({ ...none, mapping: true, feeds: gm({ status: 'done', phase: 3, bears }) }))).includes(say)).toBe(true)
+  // read by an agent, which only counts what it found
+  expect((await page(at({ ...none, mapping: true, feeds: gm({ status: 'done', phase: 3, hits: 4 }) }))).includes('Found so far: 4 things that bear on your plans')).toBe(true)
+})
+test('editing a proposal: Return keeps what was typed; in the goal it goes on to the description, there it saves', async () => {
+  const key = 'The garden feeds us', focused: string[] = [], ran: string[][] = []
+  const { w, $ } = world(at({ homeOpen: `goal:${key}`, editing: `prop-fs_h-${key}` }))
+  Object.assign($, { clock: { sleep: async () => undefined }, process: { run: async (argv: string[]) => { ran.push(argv); return { exitCode: 1, stdout: '', stderr: 'no network' } } } })
+  const inputs = async () => spans(await draw($ as any, { focus: async (k: string) => { focused.push(k) } } as any, 108, 'ada', 0, 48)).filter(x => x.input).map(x => x.input)
+  const [name] = await inputs()
+  await name.submit('The garden feeds all of us')
+  const [name2, about] = await inputs()
+  expect([name2.value, name2.key !== name.key, focused.at(-1) === about.key]).toEqual(['The garden feeds all of us', true, true])
+  // it could not be saved: both stay as typed
+  await about.submit('Seeds, three times.')
+  expect(ran.some(r => r.includes('state:edit') && r.includes('The garden feeds all of us') && r.includes('Seeds, three times.'))).toBe(true)
+  const [name3, about2] = await inputs()
+  expect([name3.value, about2.value, about2.key !== about.key, !!w.a.editing]).toEqual(['The garden feeds all of us', 'Seeds, three times.', true, true])
+})
+test('the first goals: all of them at once, each whole, under one line, until each is answered', async () => {
+  const NAMES = ['The bakery on Elm Street is thriving', 'I am strong and rested', 'The garden feeds us']
+  const first = (accepted: number, stateId: string | null = null) => at({ next: {}, changes: {}, feeds: [feed('Gmail')], faces: [{ ...face([]), stateId, goals: goalsOf('fs_h', NAMES.map((k, i) =>
+    P(i < accepted ? `${i + 1}` : null, k, { role: 'goal', status: i < accepted ? 'stated' : 'proposed', description: `Why ${i}.` })) as any) }] })
+  const say = 'Your agent found three goals in Gmail. Select those you want to add to your map.'
+  const boxes = (p: string) => p.split('CREATE GOAL').length - 1
+  for (const [accepted, left] of [[0, 3], [1, 2], [2, 1]] as const) {
+    const p = await page(first(accepted)), ks = spans(await rowsOf(first(accepted))).map(x => x.k)
+    expect([p.includes(say), boxes(p), p.split(' ACCEPT ').length - 1, ks.includes('home-more'), ks.includes('home-skip')]).toEqual([true, left, left, false, false])
+    expect([0, 1, 2].slice(accepted).every(i => p.includes(NAMES[i]!) && p.includes(`Why ${i}.`))).toBe(true)
+  }
+  // later goals come one at a time again
+  const later = await page({ ...first(1, 'fs_h'), begun: ['fs_h'] })
+  expect([boxes(later), later.includes(' MORE ')]).toEqual([1, true])
+})
+test('feeds that do not fit are behind ..., which shows them all above the line and pushes the map down', async () => {
+  const names = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma', 'Outlook', 'Messages', 'Notes', 'GitHub Issues', 'Linear', 'Drive']
+  const { w, $ } = world(at({ feeds: names.map(t => feed(t)) })), see = async () => draw($, {} as any, 80, 'ada', 0, 48)
+  const shut = await see(), p = flat(shut)
+  expect(p.includes(' GMAIL ') && p.includes(' ... ') && !p.includes(' DRIVE ')).toBe(true)
+  await spans(shut).find(x => x.k === 'home-feeds')!.on()
+  const open = await see(), t = flat(open), line = t.indexOf('────')
+  expect(names.every(n => { const i = t.indexOf(` ${n.toUpperCase()} `); return i > 0 && i < line })).toBe(true)
+  expect(Math.max(...t.split('\n').map(l => [...l].length))).toBeLessThanOrEqual(80)
+  expect(open.length).toBeGreaterThan(shut.length)      // the map keeps its size: it moves down
+  await spans(open).find(x => x.k === 'home-feeds')!.on()
+  expect(flat(await see())).toBe(p)
 })
 test('the number is ~me\'s proposals, and opens them on FACES; at none there is no number', async () => {
   const { w, $ } = world(at()), b = spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === 'waiting')!
@@ -107,11 +173,28 @@ test('the number is ~me\'s proposals, and opens them on FACES; at none there is 
   expect([w.a.filter, w.a.propsOpen]).toEqual(['faces', ['me']])
   expect(spans(await rowsOf(at({ changes: {}, faces: [face([])] }))).some(x => x.k === 'waiting')).toBe(false)
 })
-test('a goal on the map lights whole, says its full name, and opens; the arrows move the map', async () => {
+test('a step on the map lights with what is under it, says its number and words in place of the note, and opens; the arrows move the map', async () => {
   const { w, $ } = world(at()), all = spans(await draw($, {} as any, 70, 'ada', 0, 36))
-  expect(all.find(x => x.reveals)!.reveals.map((x: any) => flat(x.rows).trim()).includes('The choir sings somewhere new every season')).toBe(true)
-  const before = w.a.homeAt; await all.find(x => x.k === 'home-right')!.on()
-  expect(before === undefined && w.a.homeAt.x >= 0).toBe(true)
+  const says = all.find(x => x.reveals)!.reveals.map((x: any) => [x.scope, flat(x.rows).trim()])
+  expect(says).toContainEqual(['p-fs_h-1.2', '■ 1.2 the oven is chosen'])
+  expect(says).toContainEqual(['p-fs_h-1', '■ 1 The bakery on Elm Street is thriving'])
+  // the step itself is what answers, in the colour of what it waits on, and it follows its goal
+  const step = all.find(x => x.scope === 'p-fs_h-1.2')!
+  expect([step.follow, step.name, step.lit.bg ?? step.lit.fg]).toEqual([['p-fs_h-1'], '1.2 the oven is chosen', '#c8ff37'])
+  // said under the map, where the note is: after the last of the map's cells
+  const rows = await draw($, {} as any, 70, 'ada', 0, 36), at0 = rows.findIndex((r: any) => r.some((x: any) => x.reveals))
+  expect(at0).toBeGreaterThan(rows.reduce((m: number, r: any, i: number) => r.some((x: any) => x.k?.startsWith('hm-')) ? i : m, 0))
+  // the map's row, under the feeds: zoom, FIT, the arrows, VIEW and CHAT; what can do nothing now cannot be pressed
+  const row = async () => spans(await draw($, {} as any, 70, 'ada', 0, 36)).filter(x => /^home-(zoom|pan|view|chat)/.test(x.k ?? '')).map(x => x.k)
+  const text = flat(await draw($, {} as any, 70, 'ada', 0, 36)), order = [' GMAIL ', '───', ' − ', ' + ', ' FIT ', ' ← ', ' ↑ ', ' ↓ ', ' → ', ' ◔ VIEW ', ' ᗣ CHAT ']
+  expect(order.reduce((at, t) => at < 0 ? at : text.indexOf(t, at), 0)).toBeGreaterThan(0)
+  const press = async (k: string) => spans(await draw($, {} as any, 70, 'ada', 0, 36)).find(x => x.k === k)!.on()
+  const side = (await row()).find(k => k.startsWith('home-pan'))!
+  await press(side); expect(w.a.homeAt).toBeTruthy()
+  await press('home-zoom-in'); expect(w.a.homeZoom).toBe(1.5)
+  await press('home-zoom-fit'); expect([w.a.homeZoom <= 1, w.a.homeAt]).toEqual([true, null])
+  const fitted = await row(); if (w.a.homeZoom > 0.4) expect(fitted.some(k => k.startsWith('home-pan') || k === 'home-zoom-fit')).toBe(false)
+  expect(['home-zoom-in', 'home-view', 'home-chat'].every(k => fitted.includes(k))).toBe(true)
   expect(all.some(x => x.k?.startsWith('hm-fs_h-1-'))).toBe(true)
 })
 test('the ranking keeps proposals and proposed goals as well as steps', () => {
