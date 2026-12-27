@@ -253,3 +253,21 @@ test('what a sync does is said at the right, after every feed; the figure beside
   const w = world(at()), fig = async (tick: number) => flat(await draw(w.$, {} as any, 108, 'ada', tick, 48)).match(/([ᗣᗧ]) 1 +◔ VIEW/)![1]
   expect([await fig(0), await fig(2)]).toEqual(['ᗧ', 'ᗣ'])
 })
+test('back on Home, by any way, ADD FEED and ... are closed again', async () => {
+  const names = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma', 'Outlook', 'Messages', 'Notes', 'Linear', 'Drive']
+  const run = { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) }, clock: { sleep: async () => undefined }, ui: { scroll: async () => ({}) } }
+  const base = at({ feeds: names.map(t => feed(t)) }), shut = [false, false]
+  for (const left of [{ page: 'account' }, { openFace: 'me' }, { filter: 'faces' }]) {
+    const { w, $ } = world({ ...base, homeFeeds: true, addFeed: true, ...left }); Object.assign($, run)
+    const ls = spans(await draw($, {} as any, 108, 'ada', 0, 48))
+    const back = left.filter ? 'top-filter' : ls.some(x => x.k === 'close-face') ? 'close-face' : 'back-home'
+    let b = ls.find(x => x.k === back) ?? ls.find(x => /^(me-close|close-face|x-face)/.test(x.k ?? '')) ?? ls.find(x => x.k === 'top-filter')!
+    await b.on()
+    if (w.a.topFilterOpen) await spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === 'f-home')!.on()
+    expect([w.a.page, w.a.openFace ?? null, w.a.addFeed, w.a.homeFeeds]).toEqual(['home', null, ...shut])
+  }
+  // staying on Home leaves them as they are
+  const { w, $ } = world(base); Object.assign($, run)
+  await spans(await draw($, {} as any, 80, 'ada', 0, 48)).find(x => x.k === 'home-feeds')!.on()
+  expect(w.a.homeFeeds).toBe(true)
+})

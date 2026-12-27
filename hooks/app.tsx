@@ -72,7 +72,11 @@ export const APP0: App = {
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
 export async function resetApp($: Api) { FREE_AT = 0; await update($, app, () => APP0) }
-function set($: Api, f: Partial<App>) { return update($, app, a => ({ ...a, ...f })) }
+function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, { ...a, ...f }, f)) }
+// whatever brings the person back to Home, its feeds are as they first were: ADD FEED, ... and a feed's box closed
+const onHome = (a: App) => a.page === 'home' && !a.open && !a.openFace && !a.newFace && !a.search && (isFree(a) || homeView(a) === 'home')
+const homeAnew = (was: App, now: App, f: Partial<App>): App => onHome(now) && (!onHome(was) || f.filter === 'home')
+  ? { ...now, addFeed: false, addPick: null, addTrust: null, addFilter: '', homeFeed: null, homeFeeds: false } : now
 async function setupStage($: Api, c: Ctx): Promise<number | null> {
   const sid = await ensureState($, c)
   if (!sid) return null
