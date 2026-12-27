@@ -9,7 +9,7 @@ maps that grow. It is the app for using the Headwaters tools: it signs in, reads
 - Claude Code with mods (2.1.353 or newer: `claude --version`).
 - The Headwaters skill, which 3rdI's agents follow: `/plugin marketplace add Headwaters-AI/skill`, then
   `/plugin install headwaters-ai@headwaters-skill` (3rdI offers to install it when it is missing).
-- Node.js 18 or newer, and the CLI: `npm i -g @headwaters-ai/cli` (0.3.9 or newer: `hwai --version`).
+- Node.js 18 or newer, and the CLI: `npm i -g @headwaters-ai/cli` (0.3.31 or newer: `hwai --version`).
 
 ## Install
 
@@ -37,7 +37,7 @@ claude --plugin-dir ./3rdi
 | `hooks/app.tsx` | the app once signed in: set-up, home, faces, goals, sources, feeds, account |
 | `hooks/blocks.ts` | the goal map drawing |
 | `hooks/cli.ts` | runs `hwai` (every call adds `--json`) |
-| `hooks/art.ts` | the logo and title, made by `tools/gen.py` |
+| `hooks/start.ts` | the first screens: the welcome map, sign-up, the line above a proposal |
 | `types/index.d.ts` | the mod's state contract |
 | `tests/` | `claude plugin test .` |
 | `skills/` | the skills 3rdI's buttons start (`[3rdI task]`, `[3rdI unblock]`, `[3rdI discuss]`, `[3rdI purpose]`); the steps they follow are in the Headwaters skill's references |

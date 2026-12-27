@@ -53,19 +53,6 @@ test('it does not start at NONE, without the page, when the state cannot be read
   expect(await learnNightly(v.$, later)).toBe(true)
 })
 
-test("set-up's last step asks for ~me's trust, SOME suggested until one is chosen", async () => {
-  const page = async (trust?: string, cols = 80) => {
-    const a = { ...APP0, page: 'face', stage: 3, about: { name: 'Ada', age: '', gender: '' }, face: { specialty: 'counting', description: '', attributes: {}, ...(trust ? { trust } : {}) } }
-    const rows = await draw({ state: { get: async () => ({ value: a, version: 1 }), set: async () => ({}) } } as any, {} as any, cols, 'ada', 0)
-    return JSON.stringify(rows)
-  }
-  const none = await page('none')
-  expect(none.includes('MAY YOUR FACE LEARN') && none.includes('SOME is what we suggest') && none.includes('trust-face-some')).toBe(true)
-  const some = await page('some')
-  expect(some.includes('trust-face-some') && !some.includes('what we suggest')).toBe(true)
-  expect((await page()).includes('MAY YOUR FACE LEARN')).toBe(false)
-})
-
 test('another trusted face learns too, from its own goals, one face at a time', async () => {
   const w = world({ page: true }), now = next()
   expect(await learnNightly(w.$, now, ['me', 'ada'])).toBe(true)

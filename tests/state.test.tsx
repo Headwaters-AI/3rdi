@@ -1,14 +1,28 @@
 import { test, expect } from 'claude-code/testing'
-import { draw } from '../hooks/blocks'
-import { stateAt, LOOP } from '../hooks/sim'
+import { grownMap, exampleLine, homeNote, type Now } from '../hooks/start'
+import type { Entry } from '../hooks/hopper'
 
-// The state slide's map: at least two tasks are always under way, each with its figure on the map
-// (the list beside it names only those), at the sizes a pane gives it.
-test('at least two tasks show on the map in every frame', () => {
-  for (const [w, h] of [[60, 24], [90, 36]] as const) for (let t = 0; t < LOOP; t += 4) {
-    const s = stateAt(t)
-    const on = new Set(draw(s.nodes, w, h).lines.flat().filter(g => g.sprite && g.text.trim()).map(g => g.node))
-    expect(s.active.filter(a => on.has(a.on)).length).toBeGreaterThanOrEqual(2)
-    expect(s.waiting.length).toBeGreaterThanOrEqual(2)
+const words = (rows: readonly (readonly { t?: string }[])[]) => rows.map(r => r.map(x => x.t ?? '').join(''))
+test('the first screen: a grown map fills its room, and its line keeps ALL when the feeds do not fit', () => {
+  for (const [w, h] of [[60, 24], [90, 36], [140, 50]] as const) {
+    const m = words(grownMap(w, h, 0))
+    expect(m.length).toBe(h)
+    expect(m.every(l => [...l].length <= w)).toBe(true)
+    expect(m.join('').trim().length > 40).toBe(true)
   }
+  expect(words(exampleLine(70))[0]!.includes('ALL')).toBe(true)
+})
+test("Home's one line follows what happened, and is quiet once the map has grown", () => {
+  const n: Now = { live: 0, left: 0, rejected: 0, failed: null, reading: null, from: 'Gmail', work: 0, looking: true, begun: false, compiling: false, working: null }
+  const e = (eyebrow: string, change?: object) => ({ id: 'x', eyebrow, line: '', ...(change ? { change } : {}) }) as unknown as Entry
+  expect(homeNote({ ...n, reading: 'Gmail' })).toMatch(/building your causal state/)
+  expect(homeNote({ ...n, e: e('CREATE GOAL'), left: 3 })).toBe('Your agent found three goals in Gmail. Select those you want to add to your map.')
+  expect(homeNote({ ...n, e: e('CREATE GOAL'), left: 2, live: 1 })).toBe('Your first goal is on the map. Two more to see.')
+  expect(homeNote({ ...n, failed: 'Gmail' })).toBe('Gmail could not be read this time. Press it above to see why and try again.')
+  expect(homeNote({ ...n, rejected: 3 })).toBe('None of the three were right. Start with one of your own.')
+  expect(homeNote({ ...n, live: 3, e: e('TASK') })).toMatch(/This becomes the goal you work on for free\.$/)
+  expect(homeNote({ ...n, live: 3, working: 'g', e: e('TASK') })).toBe('Your agent sees a move it can make for you.')
+  expect(homeNote({ ...n, live: 3 })).toMatch(/looking for its first move/)
+  expect(homeNote({ ...n, live: 3, looking: false })).toBe(null)
+  expect(homeNote({ ...n, live: 9, working: undefined, e: e('TASK'), begun: true })).toBe(null)
 })

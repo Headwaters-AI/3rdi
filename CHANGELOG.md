@@ -2,6 +2,21 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.19.0
+
+- A new way in, and it is free. Sign up, say who you are, connect one feed, and your agent finds your first goals and puts them on your map, one at a time.
+- The first screen shows what a map looks like after a month or two.
+- HOME says what just happened and what comes next, in one line above the proposal.
+- After your first goals, your agent looks for the first thing it can do for you.
+- One list of feeds: those built by Headwaters and your Claude Code connectors, with a search. Choose one, say how far agents may go with it, and connect.
+- Before you join there is JOIN beside your name: what a plan gives, the three plans, and the payment page. It continues by itself once you have paid, and a monthly plan can link ChatGPT there.
+- What needs a plan says so, and opens JOIN when you accept it. The proposal is still there when you come back.
+- AWAKEN ~ME: once an agent has finished something for you, 3rdI offers to compile ~me from your own words.
+- The account page shows an account without a monthly plan as DIRECT, paid from API credits.
+- Set-up is no longer kept as a goal in your state.
+- SPAWN AGENT starts the agent at once.
+- A feed that could not be read says so on HOME until you read it again, and one cut short is read again when 3rdI opens. Sorting a feed no longer stops when the model miswrites a conversation's name.
+
 ## 0.18.0
 
 - 3rdI opens on HOME: every goal of ~me on one map, with its name in the middle. Move around it with the arrows, hover a goal for its full name, press it to open it.

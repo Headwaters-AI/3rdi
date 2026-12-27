@@ -100,8 +100,17 @@ export type UpdPair = { have: string; latest: string; notes?: { version: string;
 // what 3rdI does when something becomes blocked on the person or a goal is proposed (kept across sessions)
 export type Alerts = { notify: boolean; chime: boolean }
 export type App = {
-  page: 'about' | 'feeds' | 'goals' | 'face' | 'home' | 'account'
+  page: 'about' | 'feeds' | 'home' | 'account' | 'join'
+  /** the way in: 0 about you, 1 a first feed, 2 done */
   stage: number
+  /** the account has never paid (absent until the account says) */
+  free?: boolean
+  /** JOIN: the plans, the payment page of the one chosen, then linking ChatGPT */
+  join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null } | null
+  /** proposed goals rejected in this session; states where an agent has finished a task; ~me's own offer turned down */
+  rejected?: number; begun?: string[]; awakenNo?: boolean
+  /** when an agent was sent to look for the first move on ~me's map */
+  moved?: number
   /** signing in: the account is asked which set-up step it is on, and no step is drawn until it answers */
   entering?: boolean
   about: { name: string; age: string; gender: string }
@@ -237,30 +246,14 @@ export type App = {
   error: string | null
   account: Record<string, unknown> | null
   busy: string | null
-  prev: 'about' | 'feeds' | 'goals' | 'face' | 'home' | 'account' | null
+  prev: App['page'] | null
   /** system notifications and a chime, off until the person turns them on */
   alerts?: Alerts
 }
-export type Screen = 'login' | 'signup' | 'plan'
+export type PlanId = 'connect' | 'pro' | 'direct'
+export type Screen = 'login' | 'signup' | 'app'
 export type Field = 'username' | 'email' | 'password'
 export type SignupForm = { username: string; email: string; password: string }
-export type FeedInfo = { feed: string; title: string; from: string; problem: string | null }
-export type Stock = { feed: string; title: string; ok: boolean; error?: string; read: number; mine: number; conversations: number; first?: string; last?: string; top: { title: string; mine: number }[] }
-// onboarding after Start: what the CLI said at each step
-export type Onboard = {
-  phase: 'idle' | 'busy' | 'done' | 'error'
-  error: string | null
-  link: { url: string; code: string } | null
-  feeds: FeedInfo[] | null
-  coming: { feed: string; title: string; why: string }[]
-  picked: string[]
-  stateId: string | null
-  stock: Stock[] | null
-  lines: string[]
-  goals: string[]
-  waiting: string[]
-  premises: number
-}
 
 declare module 'claude-code' {
   interface PluginState {
@@ -269,19 +262,11 @@ declare module 'claude-code' {
       checked: Partial<Record<Field, string>>
       inField: Field | null
       ringOn: string | null
-      learned: number
       anim: number
-      chosen: 'connect' | 'pro' | 'direct' | null
       gen: Partial<Record<Field, number>>
-      opened: boolean
-      paid: boolean
-      checkoutUrl: string | null
-      activationUrl: string | null
       busy: string | null
       serverError: string | null
-      ob: Onboard
       me: string | null
-      acct: boolean
       app: App
       /** where a goal's page was served in this session (hooks/view.ts) */
       view: { port: number; token: string } | null
