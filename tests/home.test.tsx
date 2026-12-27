@@ -96,7 +96,7 @@ test('a task and an offer can be taken from the small box; opened, they are reje
   const none = { goals: [], next: {}, waiting: [] }
   const task = change({ id: 'prp_t', kind: 'task', what: 'the oven is chosen', goal: 'the bakery is on solid ground', task: { key: 'Compare the three oven quotes', prompt: 'Read them and set them side by side' } })
   const offer = change({ id: 'prp_o', kind: 'create_face', what: '', offer: 'A pastry chef who knows your bakery', about: 'Made from 40 recipes you sent yourself.' })
-  for (const [ch, eyebrow, take, says] of [[task, 'TASK', ' SPAWN AGENT ', '→ Read them and set them side by side'], [offer, 'CREATE FACE', ' CREATE FACE ', 'Made from 40 recipes you sent yourself.']] as const) {
+  for (const [ch, eyebrow, take, says] of [[task, 'TASK', ' SPAWN AGENT ', '→ Read them and set them side by side'], [offer, 'CREATE FACE', ' CREATE FACE ', '→ Made from 40 recipes you sent yourself']] as const) {
     const a = at({ ...none, changes: { fs_h: [ch] }, faces: [face([])] })
     const keys = async (o: any) => spans(await draw(world({ ...a, ...o }).$, {} as any, 108, 'ada', 0, 48))
     const small = await keys({}), open = await keys({ homeOpen: `prp:${ch.id}` })
@@ -200,4 +200,21 @@ test('a step on the map lights with what is under it, says its number and words 
 test('the ranking keeps proposals and proposed goals as well as steps', () => {
   const order = [{ proposal: 'prp_1' }, PICK, { goal: 'The garden feeds us' }]
   expect(chosenOf([P('9', NEXT, { value: JSON.stringify({ picks: order }) })] as any)).toEqual({ picks: [PICK], order })
+})
+
+test('a proposal shows only what a yes needs; CHAT has the agent read the rest', async () => {
+  const ch = change({ id: 'prp_t', kind: 'task', what: 'the reply is drafted', goal: 'the bakery is on solid ground', note: 'the supplier asked twice', refs: ['gmail://1a2b/3c'],
+    task: { key: 'the reply is drafted', prompt: 'Read the supplier thread (messages 1a2b, 3c4d) and draft a reply; send nothing.\nUse the quotes in 1a2b.' }, says: [{ key: 'the reply is drafted', changes: [{ what: 'task', text: 'start work on it' }] }] })
+  const a = at({ goals: [], next: {}, waiting: [], changes: { fs_h: [ch] }, homeOpen: 'prp:prp_t', faces: [face([])] }), t = await page(a)
+  expect(['TASK  ~me', 'goal: the bakery is on solid ground', 'the reply is drafted', '→ Read the supplier thread and draft a reply'].every(x => t.includes(x))).toBe(true)
+  expect(['start work', 'because', 'asked twice', '1a2b', 'send nothing', "for ~me's"].some(x => t.includes(x))).toBe(false)
+  const { $ } = world(a), got: string[] = []
+  ;($ as any).prompt = { fill: async (p: any) => { got.push(p.text ?? p); return { isFilled: true } } }
+  await spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === 'chat-prp_t')!.on()
+  expect(['prp_t', 'state:proposals --state-id fs_h', 'why it was proposed'].every(x => got.join('').includes(x))).toBe(true)
+  // several changes: three, then how many more
+  const many = change({ id: 'prp_m', kind: 'restructure', what: '', goal: 'the bakery is on solid ground', says: [1, 2, 3, 4, 5].map(n => ({ key: `step ${n}`, changes: [{ what: 'done', text: 'mark it done' }] })) })
+  const m = await page({ ...a, changes: { fs_h: [many] }, homeOpen: 'prp:prp_m' })
+  expect([m.includes('step 3'), m.includes('step 4'), m.includes('and 2 more changes')]).toEqual([true, false, true])
+  for (const w of [52, 80]) expect(Math.max(...(await page(a, w)).split('\n').map(l => [...l].length))).toBeLessThanOrEqual(w)
 })
