@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.19.4
+
+- Home's proposal sits one row lower, and the map gets that row.
+
 ## 0.19.3
 
 - SPAWN AGENT shows at once: the step takes its color, its ghost appears and the note says your agent is on it, from the press on.

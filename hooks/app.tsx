@@ -3390,7 +3390,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
 
     // the map takes what is left
     // (with no goal there is no map: the first goals need only the room they take)
-    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - (live.length ? 4 : 3)), W = C
+    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - (live.length ? 3 : 2)), W = C
     const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
     const z0 = a.homeZoom ?? 1, map = tapestry(goals, tick, { w: W, h: H }, z0)
     if (!goals.length) {
