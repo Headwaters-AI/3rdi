@@ -46,7 +46,9 @@ export type Change = { state: string; id: string; kind: string; note: string | n
   offer?: string }
 /** a #thing a state's premises name: where it lives (a URL or a path on this machine) */
 export type Thing = { handle: string; uri: string | null; label: string | null; keys: string[] }
-export type Wait = { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string; who?: string; from?: string }
+export type Wait = { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string; who?: string; from?: string
+  /** when the step last changed (ISO) */
+  at?: string }
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
   realized: number; description: string; nodes: BlockNode[]
   /** when it or any of its steps last changed (ISO): lists put the most recent first */
@@ -124,6 +126,9 @@ export type App = {
   /** Home: where its map has been moved to (none: its biggest goal in the middle), the proposal opened with MORE,
    *  and those put off with SKIP, which go to the end of the line */
   homeAt?: { x: number; y: number } | null; homeOpen?: string | null; homeSkipped?: string[]
+  /** steps taken off Home with CLEAR (state and key), each with when the step had last changed: a later change
+   *  brings it back. Kept in the store, so a restart does not */
+  homeCleared?: Record<string, string>
   selected: string | null
   sources: Source[]
   filter: 'goals' | 'home' | 'faces' | 'teams' // the map of ~me's goals (goals, an older saved value, reads as home), the faces, or the teams

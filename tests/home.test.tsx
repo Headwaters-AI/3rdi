@@ -43,8 +43,21 @@ test('SKIP goes on to the next, in the agent\'s order, and round again; MORE ope
   expect((await page(at({ homeSkipped: ['step:the oven is chosen', 'goal:The garden feeds us'] }))).includes('a walk every evening')).toBe(true)
   expect((await page(at({ homeSkipped: ['step:the oven is chosen', 'goal:The garden feeds us', 'prp:prp_1'] }))).includes('Choose the oven')).toBe(true)
   const open = await page(at({ homeOpen: 'goal:The garden feeds us' }))
-  expect([' LESS ', 'You wrote about seeds three times.', ' CLEAR '].every(t => open.includes(t)) && !open.includes(' MORE ')).toBe(true)
+  expect(['You wrote about seeds three times.', ' CLEAR '].every(t => open.includes(t)) && !open.includes(' MORE ') && !open.includes(' LESS ')).toBe(true)
   expect((await page(at({ homeOpen: 'prp:gone' }))).includes('Choose the oven')).toBe(true)      // what was open is gone: the next one
+})
+test('CLEAR on a step takes it off Home, for good unless the step changes; its goal keeps it', async () => {
+  const { w, $ } = world(at({ homeOpen: 'step:the oven is chosen' })), kept: any = {}
+  $.store = { set: async (k: string, v: any) => { kept[k] = v } }
+  const open = spans(await draw($, {} as any, 108, 'ada', 0, 48))
+  expect(open.filter(x => ['home-clear', 'home-unblock'].includes(x.k)).map(x => x.t)).toEqual([' CLEAR ', ' ᗣ UNBLOCK '])
+  await open.find(x => x.k === 'home-clear')!.on()
+  expect(Object.keys(kept['home.cleared'])).toEqual(['fs_h the oven is chosen'])
+  const after = await page(w.a)
+  expect(after.includes('Choose the oven') || !after.includes('The garden feeds us')).toBe(false)
+  expect(w.a.faces[0].goals.some((y: any) => y.waits.some((q: any) => q.what === 'the oven is chosen'))).toBe(true)
+  const changed = items.map((x: any) => x.key === 'the oven is chosen' ? { ...x, updated_at: '2027-01-02T00:00:00Z' } : x)
+  expect((await page({ ...w.a, faces: [face(goalsOf('fs_h', changed))] })).includes('Choose the oven')).toBe(true)
 })
 test('nothing waits: only the map; and before any goal, a word in its place', async () => {
   const quiet = await page(at({ next: {}, changes: {}, faces: [face(goalsOf('fs_h', items.filter((x: any) => x.status !== 'proposed')))] }))

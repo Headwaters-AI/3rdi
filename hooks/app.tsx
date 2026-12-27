@@ -541,7 +541,7 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
       active: tasked.map(t => ({ who: String((t.tasked_to as { author?: string } | string | null) && typeof t.tasked_to === 'object' ? (t.tasked_to as { author?: string }).author ?? 'an agent' : t.tasked_to), on: t.number, color: colorOf.get(t.number)! })),
       // what it waits on, in a word: a person who decides (you), the world outside, or a test
       // a step on a named account (@username) waits on you when it is you, and on them otherwise
-      waits: under.filter(x => blockedOnYou(x) && x.truth !== 'proved').map(waitOf),
+      waits: under.filter(x => blockedOnYou(x) && x.truth !== 'proved').map(x => ({ ...waitOf(x), ...(x.updated_at ? { at: x.updated_at } : {}) })),
       later: under.filter(x => x.await && !blockedOnYou(x) && x.truth !== 'proved').map(waitOf),
     }
   }
@@ -1679,6 +1679,14 @@ async function keepNext($: Api, sid: string, goals: GoalInfo[], v: { picks?: Hel
   await update($, app, x => ({ ...x, next: { ...(x.next ?? {}), [sid]: v } }))
   await viewNext($, sid, helpsMost(v, goals))
 }
+// CLEAR on a step takes it off Home, never out of its goal
+const clearKey = (sid: string, key: string) => `${sid} ${key}`
+const CLEARED = 'home.cleared'
+async function clearStep($: Api, sid: string, w: Wait) {
+  const homeCleared = { ...((await read($, app)).homeCleared ?? {}), [clearKey(sid, w.what)]: w.at ?? '' }
+  await set($, { homeCleared, homeOpen: null })
+  await $.store.set(CLEARED, homeCleared)
+}
 // what the calculation says of a step, in the words an agent's choice has
 const askWords = (x: Ask): Help => ({ key: x.key, do: x.key,
   frees: x.hands_over ? `Your agents can then do ${x.hands_over.steps === 1 ? 'the last step' : `the ${x.hands_over.steps} steps left`} of “${x.hands_over.key}”.`
@@ -1881,6 +1889,7 @@ export async function loadHome($: Api, c: Ctx) {
   try { await readHome($, c) } finally { HOME_BUSY = false; HOME_AT = Date.now() }
 }
 async function readHome($: Api, c: Ctx) {
+  if (!(await read($, app)).homeCleared) await set($, { homeCleared: ((await $.store.get(CLEARED)) as Record<string, string> | undefined) ?? {} })
   void checkUpdates($)
   let whole = true
   // tags come only when asked for
@@ -3076,9 +3085,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (k < on.length) line.push(...muted('home-feeds', 'All', toFeeds(false)), ...sp(1))
     out.push([], right([...line, ...g(status, K.dim)], [...work, ...sp(2)], C), [...sp(2), ...g(rp('─', C - 4), K.line)])
 
-    // what waits: one entry, small or opened with MORE
+    // what waits: one entry, small or opened with MORE. A step cleared stays off until it changes
     const put = a.homeSkipped ?? []
-    const all = hopper({ goals: me.goals, changes: sid ? a.changes?.[sid] ?? [] : [], steps: stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? [], picks: sid ? a.next?.[sid]?.order ?? [] : [],
+    const all = hopper({ goals: me.goals, changes: sid ? a.changes?.[sid] ?? [] : [], steps: (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
       working: sid ? a.working?.[sid] : undefined, open: a.homeOpen })
     const e = a.homeOpen && all[0]?.id === a.homeOpen ? all[0] : all.find(x => !put.includes(x.id)) ?? [...all].sort((p, q) => put.indexOf(p.id) - put.indexOf(q.id))[0]
     const low: Row[] = e ? entryBox(e, C - 2, all.length > 1).map(r => [...sp(1), ...r]) : []
@@ -3119,17 +3128,19 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     out.push([], ...low)
   }
-  // the entry at the bottom of Home: what it is and what it says, with SKIP and MORE; opened, its whole box
+  // a step blocked on the person, and the goal it is in
+  const waitAt = (key: string) => eachGoal(a.faces.flatMap(f => f.goals)).flatMap(y => y.waits.filter(q => q.what === key).map(q => ({ y, q })))[0]
+  // the entry at the bottom of Home: what it is and what it says, with SKIP and MORE; opened, its whole box,
+  // whose buttons end it (CLEAR, or what it asks for)
   const entryBox = (e: Entry, w: number, others: boolean): Row[] => {
     const face = ['AWAKEN ~ME', 'UPDATE FACE', 'CREATE FACE', 'CREATE TEAM'].includes(e.eyebrow)
     const line = face ? K.face : e.eyebrow === 'TASK' && e.change ? nextTaskColor(e.change.state) : K.wait, ink = face ? K.faceText : line
-    const inner = w - 2, wt = e.help ? eachGoal(a.faces.flatMap(f => f.goals)).flatMap(y => y.waits.filter(q => q.what === e.help!.key).map(q => ({ y, q })))[0] : undefined
-    const less = async () => { await set($, { homeOpen: null, error: null }) }
+    const inner = w - 2, wt = e.help ? waitAt(e.help.key) : undefined
     if (a.homeOpen === e.id) {
-      if (e.goal) return [...proposalBox(e.goal, w), right([], muted('home-less', 'Less', less), w)]
-      if (e.change) return [...changeBox(e.change, w), right([], muted('home-less', 'Less', less), w)]
+      if (e.goal) return proposalBox(e.goal, w)
+      if (e.change) return changeBox(e.change, w)
       const h = e.help!, small = [h.minutes ? `${h.minutes} min` : '', h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
-      return box([pbtns(g(` ${e.eyebrow}`, ink, true), [...muted('home-less', 'Less', less), ...(wt ? [...sp(1), ...unblockBtn('home-unblock', () => unblockDraft($, wt.y, [wt.q]), `Unblock ${h.do}`)] : [])], inner), [],
+      return box([pbtns(g(` ${e.eyebrow}`, ink, true), [...(wt ? muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)) : []), ...(wt ? [...sp(1), ...unblockBtn('home-unblock', () => unblockDraft($, wt.y, [wt.q]), `Unblock ${h.do}`)] : [])], inner), [],
         ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(small ? ptext(small, inner, K.dim) : [])], w, line)
     }
     const bs: Row = [...(others ? [...muted('home-skip', 'Skip', async () => { await set($, { homeSkipped: [...(a.homeSkipped ?? []).filter(x => x !== e.id), e.id] }) }), ...sp(1)] : []),
