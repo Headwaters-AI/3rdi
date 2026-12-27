@@ -27,7 +27,7 @@ test('Home is where the app opens: the feeds, every goal on one map with its nam
   for (const filter of ['home', 'goals', 'all']) {
     const p = await page(at({ filter })), i = (t: string) => p.indexOf(t)
     expect(p.includes('∴ HOME ▽')).toBe(true)
-    const order = [' ADD FEED ', ' GMAIL ', ' SIGNAL ', 'sync in 4h32m', 'ᗣ 1 at work', 'The bakery on', ' UNBLOCK', ' CLEAR ', ' ᗣ UNBLOCK ', 'Choose the oven', 'Your agent can order it.'].map(i)
+    const order = [' ADD FEED ', ' GMAIL ', ' SIGNAL ', 'sync in 4h32m', 'ᗧ 1  ', ' ◔ VIEW ', 'The bakery on', ' UNBLOCK', ' CLEAR ', ' ᗣ UNBLOCK ', 'Choose the oven', 'Your agent can order it.'].map(i)
     expect(order.every((x, n) => x > (order[n - 1] ?? -1))).toBe(true)
     expect(p.includes('The garden feeds us') || p.includes('a walk every evening')).toBe(false)   // one at a time
   }
@@ -171,12 +171,12 @@ test('feeds that do not fit are behind ..., which shows them all above the line 
   expect(names.every(n => { const i = t.indexOf(` ${n.toUpperCase()} `); return i > 0 && i < line })).toBe(true)
   expect(Math.max(...t.split('\n').map(l => [...l].length))).toBeLessThanOrEqual(80)
   expect(open.length).toBeGreaterThan(shut.length)      // the map keeps its size: it moves down
-  // ... has become LESS, after the last feed; every feed is as quiet as it is, and ADD FEED is not
+  // ... has become LESS, after the last feed; every feed is as quiet as it is, and and so is ADD FEED
   expect([t.includes(' ... '), t.indexOf(' LESS ') > t.indexOf(' DRIVE ') && t.indexOf(' LESS ') < line]).toEqual([false, true])
   const look = (ls: any, k: string) => { const x = spans(ls).find(y => y.k === k)!; return [x.fg, x.bg] }
   expect(look(shut, 'home-feed-gmail')).toEqual(look(shut, 'home-feeds'))
   expect(look(open, 'home-feed-drive')).toEqual(look(open, 'home-feeds'))
-  expect(look(shut, 'home-add-feed')).not.toEqual(look(shut, 'home-feeds'))
+  expect(look(shut, 'home-add-feed')).toEqual(look(shut, 'home-feeds'))
   await spans(open).find(x => x.k === 'home-feeds')!.on()
   expect(flat(await see())).toBe(p)
 })
@@ -233,4 +233,17 @@ test('a proposal shows only what a yes needs; CHAT has the agent read the rest',
   const m = await page({ ...a, changes: { fs_h: [many] }, bottom: 'prp:prp_m' })
   expect([m.includes('step 3'), m.includes('step 4'), m.includes('and 2 more changes')]).toEqual([true, false, true])
   for (const w of [52, 80]) expect(Math.max(...(await page(a, w)).split('\n').map(l => [...l].length))).toBeLessThanOrEqual(w)
+})
+test('what a sync does is said at the right, after every feed; the figure beside VIEW moves', async () => {
+  const names = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma'], line = (p: string, t: string) => p.split('\n').findIndex(l => l.includes(t))
+  const running = names.map((t, i) => feed(t, i < 2 ? { status: 'running' } : {}))
+  for (const [cols, homeFeeds] of [[108, false], [70, false], [70, true], [52, true]] as const) {
+    const p = await page(at({ feeds: running, homeFeeds }), cols), said = 'Reading Gmail and 1 more', y = line(p, said), l = p.split('\n')[y]!
+    expect([...l.trimEnd()].length).toBe(cols - 2)
+    const last = p.includes(' LESS ') ? ' LESS ' : p.includes(' ... ') ? ' ... ' : ' FIGMA ', at_ = line(p, last)
+    expect(y > at_ || (y === at_ && l.indexOf(said) > l.indexOf(last))).toBe(true)
+    expect(Math.max(...p.split('\n').map(x => [...x].length))).toBeLessThanOrEqual(cols)
+  }
+  const w = world(at()), fig = async (tick: number) => flat(await draw(w.$, {} as any, 108, 'ada', tick, 48)).match(/([ᗣᗧ]) 1 +◔ VIEW/)![1]
+  expect([await fig(0), await fig(2)]).toEqual(['ᗧ', 'ᗣ'])
 })

@@ -4,7 +4,7 @@
 import { draw, type BlockNode, type Seg } from './blocks'
 import type { Entry } from './hopper'
 import { air, isAir } from './sky'
-import { AGENT, btn, g, K, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
+import { AGENT, atWork, btn, g, K, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
 
 const sp = (n: number): Row => (n > 0 ? [{ t: ' '.repeat(n) }] : [])
 export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floor((n - width(r)) / 2)); return pad([...sp(l), ...r], n) }
@@ -86,12 +86,12 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h): Row[] => {
 // what a feed can be: mail, messages, time, code, notes, money, design, work chat, files
 const SHOWN = ['GMAIL', 'SIGNAL', 'CALENDAR', 'GITHUB ISSUES', 'NOTION', 'STRIPE', 'FIGMA', 'SLACK', 'GOOGLE DRIVE']
 /** our name and example feeds, as Home's own top line shows them: nothing here can be pressed yet */
-export const exampleLine = (w: number): Row[] => {
-  const end = g(`${AGENT} ${WORKING} at work`, TASKS[0]), tail = g(' sync in 4m', K.dim)
+export const exampleLine = (w: number, tick = 0): Row[] => {
+  const end = [...g('sync in 4m', K.dim), ...sp(3), ...atWork(WORKING, tick)]
   const row: Row = [...sp(2), ...g('∴ 3rdI', K.bright, true), ...sp(2)]
-  const room = w - 3 - width(end) - width(tail) - 6
+  const room = w - 3 - width(end) - 6
   for (const f of SHOWN) { if (width(row) + f.length + 3 > room) break; row.push(...g(` ${f} `, K.dim, true, K.field), ...sp(1)) }
-  row.push(...g(' ... ', K.dim, true, K.field), ...tail)
+  row.push(...g(' ... ', K.dim, true, K.field))
   return [pad([...pad(row, w - 2 - width(end)), ...end], w), [...sp(2), ...g('─'.repeat(Math.max(0, w - 4)), K.line)]]
 }
 /** `box` laid over `rows`, its top left corner at (x, y). What is under it is a picture: nothing there is pressed */
@@ -123,7 +123,7 @@ export const askPage = (title: string, body: Row[], cols: number, rows: number, 
 /** the first screen: the map, the tagline, LOGIN and SIGN UP */
 export const welcomePage = (cols: number, rows: number, tick: number, login: Row, signup: Row, said: string | null): Row[] => {
   const foot: Row[] = [[], ...TAGLINE.map(t => mid(g(t, K.wait, true), cols)), said ? mid(g(said, K.alert), cols) : [], mid([...login, ...sp(7), ...signup], cols), []]
-  return [...exampleLine(cols), ...grownMap(cols, Math.max(0, rows - 2 - FOOT), tick), ...foot]
+  return [...exampleLine(cols, tick), ...grownMap(cols, Math.max(0, rows - 2 - FOOT), tick), ...foot]
 }
 /** the one line 3rdI speaks on, at the foot of a page */
 export const noteLines = (text: string, w: number): Row[] => wrap(text, Math.min(104, w - 4)).map(l => mid(g(l, K.accent), w))

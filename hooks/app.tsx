@@ -271,6 +271,8 @@ export const btn = (key: string, label: string, primary: boolean, on: () => unkn
 // what has to do with the person's agent (CHAT, trust) carries its figure, the ghost that works on the goal map,
 // in a button's usual colours; TASK has the figure too, in the colour its task would take on the map
 export const AGENT = 'ᗣ'
+/** how many agents are at work: their figure, moving as it does on the map */
+export const atWork = (n: number, tick: number): Row => g(`${Math.floor(tick / 2) % 2 ? AGENT : 'ᗧ'} ${n}`, TASKS[0])
 export const agentBtn = (key: string, label: string, on: () => unknown): Row => btn(key, `${AGENT} ${label}`, false, on, label)
 // UNBLOCK drafts a message to the agent, so it has the ghost too, on the blocked yellow
 const unblockBtn = (key: string, on: () => unknown, name = 'Unblock'): Row => btn(key, `${AGENT} Unblock`, false, on, name, false, K.ink, K.wait)
@@ -3355,34 +3357,37 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : first && broke ? `${broke.title}: ${broke.note}`
       : first && on.some(f => f.summary) ? `Synced just now. ${on.find(f => f.summary)!.summary}` : reading.length ? `Reading ${reading[0]!.title}${reading.length > 1 ? ` and ${reading.length - 1} more` : ''}`
       : !ats.length ? '' : left <= 0 ? 'sync due' : `sync in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
-    const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? g(`${AGENT} ${n} at work`, TASKS[0]) : []
+    const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? [...atWork(n, tick), ...sp(2)] : []
     // ADD FEED waits for the first goal on the map; with no feed at all it is the only way to one
-    const line: Row = [...sp(2), ...(live.length || !on.length || a.addFeed ? [...btn('home-add-feed', 'Add feed', false, add, 'Add a feed'), ...sp(1)] : [])]
-    const room = C - 4 - width(work) - len(status), names = on.map(f => f.title.toUpperCase())
-    const wide = (k: number) => width(line) + names.slice(0, k).reduce((s, t) => s + len(t) + 3, 0) + (k < names.length ? 6 : 0)
-    let k = names.length
-    while (k > 0 && wide(k) > room) k--
-    // a feed is quiet, like ... beside it: ADD FEED is the one that asks to be pressed
-    const feedOf = (f: FeedRow): Row => muted(`home-feed-${f.feed}`, f.title.toUpperCase(), toFeed(f.feed)).map(x => ({ ...x, name: free ? f.title : `${f.title}, on your FEEDS tab` }))
-    const flip = (label: string, name: string): Row => muted('home-feeds', label, async () => { await set($, { homeFeeds: !a.homeFeeds }) }).map(x => ({ ...x, name }))
-    for (const f of on.slice(0, k)) line.push(...feedOf(f), ...sp(1))
-    if (k < on.length && !a.homeFeeds) line.push(...flip('...', 'All feeds'), ...sp(1))
-    const S = Math.max(2, Math.min(12, Math.floor((room - width(line) - 6) / 4) - 1))
-    const bar: Row = first && making ? [...[0, 1, 2, 3].flatMap(i => [...progress(S, ph > i ? 1 : ph === i ? (now?.pct ?? 0) : 0, tick, ph === i), ...sp(1)]), ...sp(1)] : []
-    // ADD FEED's box takes the feeds' whole place, until it is closed
-    if (!a.addFeed) out.push([], right([...line, ...bar, ...g(clip(status, Math.max(8, room - width(line) - width(bar) + len(status))), first && broke && !making ? K.alert : K.dim)], [...work, ...sp(2)], C))
-    // what was opened from it: with ... the feeds that did not fit, on as many rows as they need; ADD FEED, or a feed's
-    // box. It sits above the line, and pushes the map and all below it down
-    const rest: Row[] = []
-    // with all of them shown, ... has become LESS, after the last one
-    if (a.homeFeeds && !a.addFeed && k < on.length) for (const b of [...on.slice(k).map(feedOf), flip('LESS', 'Fewer feeds')]) {
-      const last = rest[rest.length - 1]
-      if (last && width(last) + 1 + width(b) <= C - 2) last.push(...sp(1), ...b); else rest.push([...sp(2), ...b])
+    // a feed is as quiet as what stands beside it: ADD FEED, and ... or LESS
+    const quiet = (k: string, label: string, name: string, on: () => unknown): Row => muted(k, label, on).map(x => ({ ...x, name }))
+    const adds = live.length || !on.length ? [quiet('home-add-feed', 'Add feed', 'Add a feed', add)] : []
+    const feeds = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), free ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
+    const flip = (label: string, name: string) => quiet('home-feeds', label, name, async () => { await set($, { homeFeeds: !a.homeFeeds }) })
+    // as many as fit on one row, a short status beside them; the rest is behind ..., which shows them all on as many
+    // rows as they need, and is then LESS, after the last one
+    const room = C - 4, wide = (xs: Row[]) => xs.reduce((w, x) => w + width(x) + 1, -1), beside = len(status) && len(status) <= 28 ? len(status) + 2 : 0
+    let k = on.length
+    while (k > 0 && wide([...adds, ...feeds.slice(0, k), ...(k < on.length ? [flip('...', '')] : [])]) > room - beside) k--
+    const more = k < on.length, rows: Row[] = [[...sp(2)]]
+    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds')] : [...adds, ...feeds.slice(0, k), ...(more ? [flip('...', 'All feeds')] : [])]) {
+      const last = rows[rows.length - 1]!
+      if (width(last) > 2 && width(last) + 1 + width(b) > C - 2) rows.push([...sp(2), ...b]); else last.push(...(width(last) > 2 ? sp(1) : []), ...b)
     }
+    // the status comes after them all, at the right: on a row of its own when theirs has no room for it
+    if (status) {
+      const said = g(clip(status, room), first && broke && !making ? K.alert : K.dim), last = rows[rows.length - 1]!
+      const own = width(last) + 2 + width(said) > C - 2, S = Math.max(2, Math.min(12, Math.floor((room - width(last) - width(said) - 4) / 4) - 1))
+      if (first && making && !own) last.push(...sp(2), ...[0, 1, 2, 3].flatMap(i => [...progress(S, ph > i ? 1 : ph === i ? (now?.pct ?? 0) : 0, tick, ph === i), ...sp(1)]))
+      rows[own ? rows.push([]) - 1 : rows.length - 1] = right(own ? [] : last, [...said, ...sp(2)], C)
+    }
+    const base = out.length + 3
+    // ADD FEED's box takes the feeds' whole place, until it is closed; before joining, a feed's own box opens under them
+    if (!a.addFeed) out.push(...rows.flatMap((r): Row[] => [[], r]))
     const drop = a.addFeed ? [[], ...chooser(), []]
       : free && a.homeFeed ? on.filter(f => f.feed === a.homeFeed).flatMap(f => [[], ...feedBox(f)]) : []
-    const over0 = out.length + (a.addFeed ? 3 : 1)      // the map keeps its size, whatever is open above it
-    out.push(...rest.flatMap((r): Row[] => [[], r]), ...drop, [...sp(2), ...g(rp('─', C - 4), K.line)])
+    const over0 = a.addFeed || a.homeFeeds ? base : out.length + 1      // the map keeps its size, whatever is open above it
+    out.push(...drop, [...sp(2), ...g(rp('─', C - 4), K.line)])
     // what waits: one entry, whole, which stays until it is answered. A step cleared stays off until it changes
     const all = hopper({ goals: me.goals, changes: sid ? a.changes?.[sid] ?? [] : [], steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
       working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), open: AT_BOTTOM.id,
@@ -3438,7 +3443,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const dx = Math.ceil(W / 4), dy = Math.ceil(H / 4)
       out.push(mapRow(W, 2, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
         left: map.w > W && v.x > 0 && move(-dx, 0), up: map.h > H && v.y > 0 && move(0, -dy), down: map.h > H && v.y < map.h - H && move(0, dy), right: map.w > W && v.x < map.w - W && move(dx, 0) },
-        [...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)]))
+        [...(W < 60 ? [] : work), ...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)]))
       const seen = new Map<string, { y: GoalInfo; n: string }>(), lights = new Map<GoalInfo, (n: string) => string>()
       const corner = cornerOf(map, W, H, v)
       const drawn = windowOf(map, W, H, v).map((cells, i): Row => {
