@@ -3719,7 +3719,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const faceBoxSect = (alias: string) => {
     const inner = panelW(C, 'screen') - 2, x = (k: string) => xBtn(k, async () => { await set($, { faceBox: null }) })
     if (a.faceBox === 'trust' && a.face?.trust) out.push([], ...panel(C, 'screen',
-      [[], ...trustLines('face', a.face.trust, alias === 'me' ? 'face' : 'other-face', inner, t => setFaceTrust($, alias, t)), []], K.line, g(` ${HEART} TRUST LEVEL `, K.text, true), x('close-face-trust')))
+      [[], ...trustLines('face', a.face.trust, alias === 'me' ? 'face' : 'other-face', inner, t => setFaceTrust($, alias, t)), []], K.line, g(` ${HEART} LIVING FACE `, K.text, true), x('close-face-trust')))
     const tests = Math.min(100, a.face?.tests ?? 0)
     if (a.faceBox === 'fidelity') out.push([], ...panel(C, 'screen',
       [[], typeof a.face?.fidelity === 'number' ? [...sp(1), ...g(`${Math.round(a.face.fidelity)}%`, K.bright, true)]
