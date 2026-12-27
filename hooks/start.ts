@@ -211,7 +211,7 @@ export const exampleLine = (w: number, tick = 0, at = Infinity, now?: number, h 
   }
   // ↺ plays it all again
   row.push(...(again ? muted('login-again', '↺', again).map(x => ({ ...x, name: 'Play it again' })) : g(' ↺ ', K.dim, true, K.field)))
-  return [[], pad([...pad(row, w - 2 - width(end)), ...end], w)]
+  return [pad([...pad(row, w - 2 - width(end)), ...end], w)]
 }
 /** `box` laid over `rows`, its top left corner at (x, y). What is under it is a picture: nothing there is pressed */
 export const over = (rows: Row[], box: Row[], x: number, y: number, w: number): Row[] => rows.map((r, i) => {
@@ -237,13 +237,13 @@ const FOOT = TAGLINE.length + 4
 /** a set-up box in the middle of the grown map, whose goals stay where the first screen has them */
 export const askPage = (title: string, body: Row[], cols: number, rows: number, close: Row = []): Row[] => {
   const w = Math.min(cols - 2, 58), box = askBox(title, body.map(r => mid(r, w - 2)), w, close)
-  const seen = Math.max(0, rows - 2 - FOOT), at = soFar()
-  return over([...exampleLine(cols, 0, at, undefined, seen), ...grownMap(cols, Math.max(0, rows - 2), 0, seen, at)], box, Math.floor((cols - w) / 2), Math.max(2, Math.floor((rows - box.length) / 2)), cols)
+  const seen = Math.max(0, rows - 1 - FOOT), at = soFar()
+  return over([...exampleLine(cols, 0, at, undefined, seen), ...grownMap(cols, Math.max(0, rows - 1), 0, seen, at)], box, Math.floor((cols - w) / 2), Math.max(1, Math.floor((rows - box.length) / 2)), cols)
 }
 /** the first screen: the map, the tagline, LOGIN and SIGN UP */
 export const welcomePage = (cols: number, rows: number, tick: number, login: Row, signup: Row, said: string | null, at = Infinity, now?: number, again?: () => unknown): Row[] => {
   const foot: Row[] = [[], ...TAGLINE.map(t => mid(g(t, K.wait, true), cols)), said ? mid(g(said, K.alert), cols) : [], mid([...login, ...sp(7), ...signup], cols), []]
-  const h = Math.max(0, rows - 2 - FOOT)
+  const h = Math.max(0, rows - 1 - FOOT)
   return [...exampleLine(cols, tick, at, now, h, again), ...grownMap(cols, h, tick, h, at, now), ...foot]
 }
 /** the one line 3rdI speaks on, at the foot of a page */
