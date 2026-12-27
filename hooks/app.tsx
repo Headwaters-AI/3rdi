@@ -3338,11 +3338,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const sid = me.stateId, live = me.goals.filter(y => !y.proposed)
     const shut = { addFeed: false, addPick: null, addTrust: null, addFilter: '' }
     const add = async () => { await set($, { homeFeed: null }); await (a.addFeed ? set($, shut) : openChooser($)) }
-    // a feed opens on ~me's FEEDS; before joining, its own box opens right here
+    // a feed opens on ~me's FEEDS, its N NEW closed and the feed's own settings open; before joining, its own box opens right here
     const toFeed = (f: string) => async () => {
       if (free) return set($, { ...shut, homeFeed: a.homeFeed === f ? null : f })
       await openFaceAt($, c, 'me'); const o = (await read($, app)).propsOpen ?? []
-      await set($, { faceTab: 'feeds', propsOpen: [...new Set([...o, shutKey('feeds', 'me')])] })
+      // Home's feeds are ~me's own: there at once, while they are read again
+      await set($, { faceTab: 'feeds', modePick: f, feeds: a.feeds, feedsLoaded: a.feedsLoaded, propsOpen: [...new Set([...o, shutKey('feeds', 'me')])] })
+      // and the one pressed is brought into view, once the page is drawn
+      await $.clock.sleep(80); await $.ui.scroll({ in: '3rdi', to: { key: `feed-set-${f}` }, block: 'center' }).catch(() => undefined)
     }
     // the feeds, as many as fit, then ... for the rest; when the next one syncs; how many agents are at work
     const on = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')

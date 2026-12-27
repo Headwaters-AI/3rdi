@@ -89,12 +89,18 @@ test('ADD FEED opens over the line, on Home, and the map keeps its size below it
   await spans(await see()).find(x => x.k === 'add-close')!.on()
   expect(flat(await see())).toBe(flat(before))
 })
-test('a feed opens ~me on FEEDS with its N NEW closed', async () => {
+test('a feed opens ~me on FEEDS with its N NEW closed and its own settings open', async () => {
   for (const [k, add] of [['home-feed-gmail', false]] as const) {
     const { w, $ } = world(at())
-    Object.assign($, { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, store: { get: async () => undefined, set: async () => ({}) } })
+    const scrolled: string[] = []
+    Object.assign($, { clock: { sleep: async () => undefined }, ui: { scroll: async (x: any) => { scrolled.push(x.to.key); return {} } }, process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, store: { get: async () => undefined, set: async () => ({}) } })
     await spans(await draw($, {} as any, 80, 'ada', 0, 48)).find(x => x.k === k)!.on()
     expect([w.a.openFace, w.a.faceTab, w.a.addFeed, w.a.propsOpen]).toEqual(['me', 'feeds', add, ['shut:feeds:me']])
+    expect(scrolled).toEqual(['feed-set-gmail'])
+    // Home's feeds are there at once, and only the pressed one shows its settings
+    const ks = spans(await draw($, {} as any, 80, 'ada', 0, 48)).map(x => [x.k, x.name])
+    expect(ks.filter(x => String(x[0]).startsWith('feed-set-')).map(x => `${x[0]} ${x[1]}`)).toEqual(['feed-set-gmail Close settings', 'feed-set-signal ⚙︎ ◐'])
+    expect([ks.some(x => x[0] === 'disc-gmail'), ks.some(x => x[0] === 'disc-signal')]).toEqual([true, false])
   }
 })
 test('a face closed, HOME shows no feeds of its own, and reads ~me\'s again', async () => {
