@@ -4,15 +4,16 @@
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
-import { draw as drawBlocks } from './blocks'
+import { draw as drawBlocks, TRUTH_COLOR } from './blocks'
 import { eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked } from './hopper'
-import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type View } from './tapestry'
+import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type Tapestry, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
 import { isAir } from './sky'
+import { alongAt, breath, flightMs, glowOf, landOn, mix, BUILD_MS, rainFrom, raining, SPREAD_MS, wayTo, wetAir, wetCells, WET, type Spot } from './weather'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
 // unring: no button looks focused (after a box that held the focus closes, the ring lands on whatever is near)
@@ -76,7 +77,7 @@ function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, {
 // whatever brings the person back to Home, its feeds are as they first were: ADD FEED, ... and a feed's box closed
 const onHome = (a: App) => a.page === 'home' && !a.open && !a.openFace && !a.newFace && !a.search && (isFree(a) || homeView(a) === 'home')
 const homeAnew = (was: App, now: App, f: Partial<App>): App => onHome(now) && (!onHome(was) || f.filter === 'home')
-  ? { ...now, addFeed: false, addPick: null, addTrust: null, addFilter: '', homeFeed: null, homeFeeds: false } : now
+  ? { ...now, addFeed: false, addPick: null, addTrust: null, addFilter: '', homeFeed: null, homeFeeds: false, modePick: null } : now
 async function setupStage($: Api, c: Ctx): Promise<number | null> {
   const sid = await ensureState($, c)
   if (!sid) return null
@@ -147,16 +148,34 @@ async function openUrl($: Api, url: string) {
   if (!(await tryOpen(['open', url]) || await tryOpen(['xdg-open', url]))) $.ui.toast('Could not open a browser: copy the link instead')
 }
 async function copyUrl($: Api, url: string) { const r = await $.ui.copy({ text: url }); $.ui.toast(r.isCopied ? 'Link copied' : 'Could not copy the link') }
-const FAILED_AT = new Map<string, number>()
+// a feed whose last read failed: when and why. Kept with the account's state, so a reload neither forgets the reason nor
+// tries it again at once: by itself it is tried again after an hour
+const FAILED = new Map<string, { at: number; note: string }>(), RETRY = 3600_000
+let FAILED_OF: string | null = null
+const failKey = (sid: string) => `feed-failed:${sid}`
+async function readFailed($: Api, sid: string | null) {
+  if (!sid || FAILED_OF === sid) return
+  const kept = await $.store.get(failKey(sid)) as Record<string, { at: number; note: string }> | undefined
+  FAILED_OF = sid; FAILED.clear()
+  for (const [f, x] of Object.entries(kept ?? {})) FAILED.set(f, x)
+}
+async function keepFailed($: Api) {
+  const sid = (await read($, app)).stateId
+  if (sid) { FAILED_OF = sid; await $.store.set(failKey(sid), Object.fromEntries(FAILED)) }
+}
 async function setFeed($: Api, feed: string, f: Partial<FeedRow>) {
   // a read that failed says so until it is dismissed or read again, and is not tried again by itself for an hour
-  if (f.status === 'error') { f = { failed: true, ...f }; FAILED_AT.set(feed, Date.now()) }
+  if (f.status === 'error') { f = { failed: true, ...f }; FAILED.set(feed, { at: Date.now(), note: clean(f.note ?? '') }); await keepFailed($).catch(() => undefined) }
+  // its reason dismissed, it is gone for good
+  if (f.note === '' && FAILED.get(feed)?.note) { FAILED.set(feed, { ...FAILED.get(feed)!, note: '' }); await keepFailed($).catch(() => undefined) }
   if (typeof f.note === 'string') f = { failed: false, ...f, note: clean(f.note) }
   await update($, app, a => ({ ...a, feeds: a.feeds.map(x => (x.feed === feed ? { ...x, ...f } : x)) }))
   await syncLine($)
 }
 // the status line under the chat: the feeds reading now, and nothing once none is
 async function syncLine($: Api) {
+  // with 3rdI's pane open the feeds say it there: a line that came and went under the chat took a row from the map
+  if ((await Promise.resolve().then(() => $.ui.panes()).catch(() => [])).some(p => p.id === '3rdi' && p.isShown)) { $.ui.status(undefined); return }
   const on = (await read($, app)).feeds.filter(x => x.status === 'running')
   $.ui.status(on.length ? `∴ syncing ${on.map(x => `${x.title}${x.pct > 0 && x.pct < 1 ? ` ${Math.round(x.pct * 100)}%` : ''}`).join(', ')}` : undefined)
 }
@@ -166,6 +185,7 @@ const brought = (f: FeedRow) => f.status === 'done' && (f.found ?? f.hits ?? 1) 
 // after it, the bar showed full for a moment and then fell back to the start of goal-writing
 async function feedDone($: Api, feed: string) {
   CHECKED.set(feed, Date.now())
+  if (FAILED.delete(feed)) await keepFailed($).catch(() => undefined)
   await update($, app, a => {
     const last = !!a.stateId && !mapping && !a.mapping && !a.feeds.some(x => x.feed !== feed && x.status === 'running')
     if (last) PREMAPPED = true
@@ -446,6 +466,21 @@ export async function unblockDraft($: any, x: GoalInfo, ws = x.waits) {
 export const xBtn = (k: string, on: () => unknown, fg: string = K.bright, bg: string = K.btn): Row => [{ t: ' ✕ ', fg, bg, b: true, k, name: 'Close', on }]
 // the animation's tick for what draw() calls (a card's map turns its tasked premises from ghost to pac-man)
 let TICK = 0
+// SPAWN AGENT and CREATE GOAL's ACCEPT on Home: the ghost on its way from the button to its step, or to where it
+// builds the goal. What was under the map (`low`) stays until it
+// is there, so nothing moves meanwhile. `t0`: when its way was known; `asked`: when it was pressed
+type Flight = { btn: string; state: string; key: string; goal: boolean; asked: number; low: Row[]; t0?: number; way?: Spot[]; ms?: number; hue?: string }
+let FLIGHT: Flight | null = null
+let LOW: Row[] = []                                   // what Home last drew under its map
+// the map moved by a flight to show its step, for as long as nobody moves it again
+let LOOK: { was: View | null | undefined; v: View } | null = null
+// the proposals already seen, and when a sync (reading, then writing goals) was last under way
+let SEEN_CHANGES: Set<string> | null = null, SYNCED_AT = 0
+export const launch = (btn: string, state: string, key: string, goal = false, now = Date.now()) => { if (LOW.some(r => r.some(x => x.k === btn))) FLIGHT = { btn, state, key, goal, asked: now, low: LOW } }
+const spreadOf = (f: Flight) => f.goal ? BUILD_MS : SPREAD_MS
+/** does Home's map move now more than its ghosts do: it is then drawn more often */
+export const lively = (now = Date.now()): boolean => now - DRAWN_AT < 1000 && (raining(now) || !!FLIGHT)
+let DRAWN_AT = 0                                      // when Home was last drawn: on any other page nothing is drawn faster
 // a drawn map without its empty rows above and below
 const trimmed = (lines: ReturnType<typeof drawBlocks>['lines']) => {
   const used = (q: number) => lines[q]!.some(z => z.text.trim() !== '')
@@ -600,6 +635,53 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
   return byRecent(tops.map(infoOf))
 }
 /** the goals themselves: a purpose's own, in its place */
+// a goal or a step by its words, on Home's map: which goal it is drawn in, its number there (none: all of it), its colour
+type OnMap = { goal: number; n?: string; color?: string }
+const stepAt = (goals: readonly GoalInfo[], key: string): OnMap | undefined => {
+  for (const [goal, y] of goals.entries()) {
+    if (y.key === key) return { goal }
+    const n = y.nodes.find(q => q.key === key)
+    if (n) return { goal, n: n.number, color: n.truth === 'proved' || n.truth === 'waits' ? undefined : n.color }
+  }
+  return undefined
+}
+const within = (z: Cell, t: OnMap) => z.goal === t.goal && z.node !== undefined && (!t.n || z.node === t.n || z.node.startsWith(`${t.n}.`))
+// where it works: under its walking ghost, else on any cell of it
+const spotIn = (win: Cell[][], t: OnMap): Spot | undefined => {
+  let any: Spot | undefined
+  for (const [y, r] of win.entries()) for (const [x, z] of r.entries()) if (within(z, t) && z.text.trim()) { if (z.sprite) return { x: Math.min(x, r.length - 2), y }; any ??= { x: Math.min(x, r.length - 2), y } }
+  return any
+}
+const middleIn = (win: Cell[][], t: OnMap): Spot | undefined => {
+  let n = 0, X = 0, Y = 0
+  for (const [y, r] of win.entries()) for (const [x, z] of r.entries()) if (z.goal === t.goal && (!t.n || within(z, t))) { n++; X += x; Y += y }
+  return n ? { x: Math.round(X / n), y: Math.round(Y / n) } : undefined
+}
+// what was under the map when SPAWN AGENT was pressed: its words, nothing to press, and the ghost gone from its button
+const held0 = (f: Flight): Row[] => f.low.map(r => r.filter(x => !x.reveals).map((x): Sg => x.k === f.btn ? { t: x.t.replace(AGENT, ' '), fg: x.fg, bg: x.bg, b: x.b, k: x.k, on: () => undefined, name: 'On its way' } : x.k ? { t: x.t, fg: K.dark, bg: x.bg, b: x.b } : x))
+// a few cells laid over a row, everything else on it as it was
+const overAt = (row: Row, x: number, what: Row): Row => {
+  const out: Row = [], w = width(what)
+  let at = 0, done = false
+  for (const s of row) {
+    const n = s.reveals ? 0 : width([s])
+    if (!n || at + n <= x || at >= x + w) { if (n && at >= x + w && !done) { out.push(...what); done = true } out.push(s); at += n; continue }
+    const cs = [...s.t], piece = (t: string, k: string): Row => t ? [{ ...s, t, ...(s.k ? { k: s.k + k } : {}) }] : []
+    out.push(...piece(cs.slice(0, Math.max(0, x - at)).join(''), ''))
+    if (!done) { out.push(...what); done = true }
+    out.push(...piece(cs.slice(Math.max(0, x + w - at)).join(''), '~'))
+    at += n
+  }
+  if (!done) out.push(...sp(Math.max(0, x - at)), ...what)
+  return out
+}
+// Home's map, drawn anew only when its ghosts move or it changed: the frames of rain between lay on the same one
+let MAP: { goals: GoalInfo[]; k: string; map: Tapestry } | null = null
+const mapNow = (goals: GoalInfo[], tick: number, w: number, h: number, z: number): Tapestry => {
+  const k = `${tick}|${w}|${h}|${z}`
+  if (!MAP || MAP.k !== k || MAP.goals.length !== goals.length || MAP.goals.some((y, i) => y !== goals[i])) MAP = { goals, k, map: tapestry(goals, tick, { w, h }, z) }
+  return MAP.map
+}
 export const eachGoal = (gs: readonly GoalInfo[]): GoalInfo[] => gs.flatMap(x => x.goals ?? [x])
 
 // ---- the CLI: loads and actions
@@ -694,11 +776,15 @@ async function setEnabled($: Api, c: Ctx, feed: string, on: boolean) {
 const CHECKED = new Map<string, number>()
 // a feed's next sync: its last read (the state's, or a later one here) plus its interval. A feed with no interval
 // (a CLI from before #2578) goes by its premise's expiry
-const nextAt = (feed: string, c: { last_pull?: string | null; every_seconds?: number | null; verified_until?: string | null; status?: string }): number | null => {
+// a sync by hand changes nothing about when the next one is due: the time it had is kept, and still holds when the
+// read by hand runs past it. The sync that was due then, or a new interval, ends it
+const HELD = new Map<string, number>()
+export const holdTime = (feed: string, at: number | null | undefined, now = Date.now()) => { if (at && at > now) HELD.set(feed, at) }
+export const nextAt = (feed: string, c: { last_pull?: string | null; every_seconds?: number | null; verified_until?: string | null; status?: string }): number | null => {
   // a feed from before #2578 keeps its interval as its TTL: the default 4 hours from its last read
   const every = typeof c.every_seconds === 'number' && c.every_seconds > 0 ? c.every_seconds : 4 * 3600
   const last = Math.max(c.last_pull ? Date.parse(c.last_pull) || 0 : 0, CHECKED.get(feed) ?? 0)
-  return last ? onTheClock(last, every) : null
+  return last ? Math.min(onTheClock(last, every), HELD.get(feed) ?? Infinity) : null
 }
 // the first mark of the local clock after a read, for its interval: 5m at :00 :05 :10, 1h on the hour, 4h at
 // 0:00 4:00 8:00, 1d at midnight. Feeds whose marks meet (every one on the hour) are read together, and one goal
@@ -721,6 +807,7 @@ export async function loadFeeds($: Api, c: Ctx) {
   const [l, s] = await Promise.all([hwai($, ['feed:list']), hwai($, ['feed:status', '--face', await who($)])])
   if (!l.ok) { await set($, { error: l.error }); return }
   await set($, { feedsLoaded: true })
+  await readFailed($, (await read($, app)).stateId).catch(() => undefined)
   // a feed whose only lack is its sign-in ("run hwai feed:connect <feed>") is what CONNECT does: offer it,
   // never "not readable here"
   const all = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[]; each?: string }[] | undefined) ?? []
@@ -760,7 +847,7 @@ export async function loadFeeds($: Api, c: Ctx) {
       status: conn ? (conn.disabled ? 'disabled' : conn.last_pull ? 'done' : 'connected') : 'new', phase: conn?.last_pull ? 3 : 0, pct: 0,
       // the last sync's summary stays; when it syncs next shows beside the buttons
       summary: old?.summary, bears: old?.bears, hits: old?.found ?? old?.hits ?? conn?.counts?.evidence,
-      ...(old?.failed ? { note: old.note, failed: true } : { note: conn?.disabled ? DISABLED_NOTE : old?.summary ?? '' }),   // an error stays until it is dismissed
+      ...(old?.failed ? { note: old.note, failed: true } : !old && conn && !conn.disabled && FAILED.get(f.feed)?.note ? { note: FAILED.get(f.feed)!.note, failed: true } : { note: conn?.disabled ? DISABLED_NOTE : old?.summary ?? '' }),   // an error stays until it is dismissed
       // due: its sync has lapsed, or it was connected and never read
       due: !!conn && !conn.disabled && (!conn.last_pull || nextSync(nextAt(f.feed, conn)) === 'Sync due.'),
     }
@@ -904,6 +991,7 @@ async function setTrust($: Api, c: Ctx, feed: string, t: string, path?: string) 
 const EVERY = [300, 1800, 3600, 4 * 3600, 12 * 3600, 86400]
 const everyWord = (n: number) => n % 86400 === 0 ? `${n / 86400}d` : n % 3600 === 0 ? `${n / 3600}h` : `${Math.round(n / 60)}m`
 async function setEvery($: Api, c: Ctx, feed: string, n: number) {
+  HELD.delete(feed)
   await set($, { busy: 'Saving…', error: null })
   const r = await hwai($, ['feed:every', feed, String(n), '--face', await who($)])
   await set($, { busy: null, error: r.ok ? null : /command feed:every not found/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to choose this.' : r.error })
@@ -1413,12 +1501,22 @@ async function afterPulls($: Api, c: Ctx) {
 }
 // ACCEPT makes a proposal an ordinary goal; REJECT deletes it. Then the goals are read again.
 async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss') {
-  await set($, { busy: act === 'spawn' ? `Adding ${y.key}…` : `Rejecting ${y.key}…`, error: null })
+  // accepted, it is on the map at once, as the server will have it; refused, it is a proposal again
+  const take = async (on: boolean) => {
+    const keys = TAKEN.get(y.state) ?? new Set<string>(), items = LAST.get(y.state)
+    if (on) keys.add(y.key); else keys.delete(y.key)
+    TAKEN.set(y.state, keys)
+    if (items) await keepGoals($, y.state, goalsOf(y.state, asDone(y.state, items)))
+  }
+  if (act === 'spawn') await take(true)
+  await set($, { busy: act === 'spawn' ? null : `Rejecting ${y.key}…`, error: null })
   const r = act === 'spawn'
     ? await hwaiPressed($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])  // spawning takes no --said (the server refuses one on a proposal)
     : await hwaiPressed($, ['state:delete', y.key, '--state-id', y.state])
   await update($, app, x => ({ ...x, busy: null, error: r.ok ? null : r.error, ...(r.ok && act === 'dismiss' ? { rejected: (x.rejected ?? 0) + 1 } : {}) }))
+  if (act === 'spawn' && !r.ok) { FLIGHT = null; await take(false) }
   await reloadGoals($, c, y.state)
+  TAKEN.get(y.state)?.delete(y.key)
 }
 // ACCEPT into one of the face's teams, through the server's held-for-a-target proposal (#2605): the goal
 // and its parts, as they stand, become one proposal held in the face's own state for the team's state, and
@@ -1652,9 +1750,9 @@ export async function startTask($: Api, c: Ctx, ch: Change) {
     if (on) keys.add(key); else keys.delete(key)
     HANDED.set(sid, keys)
     const items = LAST.get(sid)
-    if (items) await keepGoals($, sid, goalsOf(sid, withHanded(sid, items)))
+    if (items) await keepGoals($, sid, goalsOf(sid, asDone(sid, items)))
   }
-  const fail = async (error: string | null) => { await hand(false); await set($, { error }); await reloadGoals($, c, sid); void loadInbox($) }
+  const fail = async (error: string | null) => { FLIGHT = null; await hand(false); await set($, { error }); await reloadGoals($, c, sid); void loadInbox($) }
   const a = await read($, app)
   await set($, { error: null, changes: { ...a.changes, [sid]: (a.changes?.[sid] ?? []).filter(x => x.id !== ch.id) } })
   await hand(true)
@@ -1734,6 +1832,18 @@ const withHanded = (sid: string, items: Item[]): Item[] => {
   const keys = HANDED.get(sid)
   return keys?.size ? items.map(x => keys.has(x.key) && !x.tasked_to ? { ...x, tasked_to: WORKER, await: null } : x) : items
 }
+// proposed goals accepted here and not yet read back: each is a goal already, numbered after the others, and so are its parts
+const TAKEN = new Map<string, Set<string>>()
+export const withTaken = (keys: ReadonlySet<string> | undefined, items: Item[]): Item[] => {
+  if (!keys?.size) return items
+  const num = new Map<Item, string>()
+  let n = Math.max(0, ...items.map(x => x.number == null ? 0 : parseInt(x.number, 10) || 0))
+  const walk = (x: Item, number: string) => { if (num.has(x)) return; num.set(x, number); items.filter(k => k.parent === x.key && k.number == null).forEach((k, i) => walk(k, `${number}.${i + 1}`)) }
+  for (const x of items) if (keys.has(x.key) && x.status === 'proposed' && x.number == null) walk(x, `${++n}`)
+  return items.map(x => num.has(x) ? { ...x, number: num.get(x)!, status: 'stated' } : x)
+}
+// a state's items with what was pressed here and not yet read back
+const asDone = (sid: string, items: Item[]): Item[] => withHanded(sid, withTaken(TAKEN.get(sid), items))
 /** the name 3rdI's task agent holds a step and writes under */
 export const WORKER = 'claude-code'
 /** whether a state's goals have been read since 3rdI loaded: until then an empty list means "not read yet" */
@@ -1781,7 +1891,7 @@ export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals 
   const done = items.find(x => x.key === REFLECTS)?.status === 'verified'
   const asks = items.filter(x => (x as { await?: string | null }).await && x.status !== 'verified').length
   LAST.set(stateId, items)
-  const v = { goals: goalsOf(stateId, withHanded(stateId, items)), done, asks }
+  const v = { goals: goalsOf(stateId, asDone(stateId, items)), done, asks }
   NEWEST.set(stateId, { n, v })
   void keepWorking($, stateId, got.data).catch(() => undefined)
   void keepBegun($, stateId, last?.v.goals ?? [], v.goals).catch(() => undefined)
@@ -2483,8 +2593,31 @@ async function repoAnswer($: Api, c: Ctx, yes: boolean) {
   await set($, { page: 'home', faceTab: 'feeds' })
   await openGithub($, r.slug.split('/').slice(1).join('/'))
 }
+// SYNC, by hand: now, whatever is due when. One that fails does not hold back the next one that is due
+async function syncNow($: Api, c: Ctx, feed: string) {
+  if (running.has(feed)) return
+  holdTime(feed, (await read($, app)).feeds.find(f => f.feed === feed)?.at)
+  const had = FAILED.get(feed)
+  await pull($, c, feed)
+  const now = FAILED.get(feed)
+  if (now) { FAILED.set(feed, { ...now, at: had?.at ?? 0 }); await keepFailed($).catch(() => undefined) }
+}
+// what ↺ on Home syncs: every connected feed, but one being read, one switched off, and one whose sign-in has ended
+const canSync = (f: FeedRow) => ['done', 'connected', 'error', 'paused'].includes(f.status) && !/sign-in|feed:connect/i.test(f.note)
+// when a feed is read next by itself: at its time, and one that failed no sooner than an hour after
+const turnOf = (f: FeedRow) => Math.max(f.due ? 0 : f.at ?? Infinity, FAILED.has(f.feed) ? FAILED.get(f.feed)!.at + RETRY : 0)
+const isDue = (f: FeedRow, now = Date.now()) => (f.status === 'done' || f.status === 'connected') && !running.has(f.feed) && turnOf(f) <= now
+let DUE_AT = 0
+// with the pane open a sync starts when its time comes, not at the next five-minute look; the feeds are read again
+// first, as another session may have synced them
+async function startDue($: Api, c: Ctx) {
+  const a = await read($, app)
+  if (a.stage < STAGES || (a.openFace ?? 'me') !== 'me' || Date.now() - DUE_AT < 60_000 || !a.feeds.some(f => isDue(f))) return
+  DUE_AT = Date.now()
+  await loadFeeds($, c); await pullDue($, c)
+}
 async function pullDue($: Api, c: Ctx) {
-  for (const f of (await read($, app)).feeds) if (f.due && (f.status === 'done' || f.status === 'connected') && !running.has(f.feed) && Date.now() - (FAILED_AT.get(f.feed) ?? 0) > 3600_000) void pull($, c, f.feed)
+  for (const f of (await read($, app)).feeds) if (isDue(f)) { HELD.delete(f.feed); void pull($, c, f.feed) }
 }
 export async function background($: Api, c: Ctx, paneShown: boolean) {
   const a = await read($, app)
@@ -2678,6 +2811,7 @@ async function look($: Api, c: Ctx) {
       if (want === 'feeds') { void loadFeeds($, c); void openChooser($) }
       if (want === 'home') void loadHome($, c)
     }
+    void startDue($, c).catch(() => undefined)
     // paid elsewhere, or first asked here
     if (Date.now() - FREE_AT > 10 * 60_000) void loadFree($)
     if (x.page === 'join') { await checkPaid($, c); return }
@@ -2783,7 +2917,7 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage >= STAGES ? 'home' : SETUP_PAGES[x.stage]!) : ['account', 'join'].includes(x.page) ? x.page : 'home'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
 export const AT_BOTTOM: { id: string | null } = { id: null }
-export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40): Promise<Row[]> {
+export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now()): Promise<Row[]> {
   TICK = tick
   EDITOR_ROWS = null
   const a0 = await read($, app)
@@ -2989,11 +3123,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : f.status === 'disabled'
         ? [...btn(`enable-${key}`, 'Enable', false, () => setEnabled($, c, f.feed, true)), ...sp(2), ...talk]
       : f.status === 'done' || f.status === 'connected'
-        ? [...nextTxt, ...btn(`sync-${key}`, 'Sync', false, () => pull($, c, f.feed)), ...sp(2), ...talk]
+        ? [...nextTxt, ...btn(`sync-${key}`, '↺ Sync', false, () => syncNow($, c, f.feed)), ...sp(2), ...talk]
         // an ended sign-in is mended by signing in again, not by syncing
         : /sign-in|feed:connect/i.test(f.note)
         ? [...btn(`signin-${key}`, 'Sign in', true, () => connect($, c, f.feed)), ...sp(2), ...talk]
-        : [...btn(`sync-${key}`, 'Sync', true, () => pull($, c, f.feed)), ...sp(2), ...talk]
+        : [...btn(`sync-${key}`, '↺ Sync', true, () => syncNow($, c, f.feed)), ...sp(2), ...talk]
     const busyNow = f.status === 'running' || f.status === 'paused'
     // ⚙︎ and what agents may do, in plain words
     // open, it stays lit as under the pointer, a ✕ that closes it in place of the trust
@@ -3164,7 +3298,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const takeWord = (e: Eyebrow, ch: Change) => e === 'TASK' ? 'Spawn agent' : FACE_KIND.has(e) ? e : isTool(ch) ? 'Build' : 'Accept'
   // what needs a plan opens JOIN instead: the server would refuse it
   const costs = (e: Eyebrow, ch: Change) => needsPlan(e, ch.goal, workingOf(a, ch.state))
-  const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => costs(e, ch) ? goJoin($) : changeAct($, c, ch, 'accept'), undefined, false, l.on, l.line) }
+  const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => { if (costs(e, ch)) return goJoin($); if (atHome && ch.task) launch(`acc-${ch.id}`, ch.state, ch.task.key); return changeAct($, c, ch, 'accept') }, undefined, false, l.on, l.line) }
   const PAID: Row[] = [[], g(' Requires paid plan.', K.dark)]
   // a goal's own steps: only the working goal's are free
   const locked = (y: GoalInfo) => needsPlan('TASK', y.key, workingOf(a, y.state))
@@ -3339,6 +3473,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const homeSect = () => {
     const me = a.faces.find(f => f.alias === 'me')
     if (!me) return
+    DRAWN_AT = now
     const sid = me.stateId, live = me.goals.filter(y => !y.proposed)
     const shut = { addFeed: false, addPick: null, addTrust: null, addFilter: '' }
     const add = async () => { await set($, { homeFeed: null }); await (a.addFeed ? set($, shut) : openChooser($)) }
@@ -3353,48 +3488,61 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     // the feeds, as many as fit, then ... for the rest; when the next one syncs; how many agents are at work
     const on = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
-    const reading = on.filter(f => f.status === 'running'), ats = on.flatMap(f => f.at ? [f.at] : []), at = Math.min(...ats)
+    const reading = on.filter(f => f.status === 'running'), ats = on.filter(f => f.status !== 'disabled').map(turnOf).filter(Number.isFinite), at = Math.min(...ats)
     const left = Math.round((at - Date.now()) / 60_000)
     const broke = on.find(f => f.status === 'error' || f.failed)
     // until the first goals are on the map, the line follows the first sync: its bar, then what it read
     const making = reading.length > 0 || !!a.mapping, first = !live.length
-    const now = reading[0] ?? (a.mapping ? on.find(f => brought(f)) : undefined), ph = a.mapping && !reading.length ? 3 : now?.phase ?? 0
+    if (making) SYNCED_AT = now
+    const syncs = new Set(reading.map(f => f.feed))
+    const cur = reading[0] ?? (a.mapping ? on.find(f => brought(f)) : undefined), ph = a.mapping && !reading.length ? 3 : cur?.phase ?? 0
     const status = a.busy && !on.length ? a.busy : !a.feedsLoaded ? 'Loading your feeds…' : !on.length ? 'No feed yet'
-      : first && making ? (reading.length ? `Reading your ${reading[0]!.title}` : 'Finding your goals')
+      : syncs.size ? `syncing ${syncs.size}` : first && making ? 'Finding your goals'
       : first && broke ? `${broke.title}: ${broke.note}`
-      : first && on.some(f => f.summary) ? `Synced just now. ${on.find(f => f.summary)!.summary}` : reading.length ? `Reading ${reading[0]!.title}${reading.length > 1 ? ` and ${reading.length - 1} more` : ''}`
-      : !ats.length ? '' : left <= 0 ? 'sync due' : `sync in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
+      : first && on.some(f => f.summary) ? `Synced just now. ${on.find(f => f.summary)!.summary}`
+      : !ats.length ? '' : left <= 0 ? 'sync due' : `in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
     const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? [...atWork(n, tick), ...sp(2)] : []
     // ADD FEED waits for the first goal on the map; with no feed at all it is the only way to one
     // a feed is as quiet as what stands beside it: ADD FEED, and ... or LESS
     const quiet = (k: string, label: string, name: string, on: () => unknown): Row => muted(k, label, on).map(x => ({ ...x, name }))
     const adds = live.length || !on.length ? [quiet('home-add-feed', 'Add feed', 'Add a feed', add)] : []
-    const feeds = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), free ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
+    // one that syncs breathes in the colour of its rain; so does ... for one behind it
+    const wetBtn = (r: Row): Row => { const k = breath(now); return r.map(x => ({ ...x, fg: mix(K.text, '#ffffff', k), bg: mix(K.field, WET, 0.12 + 0.3 * k) })) }
+    const raw = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), free ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
+    // one that could not be read is in the colour of errors, and so is ... for one behind it: pressed, it says why
+    const bad = (f: FeedRow) => f.status === 'error' || !!f.failed, badBtn = (r: Row): Row => r.map(x => ({ ...x, fg: K.alert }))
+    const feeds = raw.map((r, i) => syncs.has(on[i]!.feed) ? wetBtn(r) : bad(on[i]!) ? badBtn(r) : r)
     const flip = (label: string, name: string) => quiet('home-feeds', label, name, async () => { await set($, { homeFeeds: !a.homeFeeds }) })
+    // ↺ syncs them all now; it rests while each is being read
+    const able = a.feeds.filter(canSync), again: Row[] = !live.length || !on.length ? [] : [able.length ? quiet('home-sync-all', '↺', 'Sync all feeds now', async () => { await Promise.all(able.map(f => syncNow($, c, f.feed).catch(() => undefined))) }) : g(' ↺ ', K.dark, true, K.field)]
     // as many as fit on one row, a short status beside them; the rest is behind ..., which shows them all on as many
     // rows as they need, and is then LESS, after the last one
     const room = C - 4, wide = (xs: Row[]) => xs.reduce((w, x) => w + width(x) + 1, -1), beside = len(status) && len(status) <= 28 ? len(status) + 2 : 0
     let k = on.length
-    while (k > 0 && wide([...adds, ...feeds.slice(0, k), ...(k < on.length ? [flip('...', '')] : [])]) > room - beside) k--
-    const more = k < on.length, rows: Row[] = [[...sp(2)]]
-    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds')] : [...adds, ...feeds.slice(0, k), ...(more ? [flip('...', 'All feeds')] : [])]) {
+    while (k > 0 && wide([...adds, ...feeds.slice(0, k), ...(k < on.length ? [flip('...', '')] : []), ...again]) > room - beside) k--
+    const more = k < on.length, rows: Row[] = [[...sp(2)]], places = new Map<string, { x: number; w: number }>()
+    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds'), ...again] : [...adds, ...feeds.slice(0, k), ...(more ? [(on.slice(k).some(f => syncs.has(f.feed)) ? wetBtn : on.slice(k).some(bad) ? badBtn : (r: Row) => r)(flip('...', 'All feeds'))] : []), ...again]) {
       const last = rows[rows.length - 1]!
       if (width(last) > 2 && width(last) + 1 + width(b) > C - 2) rows.push([...sp(2), ...b]); else last.push(...(width(last) > 2 ? sp(1) : []), ...b)
+      places.set(b.find(x => x.k)?.k ?? '', { x: width(rows[rows.length - 1]!) - width(b), w: width(b) })
     }
     // the status comes after them all, at the right: on a row of its own when theirs has no room for it
     if (status) {
       const said = g(clip(status, room), first && broke && !making ? K.alert : K.dim), last = rows[rows.length - 1]!
       const own = width(last) + 2 + width(said) > C - 2, S = Math.max(2, Math.min(12, Math.floor((room - width(last) - width(said) - 4) / 4) - 1))
-      if (first && making && !own) last.push(...sp(2), ...[0, 1, 2, 3].flatMap(i => [...progress(S, ph > i ? 1 : ph === i ? (now?.pct ?? 0) : 0, tick, ph === i), ...sp(1)]))
+      if (first && making && !own) last.push(...sp(2), ...[0, 1, 2, 3].flatMap(i => [...progress(S, ph > i ? 1 : ph === i ? (cur?.pct ?? 0) : 0, tick, ph === i), ...sp(1)]))
       rows[own ? rows.push([]) - 1 : rows.length - 1] = right(own ? [] : last, [...said, ...sp(2)], C)
     }
-    const base = out.length + 3
+    // each feed being read rains on the map from its own button, one behind ... from there; not while goals are written
+    const gone = places.get('home-feeds') ?? { x: 2, w: Math.max(4, C - 4) }
+    rainFrom([...syncs].map(id => ({ id, ...(places.get(`home-feed-${id}`) ?? gone) })), now)
+    const base = out.length + 3, top = out.length
     // ADD FEED's box takes the feeds' whole place, until it is closed; before joining, a feed's own box opens under them
     if (!a.addFeed) out.push(...rows.flatMap((r): Row[] => [[], r]))
     const drop = a.addFeed ? [[], ...chooser(), []]
       : free && a.homeFeed ? on.filter(f => f.feed === a.homeFeed).flatMap(f => [[], ...feedBox(f)]) : []
     const over0 = a.addFeed || a.homeFeeds ? base : out.length + 1      // the map keeps its size, whatever is open above it
-    out.push(...drop, [...sp(2), ...g(rp('─', C - 4), K.line)])
+    out.push(...drop)
     // what waits: one entry, whole, which stays until it is answered. A step cleared stays off until it changes
     const all = hopper({ goals: me.goals, changes: sid ? a.changes?.[sid] ?? [] : [], steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
       working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), open: AT_BOTTOM.id,
@@ -3408,29 +3556,42 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const n1 = held ? undefined : firsts[0] ?? e
     AT_BOTTOM.id = n1?.id ?? null
     const note = homeNote({ e: n1, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
-      reading: making ? now?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, looking: seeking(a), begun,
+      reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, looking: seeking(a), begun,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(note, C) : []
     const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
     // the line under the map: the note, or with nothing to say what the map's marks mean; and in its place what is under the pointer on the map, with its number
-    const slot: Row[] = said.length || !live.length ? said : mapKey(C).map(l => mid(l, C))
-    const low: Row[] = [...slot, ...(slot.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
+    // a feed that could not be read takes the marks' place, on as many rows as they have: the map does not move
+    const ill = on.filter(f => (f.status === 'error' || f.failed) && f.note), key0 = mapKey(C).map(l => mid(l, C))
+    const why = ill.length ? wrap(`${ill.length > 2 ? `${ill.length} feeds` : ill.map(f => f.title).join(' and ')} could not be read: ${ill[0]!.note}`, C - 6) : []
+    const sick = key0.map((_, i): Row => why[i] ? mid(g(i === key0.length - 1 && why.length > key0.length ? clip(`${why[i]} …`, C - 4) : why[i]!, K.alert), C) : [])
+    const slot: Row[] = said.length || !live.length ? said : ill.length ? sick : key0
+    const low0: Row[] = [...slot, ...(slot.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
+    // a flight that found no way in time, or is over, gives the page back
+    if (FLIGHT && (FLIGHT.state !== sid || (FLIGHT.t0 === undefined ? now - FLIGHT.asked > 1500 : now - FLIGHT.t0 > FLIGHT.ms! + spreadOf(FLIGHT)))) FLIGHT = null
+    const fly = FLIGHT, low: Row[] = fly ? held0(fly) : low0
+    if (!fly) LOW = low0
 
     // the map takes what is left
     // (with no goal there is no map: the first goals need only the room they take)
     const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - (live.length ? 3 : 2)), W = C
     const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
-    const z0 = a.homeZoom ?? 1, map = tapestry(goals, tick, { w: W, h: H }, z0)
+    const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, H, z0)
     if (!goals.length) {
       // what the sync has found, from the first find until the goals made from it are there
-      const src = making ? reading.find(f => f.bears) ?? on.find(f => f.bears) : undefined, hits = making && !reading.length ? now?.found ?? now?.hits ?? 0 : 0
+      const src = making ? reading.find(f => f.bears) ?? on.find(f => f.bears) : undefined, hits = making && !reading.length ? cur?.found ?? cur?.hits ?? 0 : 0
       const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
         : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
       const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? found : ''
-      out.push(...emptySky(W, H + 1, say))
+      const wet = wetCells(now, W, H + 2, 0, 0)
+      out.push(...emptySky(W, H + 2, say, y => wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color }))))
     } else {
       const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
-      const v: View = a.homeAt ? clampView(map, W, H, a.homeAt) : viewOn(map, W, H, biggest)
+      // a flight whose step is out of sight moves the map to its goal first; the map stays there until it is moved
+      const to = fly ? stepAt(goals, fly.key) : undefined
+      if (LOOK && (LOOK.was ?? null) !== (a.homeAt ?? null)) LOOK = null
+      let v: View = LOOK ? clampView(map, W, H, LOOK.v) : a.homeAt ? clampView(map, W, H, a.homeAt) : viewOn(map, W, H, biggest)
+      if (fly && to && fly.t0 === undefined && (fly.goal || to.color) && !(fly.goal ? middleIn : spotIn)(windowOf(map, W, H, v), to)) { v = viewOn(map, W, H, to.goal); LOOK = { was: a.homeAt, v } }
       const goalOf = (z: Cell): GoalInfo | undefined => {
         const y = z.goal === undefined ? undefined : goals[z.goal]
         return y?.goals ? y.goals.find(q => z.node !== undefined && (z.node === q.number || z.node.startsWith(`${q.number}.`))) : y
@@ -3438,6 +3599,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       // the map's own row, as on a goal's page: zoom, move, then VIEW and CHAT
       const pans = map.w > W || map.h > H
       const zoomTo = (z: number, whole = false) => async () => {
+        LOOK = null
         const nz = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)), t = tapestry(goals, 0, { w: W, h: H }, nz)
         await set($, { homeZoom: nz, homeAt: whole ? null : viewOn(t, W, H, middleOf(map, W, H, v)) })
       }
@@ -3448,17 +3610,71 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         if (!f.isFilled) $.ui.toast('Could not reach the chat box')
       }
       const dx = Math.ceil(W / 4), dy = Math.ceil(H / 4)
-      out.push(mapRow(W, 2, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
+      // the map's own row stands above the feeds, so what falls from them falls on the map
+      out.splice(top, 0, [], mapRow(W, 2, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
         left: map.w > W && v.x > 0 && move(-dx, 0), up: map.h > H && v.y > 0 && move(0, -dy), down: map.h > H && v.y < map.h - H && move(0, dy), right: map.w > W && v.x < map.w - W && move(dx, 0) },
         [...(W < 60 ? [] : work), ...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)]))
       const seen = new Map<string, { y: GoalInfo; n: string }>(), lights = new Map<GoalInfo, (n: string) => string>()
-      const corner = cornerOf(map, W, H, v)
-      const drawn = windowOf(map, W, H, v).map((cells, i): Row => {
+      const corner = cornerOf(map, W, H, v), win = windowOf(map, W, H, v)
+      // proposals new since the last look, while a sync runs or just after it: rain falls on the goals they are for
+      const cs = sid ? a.changes?.[sid] : undefined
+      if (cs) {
+        const fresh = SEEN_CHANGES && now - SYNCED_AT < 20_000 ? cs.filter(x => x.goal && !SEEN_CHANGES!.has(x.id)) : []
+        SEEN_CHANGES = new Set(cs.map(x => x.id))
+        for (const key of new Set(fresh.map(x => x.goal!))) { const t = stepAt(goals, key), p = t && middleIn(win, t); if (p) landOn(key, p.x, p.y, now) }
+      }
+      const glows = [...new Set((cs ?? []).flatMap(x => x.goal && glowOf(x.goal, now) > 0 ? [x.goal] : []))].flatMap(key => { const t = stepAt(goals, key); return t ? [{ ...t, k: glowOf(key, now) }] : [] })
+      // the ghost's way: from its button straight up to the map, then around every goal but its own, to where it will work
+      if (fly && fly.t0 === undefined && to && (fly.goal || to.color)) {
+        const end = (fly.goal ? middleIn : spotIn)(win, to), r0 = low.findIndex(r => r.some(x => x.k === fly.btn)), row = low[r0]
+        if (end && row) {
+          const bx = Math.min(W - 2, row.slice(0, row.findIndex(x => x.k === fly.btn)).reduce((n, x) => n + width([x]), 0) - 1)
+          const mine = (x: number, y: number) => fly.goal ? win[y]![x]!.goal === to.goal : within(win[y]![x]!, to)
+          const cost = (x: number, y: number) => isAir(win[y]![x]!) && (x + 1 >= W || isAir(win[y]![x + 1]!)) || mine(x, y) ? 1 : win[y]![x]!.goal === to.goal ? 3 : 40
+          const up = Array.from({ length: r0 + 1 }, (_, i): Spot => ({ x: bx, y: H + 1 + r0 - i }))
+          fly.way = [...up, ...wayTo(W, H, { x: bx, y: H - 1 }, { x: Math.min(end.x, W - 2), y: end.y }, cost)]
+          fly.ms = flightMs(fly.way); fly.t0 = now; fly.hue = fly.goal ? K.wait : to.color
+        }
+      }
+      const gone1 = fly?.t0 === undefined ? 0 : now - fly.t0, landed = !!fly && fly.t0 !== undefined && gone1 >= fly.ms!
+      const at1 = fly?.way && !landed ? alongAt(fly.way, gone1 / fly.ms!) : -1, end1 = fly?.way?.[fly.way.length - 1]
+      // where it has just been the clouds are eaten, and close again behind it
+      const eaten = new Set(at1 < 0 ? [] : fly!.way!.slice(Math.max(0, at1 - 9), at1 + 1).flatMap(p => [`${p.x}:${p.y}`, `${p.x + 1}:${p.y}`]))
+      const spot = to && map.places[to.goal], wideAs = fly?.goal && spot ? Math.hypot(spot.w / 4.2, spot.h / 2) + 1 : Math.max(8, W / 3)
+      const reach = landed ? ((gone1 - fly!.ms!) / spreadOf(fly!)) * wideAs : -1
+      const dressed = new Map<unknown, Map<string, object>>()
+      const dress = (z: Cell, x: number, y: number): Cell => {
+        let fg = z.color, bg = z.bg, text = z.text
+        // a goal is not there until the ghost is: it is built from its middle out, clouds until then
+        if (fly?.goal && to && z.goal === to.goal && !(end1 && Math.hypot((x - end1.x) / 2.1, y - end1.y) <= reach)) return { text: ' ' }
+        // its step takes its colour only when the ghost gets there, from where it lands
+        if (fly && !fly.goal && to?.color) {
+          const hue = to.color
+          if (within(z, to) && !(end1 && Math.hypot((x - end1.x) / 2.1, y - end1.y) <= reach)) {
+            if (z.sprite) { text = '█'; fg = TRUTH_COLOR.open; bg = undefined } else { if (fg === hue) fg = TRUTH_COLOR.open; if (bg === hue) bg = TRUTH_COLOR.open }
+          }
+        }
+        for (const q of glows) if (z.goal === q.goal && (!q.n || z.node && (z.node === q.n || z.node.startsWith(`${q.n}.`)))) { if (fg && text.trim()) fg = mix(fg, '#ffffff', 0.55 * q.k); if (bg) bg = mix(bg, '#ffffff', 0.55 * q.k) }
+        if (fg === z.color && bg === z.bg && text === z.text) return z
+        // cells of one piece dressed alike are still one piece
+        const kinds = dressed.get(z.of) ?? new Map<string, object>(), k = `${fg}|${bg}|${text === z.text}`
+        if (!kinds.has(k)) kinds.set(k, {})
+        dressed.set(z.of, kinds)
+        return { ...z, text, color: fg, bg, of: kinds.get(k) as Cell['of'], ...(text !== z.text ? { sprite: undefined } : {}) }
+      }
+      const wet = wetCells(now, W, H, corner.x, corner.y)
+      const sky = (x: number, y: number, n: number): Row => {
+        if (!eaten.size) return wetAir(wet, x, y, n, corner.x, corner.y).map(z => ({ t: z.text, fg: z.color }))
+        const row: Row = []
+        for (let i = x; i < x + n;) { let q = i; const e0 = eaten.has(`${i}:${y}`); while (q < x + n && eaten.has(`${q}:${y}`) === e0) q++; row.push(...(e0 ? sp(q - i) : wetAir(wet, i, y, q - i, corner.x, corner.y).map(z => ({ t: z.text, fg: z.color })))); i = q }
+        return row
+      }
+      const drawn = (fly || glows.length ? win.map((r, y) => r.map((z, x) => isAir(z) ? z : dress(z, x, y))) : win).map((cells, i): Row => {
         const row: Row = []
         for (let x = 0; x < cells.length;) {
           const z = cells[x]!, y = goalOf(z)
           let t = z.text, q = x + 1
-          if (isAir(z)) { while (q < cells.length && isAir(cells[q]!)) q++; row.push(...airRow(corner.x + x, corner.y + i, q - x)); x = q; continue }
+          if (isAir(z)) { while (q < cells.length && isAir(cells[q]!)) q++; row.push(...sky(x, i, q - x)); x = q; continue }
           for (; z.of && q < cells.length && cells[q]!.of === z.of; q++) t += cells[q]!.text
           // a step answers for itself; the middle of a goal, with its name, is only read, as on the goal's own page
           const n = y && t.trim() && z.node && !z.node.startsWith('#') ? z.node : undefined
@@ -3480,7 +3696,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       }
       low[0] = [{ t: '', reveals: [...seen].map(([scope, { y, n }]) => { const p = y.nodes.find(q => q.number === n); return { scope, w: W, rows: says(`${n} ${p?.key ?? y.key}`, p ? markOf(p) : []) } }) }, ...low[0]!]
     }
+    const m0 = out.length
     out.push([], ...low)
+    // the ghost itself, over whatever it passes: it opens and shuts its mouth as it goes
+    if (fly?.way && fly.t0 !== undefined && now - fly.t0 < fly.ms!) {
+      const i = alongAt(fly.way, (now - fly.t0) / fly.ms!), p = fly.way[i]!, y = m0 - H + p.y
+      if (out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(i / 2) % 2 ? AGENT : 'ᗧ'} `, fly.hue!, true))
+    }
   }
   // a step blocked on the person, and the goal it is in
   const waitAt = (key: string) => eachGoal(a.faces.flatMap(f => f.goals)).flatMap(y => y.waits.filter(q => q.what === key).map(q => ({ y, q })))[0]
@@ -3897,7 +4119,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...(canMerge ? muted(`merge-${y.state}-${y.key}`, 'Merge', async () => { DRAFT.delete('merge-q'); await set($, { merge: { ek, step: 'find' }, mergeQ: '' }); await c.focus(fkey('merge-q')).catch(() => undefined) }) : []), ...sp(canMerge ? 1 : 0),
       // ▾: ACCEPT opens a choice (the face or one of its teams); on no team it spawns at once
       ...btn(`spawn-${y.state}-${y.key}`, homeTeams.length ? `ACCEPT ${a.spawnPick?.ek === ek ? '▴' : '▾'}` : 'Accept', false, async () => {
-        if (!homeTeams.length) return proposalAct($, c, y, 'spawn')
+        if (!homeTeams.length) { if (atHome) launch(`spawn-${y.state}-${y.key}`, y.state, y.key, true); return proposalAct($, c, y, 'spawn') }
         await set($, { spawnPick: a.spawnPick?.ek === ek ? null : { ek, to: null } })
       }, undefined, false, K.ink, K.wait)]
     // ACCEPT's choice, in the proposal's own box: the heading and the goal stay, ACCEPT stays where it was
@@ -3914,7 +4136,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         : btn(`spawn-to-${ek}-${o.k}`, `${pick.to === o.k ? '●' : '○'} ${o.label}`, false, async () => { await set($, { spawnPick: { ek, to: o.k } }) }, undefined, true))])
       const go = async () => {
         if (!pick.to) return
-        if (pick.to === 'face') { await set($, { spawnPick: null }); return proposalAct($, c, y, 'spawn') }
+        if (pick.to === 'face') { if (atHome) launch(`spawn-go-${ek}`, y.state, y.key, true); await set($, { spawnPick: null }); return proposalAct($, c, y, 'spawn') }
         return spawnToTeam($, c, y, pick.to.slice(5))
       }
       if (!going) pr.push([], pbtns([], [...muted(`spawn-cancel-${ek}`, 'Cancel', async () => { await set($, { spawnPick: null }) }), ...sp(2),

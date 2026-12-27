@@ -268,6 +268,7 @@ declare module 'claude-code' {
       inField: Field | null
       ringOn: string | null
       anim: number
+      fast: number
       gen: Partial<Record<Field, number>>
       busy: string | null
       serverError: string | null

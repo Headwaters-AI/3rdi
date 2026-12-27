@@ -4,12 +4,12 @@ import type { Hook, Register } from 'claude-code'
 import type { App, Field, Screen, SignupForm } from '../types'
 
 import { APP0 } from './app'
-import { background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive } from './app'
+import { background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
 import { checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
 import { checkViewed, endTask, resetApp, xBtn, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, type Ctx, type Row } from './app'
-import { askPage, welcomePage, wide } from './start'
+import { askPage, opening, playing, replay, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
 const rpt = (x: string, n: number) => x.repeat(Math.max(0, Math.floor(n) || 0))
 import { ensureCli, hwai } from './cli'
@@ -59,6 +59,8 @@ let appOn = false                                    // set while drawing: is th
 const anim = atom({ plugin: '3rdi', key: 'anim' } as const, 0)
 let animOn = false
 const ANIM_MS = 260
+// while rain falls or a ghost flies Home is drawn three times as often
+const fast = atom({ plugin: '3rdi', key: 'fast' } as const, 0)
 
 // What a field's text means. The password is drawn as dots once entered, so its field holds
 // dots for what came before and plain letters for what is typed after: the dots stand for the
@@ -172,7 +174,12 @@ export const register: Register = on => {
     // together (onTheClock)
     const FIVE = 5 * 60_000
     $.clock.after(FIVE - (Date.now() % FIVE) + 5_000, () => { tick(); $.clock.every(FIVE, tick) })
-    $.clock.every(ANIM_MS, () => { if (animOn) void update($, anim, n => n + 1) })
+    let beat = 0
+    $.clock.every(Math.round(ANIM_MS / 3), () => {
+      if (!animOn) return
+      if (++beat % 3 === 0) void update($, anim, n => n + 1)
+      else if ((appOn ? lively() : playing()) && !typingNow()) void update($, fast, n => n + 1)
+    })
     // while the person types in a text box the check waits: its updates, landing mid-typing, sent the keys to the chat
     // updates are looked up at most once an hour, the app open or not, so set-up offers them too
     $.clock.every(5000, () => { void checkUpdates($).catch(() => undefined); if (appOn && !typingNow()) void pollApp($, ctxOf()).catch(() => undefined); if (watched() && !typingNow()) void checkViewed($, ctxOf()).catch(() => undefined) })
@@ -385,8 +392,10 @@ export const register: Register = on => {
     appOn = false
     animOn = where === 'login'
 
+    if (where === 'login') await read($, fast)
+    const now = Date.now()
     if (where === 'login') return drawn('page-welcome', welcomePage(cols, rows, await read($, anim),
-      wide('login', doing === 'login' ? 'Waiting…' : 'Login', false, signIn), wide('signup', 'Sign up', true, go('signup')), said))
+      wide('login', doing === 'login' ? 'Waiting…' : 'Login', false, signIn), wide('signup', 'Sign up', true, go('signup')), said, opening(now), now))
 
     if (where === 'signup') {
       const f = typed, gens = await read($, gen), found = await read($, checked)
@@ -476,8 +485,9 @@ export const register: Register = on => {
         await $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
       }
     }
-    const logout = async () => { await resetApp($); await hwai($, ['account:logout']); await go('login')() }
+    const logout = async () => { replay(); await resetApp($); await hwai($, ['account:logout']); await go('login')() }
     animOn = true
+    await read($, fast)
     const page = await drawApp($, ctxOf(logout, focusTo, async () => { await update($, ringOn, () => null) }), cols, who, await read($, anim), rows)
     void fitEditor($, page.length, rows).catch(() => undefined)
     return drawn('page-app', page)
