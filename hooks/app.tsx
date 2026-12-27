@@ -3273,7 +3273,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // the map takes what is left. A name written on it is cut to three lines, so the goal under the pointer is
     // said in full on the line above
     // (with no goal there is no map: the first goals need only the room they take)
-    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - out.length - low.length - (live.length ? 5 : 3)), W = C
+    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - out.length - low.length - (live.length ? 4 : 3)), W = C
     const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
     const z0 = a.homeZoom ?? 1, map = tapestry(goals, tick, { w: W, h: H }, z0)
     if (!goals.length) {
@@ -3305,7 +3305,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         if (!f.isFilled) $.ui.toast('Could not reach the chat box')
       }
       const dx = Math.ceil(W / 4), dy = Math.ceil(H / 4)
-      out.push([], mapRow(W, 2, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
+      out.push(mapRow(W, 2, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
         left: map.w > W && v.x > 0 && move(-dx, 0), up: map.h > H && v.y > 0 && move(0, -dy), down: map.h > H && v.y < map.h - H && move(0, dy), right: map.w > W && v.x < map.w - W && move(dx, 0) },
         [...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)]))
       out.push([{ t: '', reveals: shown.map(y => ({ scope: goalScope(y), w: W, rows: [((t: string) => [...sp(Math.floor((W - len(t)) / 2)), ...g(t, K.bright, true)])(clip(y.key, W - 4))] })) }])
