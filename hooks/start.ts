@@ -123,8 +123,8 @@ const goalsWord = (n: number) => `${count(n)} goal${n === 1 ? '' : 's'}`
 export type Now = {
   /** the proposal at the bottom, whether it is opened, and whether taking it opens JOIN */
   e?: Entry; open?: boolean; paid?: boolean
-  /** goals on the map; proposed ones left to see; those rejected here */
-  live: number; left: number; rejected: number
+  /** goals on the map; those the agent found (while the first ones are chosen, the answered ones too); those rejected here */
+  live: number; found: number; rejected: number
   /** the feed being read or turned into goals now, and the one whose goals these are */
   reading: string | null; from: string | null
   /** agents at work, whether one has finished here, whether ~me is being compiled */
@@ -143,9 +143,7 @@ export const homeNote = (n: Now): string | null => {
   if (n.compiling) return '~me is learning how you make the call.'
   if (e === 'AWAKEN ~ME') return '✓ Your agent made its move. The result is in the chat, and the next call is yours.'
   if (n.reading && !n.live) return 'Your agent is reading your feed and building your causal state. Give it a few minutes.'
-  if (e === 'CREATE GOAL' && n.open && !n.live) return 'Say it your way with ✎, then put it on the map.'
-  if (e === 'CREATE GOAL' && !n.live) return `Your agent found ${goalsWord(n.left)}${n.from ? ` in ${n.from}` : ''}. Select those you want to add to your map.`
-  if (e === 'CREATE GOAL' && early) return `${n.live === 1 ? 'Your first goal is on the map.' : 'The map is filling in.'} ${Count(n.left)} more to see.`
+  if (e === 'CREATE GOAL' && early) return `Your agent found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Select ${n.found === 1 ? 'it if you want it on' : 'those you want to add to'} your map.`
   if (!n.live && n.failed) return `${n.failed} could not be read this time. Press it above to see why and try again.`
   if (!n.live) return n.rejected ? `None of the ${count(n.rejected)} were right. Start with one of your own.`.replace('None of the one were', 'That one was not') : 'Your map starts with one thing you want to be true.'
   if (n.reading) return `Your agent is reading ${n.reading}. What it finds joins your map.`

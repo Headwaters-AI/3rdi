@@ -8,6 +8,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - Creating an account can be left with the ✕ at the top right.
 - The goals behind the sign-up box stay where the first screen has them.
 - Creating an account goes straight to the next box, with no page flashing between.
+- Your first goals show all at once, each in full, ready to edit, accept or reject.
 - During the first sync, the center of Home says what was found so far, until your first goals are there.
 - Until you join, the top left says 3rdI: HOME, with its menu of faces and teams, comes with a plan.
 - Choosing your first feed has BACK at the top instead of an ✕. JOIN, and the + that adds a feed, wait until your first goal is on the map.

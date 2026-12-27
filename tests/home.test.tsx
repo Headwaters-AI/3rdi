@@ -99,11 +99,11 @@ test('a task and an offer can be taken from the small box; opened, they are reje
     expect(btn.bg).toBe(eyebrow === 'TASK' ? nextTaskColor('fs_h') : open.find(x => x.k === `acc-${ch.id}`)!.bg)
   }
 })
-test('nothing waits: only the map; and before any goal, a word in its place', async () => {
+test('nothing waits: only the map; and before any goal, the person\'s own first one', async () => {
   const quiet = await page(at({ next: {}, changes: {}, faces: [face(goalsOf('fs_h', items.filter((x: any) => x.status !== 'proposed')))] }))
   expect(quiet.includes('The bakery on') && !quiet.includes(' SKIP ') && !quiet.includes(' MORE ')).toBe(true)
   const none = await page(at({ next: {}, changes: {}, feeds: [], faces: [{ ...face([]), stateId: null }] }))
-  expect(none.includes('Your goals will appear here.') && none.includes('No feed yet')).toBe(true)
+  expect(none.includes('What do you want to be true?') && none.includes('No feed yet') && !none.includes('will appear here')).toBe(true)
 })
 test('the first sync: the center says what was found, while reading and while the goals are made', async () => {
   const none = { next: {}, changes: {}, faces: [{ ...face([]), stateId: null }] }, gm = (o: any) => [{ ...feed('Gmail'), ...o }]
@@ -113,6 +113,21 @@ test('the first sync: the center says what was found, while reading and while th
   expect((await page(at({ ...none, mapping: true, feeds: gm({ status: 'done', phase: 3, bears }) }))).includes(say)).toBe(true)
   // read by an agent, which only counts what it found
   expect((await page(at({ ...none, mapping: true, feeds: gm({ status: 'done', phase: 3, hits: 4 }) }))).includes('Found so far: 4 things that bear on your plans')).toBe(true)
+})
+test('the first goals: all of them at once, each whole, under one line, until each is answered', async () => {
+  const NAMES = ['The bakery on Elm Street is thriving', 'I am strong and rested', 'The garden feeds us']
+  const first = (accepted: number, stateId: string | null = null) => at({ next: {}, changes: {}, feeds: [feed('Gmail')], faces: [{ ...face([]), stateId, goals: goalsOf('fs_h', NAMES.map((k, i) =>
+    P(i < accepted ? `${i + 1}` : null, k, { role: 'goal', status: i < accepted ? 'stated' : 'proposed', description: `Why ${i}.` })) as any) }] })
+  const say = 'Your agent found three goals in Gmail. Select those you want to add to your map.'
+  const boxes = (p: string) => p.split('CREATE GOAL').length - 1
+  for (const [accepted, left] of [[0, 3], [1, 2], [2, 1]] as const) {
+    const p = await page(first(accepted)), ks = spans(await rowsOf(first(accepted))).map(x => x.k)
+    expect([p.includes(say), boxes(p), p.split(' ACCEPT ').length - 1, ks.includes('home-more'), ks.includes('home-skip')]).toEqual([true, left, left, false, false])
+    expect([0, 1, 2].slice(accepted).every(i => p.includes(NAMES[i]!) && p.includes(`Why ${i}.`))).toBe(true)
+  }
+  // later goals come one at a time again
+  const later = await page({ ...first(1, 'fs_h'), begun: ['fs_h'] })
+  expect([boxes(later), later.includes(' MORE ')]).toEqual([1, true])
 })
 test('feeds that do not fit are behind ALL', async () => {
   const p = await page(at({ feeds: ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma'].map(t => feed(t)) }), 80)

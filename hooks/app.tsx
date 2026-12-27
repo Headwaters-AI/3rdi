@@ -3246,17 +3246,21 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const e = a.homeOpen && all[0]?.id === a.homeOpen ? all[0] : all.find(x => !put.includes(x.id)) ?? [...all].sort((p, q) => put.indexOf(p.id) - put.indexOf(q.id))[0]
     // the first goals show once the agent is done with them, not while it still words them
     const held = first && making, own = !e && first && !making && a.feedsLoaded && goalsRead(sid), toSee = me.goals.length - live.length
-    const n1 = held ? undefined : e
-    const note = homeNote({ e: n1, open: !!n1 && a.homeOpen === n1.id, paid: n1?.paid, live: live.length, left: toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
-      reading: making ? now?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, looking: !a.moved || Date.now() - a.moved < 10 * 60_000, begun: !!sid && !!a.begun?.includes(sid),
+    // the first goals: every one the agent found, whole, one above the other, until each is answered
+    const begun = !!sid && !!a.begun?.includes(sid)
+    const firsts = held || begun || live.length && me.goals.length > 3 ? [] : all.filter(x => x.goal)
+    const n1 = held ? undefined : firsts[0] ?? e
+    const note = homeNote({ e: n1, open: !!n1 && a.homeOpen === n1.id, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
+      reading: making ? now?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, looking: !a.moved || Date.now() - a.moved < 10 * 60_000, begun,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : a.addFeed && free ? noteLines(a.addPick ? 'Each feed has its own trust. Your comfort level matters to us.' : 'Add as many feeds as you like. Each one brings more of your world onto the map.', C) : note ? noteLines(note, C) : []
-    const box1 = n1 ? entryBox(n1, C - 2, all.length > 1, n1.goal && live.length + toSee <= 3 ? `${live.length + 1} of ${live.length + toSee}` : '') : own ? ownGoal(C - 2) : []
+    const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2, all.length > 1) : own ? ownGoal(C - 2) : []
     const low: Row[] = [...said, ...(said.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
 
     // the map takes what is left. A name written on it is cut to three lines, so the goal under the pointer is
     // said in full on the line above
-    const H = Math.max(12, paneRows - out.length - low.length - 3), W = C
+    // (with no goal there is no map: the first goals need only the room they take)
+    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - out.length - low.length - 3), W = C
     const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
     const map = tapestry(goals, tick, { w: W, h: H })
     if (!goals.length) {
@@ -3264,7 +3268,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const src = making ? reading.find(f => f.bears) ?? on.find(f => f.bears) : undefined, hits = making && !reading.length ? now?.found ?? now?.hits ?? 0 : 0
       const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
         : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
-      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? found : 'Your goals will appear here.'
+      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? found : ''
       const lines = noteLines(say, C).map(r => r.map(x => x.fg ? { ...x, fg: K.bright } : x)), y = Math.floor((H - lines.length + 1) / 2)
       out.push(...over2(Array.from({ length: H + 1 }, (_, i) => lines[i - y] ?? [])))
     } else {
@@ -3322,7 +3326,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => free ? goJoin($) : awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
   // the entry at the bottom of Home: what it is and what it says, with SKIP and MORE; opened, its whole box,
   // whose buttons end it (CLEAR, or what it asks for)
-  const entryBox = (e: Entry, w: number, others: boolean, nth = ''): Row[] => {
+  const entryBox = (e: Entry, w: number, others: boolean): Row[] => {
     const { line, ink, on } = lookOf(e.eyebrow, e.change), now = e.id === 'own:awaken' || e.change && (e.eyebrow === 'TASK' || FACE_KIND.has(e.eyebrow))
     const inner = w - 2, wt = e.help ? waitAt(e.help.key) : undefined
     const mine = e.id === 'own:awaken'
@@ -3338,7 +3342,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // a task, or something about a face, can be taken from here; the rest is read first
     const bs: Row = now ? [...btn('home-more', 'More', false, more, about), ...sp(1), ...(mine ? awakenBtn() : takeBtn('home-take', e.eyebrow, e.change!))] : [...(others ? [...muted('home-skip', 'Skip', async () => { await set($, { homeSkipped: [...(a.homeSkipped ?? []).filter(x => x !== e.id), e.id] }) }), ...sp(1)] : []),
       ...btn('home-more', 'More', false, more, about, false, on, line)]
-    return box([[...g(` ${e.eyebrow}`, ink, true), ...(nth ? g(`  ${nth}`, K.dim) : [])], pbtns(g(` ${clip(e.line, inner - width(bs) - 4)}`, K.white, true), bs, inner)], w, line)
+    return box([g(` ${e.eyebrow}`, ink, true), pbtns(g(` ${clip(e.line, inner - width(bs) - 4)}`, K.white, true), bs, inner)], w, line)
   }
   const goalAdder = (owner: string, gk: string) => async () => {
     const v = (DRAFT.get(gk) ?? '').trim(); if (!v) return false
