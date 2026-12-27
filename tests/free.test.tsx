@@ -105,3 +105,12 @@ test('after the first goals, no UNBLOCK shows while the first task is looked for
   expect([x.w.a.moved, sets.some(([k, v]) => k === 'first-move:fs_h' && v === 1)]).toEqual([1, true])
   NEWEST.delete('fs_h')
 })
+test('the account page says what the plan gives in full, however narrow; the box grows and its button stays', async () => {
+  const words = '1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.'
+  for (const w of [108, 88, 60]) {
+    const x = world(at({ page: 'account', account: { sub: { plan: 'free' }, conn: [] } }))
+    const rows = await draw(x.$, {} as any, w, 'ada', 0, 48), t = rows.map((r: any) => spans([r]).map(z => z.t ?? '').join(''))
+    const i = t.findIndex((l: string) => l.includes('1 face')), j = t.findIndex((l: string) => l.includes('a plan.') || l.includes('CHANGE PLAN'))
+    expect([i > 0, t.slice(i, j + 1).join(' ').replace(/CHANGE PLAN|[║│]/g, ' ').replace(/\s+/g, ' ').includes(words), t.join('').includes('CHANGE PLAN')]).toEqual([true, true, true])
+  }
+})

@@ -5,6 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.19.4
 
 - Home's proposal sits one row lower, and the map gets that row.
+- Your account page shows what your plan gives in full, on two lines when one is too short.
 
 ## 0.19.3
 

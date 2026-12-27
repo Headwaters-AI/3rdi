@@ -4682,14 +4682,19 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const chatgpt = (d.conn ?? []).find(x => x.provider === 'openai')
     // the plan's box takes the full width, as the other double-line boxes on a page do
     const PW = panelW(C, 'screen') - 2
+    // what the plan gives, on as many lines as it needs, its button at the end of the last one
+    const gives = (text: string, b: Row): Row[] => {
+      const ls = wrap(text, Math.max(20, PW - width(b) - 4))
+      return ls.map((l, i) => i < ls.length - 1 ? g(` ${l}`, K.dim) : pbtns(g(` ${l}`, K.dim), b, PW))
+    }
     const pr: Row[] = direct ? [
       g(' DIRECT', K.bright, true).concat(g('   pay as you go from your API credits', K.dim)),
-      pbtns(free ? g(` ${clip('1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.', PW - 18)}`, K.dim) : g(' No monthly plan. Link ChatGPT with Connect or Pro.', K.dim), btn('change-plan', 'Change plan', false, () => goJoin($)), PW),
+      ...gives(free ? '1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.' : 'No monthly plan. Link ChatGPT with Connect or Pro.', btn('change-plan', 'Change plan', false, () => goJoin($))),
     ] : [
       right([...g(` ${String(sub.plan ?? '').toUpperCase()}`, K.bright, true), ...g(`   ${plan ? `${plan.price} / month · ` : ''}${sub.cancel_at_period_end ? 'ends' : String(sub.status ?? '')}`, K.dim)],
         g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), PW),
-      right(g(` ${chatgpt ? `Qualifying OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run qualifying OpenAI decoders on your own plan'}`, K.dim),
-        [...btn('change-plan', d.picking ? 'Close' : 'Change plan', false, async () => { await set($, { account: { ...d, picking: !d.picking } }) }), ...sp(1)], PW),
+      ...gives(chatgpt ? `Qualifying OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run qualifying OpenAI decoders on your own plan',
+        btn('change-plan', d.picking ? 'Close' : 'Change plan', false, async () => { await set($, { account: { ...d, picking: !d.picking } }) })),
     ]
     if (d.picking) {
       pr.push([])
