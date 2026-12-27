@@ -1640,7 +1640,7 @@ export async function startTask($: Api, c: Ctx, ch: Change) {
   }
   const fail = async (error: string | null) => { await hand(false); await set($, { error }); await reloadGoals($, c, sid); void loadInbox($) }
   const a = await read($, app)
-  await set($, { error: null, homeOpen: null, changes: { ...a.changes, [sid]: (a.changes?.[sid] ?? []).filter(x => x.id !== ch.id) } })
+  await set($, { error: null, changes: { ...a.changes, [sid]: (a.changes?.[sid] ?? []).filter(x => x.id !== ch.id) } })
   await hand(true)
   const r = await hwaiPressed($, ['state:proposals', '--accept', ch.id, '--state-id', sid])
   if (!r.ok) return fail(r.error)
@@ -1816,7 +1816,7 @@ const clearKey = (sid: string, key: string) => `${sid} ${key}`
 const CLEARED = 'home.cleared'
 async function clearStep($: Api, sid: string, w: Wait) {
   const homeCleared = { ...((await read($, app)).homeCleared ?? {}), [clearKey(sid, w.what)]: w.at ?? '' }
-  await set($, { homeCleared, homeOpen: null })
+  await set($, { homeCleared })
   await $.store.set(CLEARED, homeCleared)
 }
 // what the calculation says of a step, in the words an agent's choice has
@@ -1962,7 +1962,7 @@ export const toAwaken = (a: App): Source[] | null => {
   return kept.length && kept.every(x => x.status === 'not_compiled' && !x.answered) ? kept : null
 }
 async function awaken($: Api, c: Ctx) {
-  await update($, app, x => ({ ...x, homeOpen: null, sources: x.sources.map(z => z.style ? z : { ...z, answered: 'compile' as const, status: 'queued' }) }))
+  await update($, app, x => ({ ...x, sources: x.sources.map(z => z.style ? z : { ...z, answered: 'compile' as const, status: 'queued' }) }))
   // a few at a time: a first sync can keep hundreds
   const todo = [...(await read($, app)).sources.filter(x => x.answered === 'compile' && x.status === 'queued')]
   let why = ''
@@ -2763,6 +2763,8 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 // set-up never goes back a step: a set-up page shows the step reached. Drawing only reads, so draw shows
 // that page and the next poll stores it (and loads what it needs)
 const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage >= STAGES ? 'home' : SETUP_PAGES[x.stage]!) : ['account', 'join'].includes(x.page) ? x.page : 'home'
+/** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
+export const AT_BOTTOM: { id: string | null } = { id: null }
 export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40): Promise<Row[]> {
   TICK = tick
   EDITOR_ROWS = null
@@ -3365,23 +3367,23 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : free && a.homeFeed ? on.filter(f => f.feed === a.homeFeed).flatMap(f => [[], ...feedBox(f)]) : []
     const over0 = out.length + 1
     out.push(...rest.flatMap((r): Row[] => [[], r]), ...drop, [...sp(2), ...g(rp('─', C - 4), K.line)])
-    // what waits: one entry, small or opened with MORE. A step cleared stays off until it changes
-    const put = a.homeSkipped ?? []
+    // what waits: one entry, whole, which stays until it is answered. A step cleared stays off until it changes
     const all = hopper({ goals: me.goals, changes: sid ? a.changes?.[sid] ?? [] : [], steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
-      working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), open: a.homeOpen,
+      working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), open: AT_BOTTOM.id,
       own: sid && a.begun?.includes(sid) && !a.awakenNo && toAwaken(a) ? [{ id: 'own:awaken', eyebrow: 'AWAKEN ~ME', line: 'Give AI your taste and judgment', paid: free }] : [] })
-    const e = a.homeOpen && all[0]?.id === a.homeOpen ? all[0] : all.find(x => !put.includes(x.id)) ?? [...all].sort((p, q) => put.indexOf(p.id) - put.indexOf(q.id))[0]
+    const e = all[0]
     // the first goals show once the agent is done with them, not while it still words them
     const held = first && making, own = !e && first && !making && a.feedsLoaded && goalsRead(sid), toSee = me.goals.length - live.length
     // the first goals: every one the agent found, whole, one above the other, until each is answered
     const begun = !!sid && !!a.begun?.includes(sid)
     const firsts = held || begun || live.length && me.goals.length > 3 ? [] : all.filter(x => x.goal)
     const n1 = held ? undefined : firsts[0] ?? e
-    const note = homeNote({ e: n1, open: !!n1 && a.homeOpen === n1.id, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
+    AT_BOTTOM.id = n1?.id ?? null
+    const note = homeNote({ e: n1, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
       reading: making ? now?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, looking: seeking(a), begun,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(note, C) : []
-    const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2, all.length > 1) : own ? ownGoal(C - 2) : []
+    const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
     // the line under the map: the note, and in its place what is under the pointer on the map, with its number
     const slot: Row[] = said.length || !live.length ? said : [[]]
     const low: Row[] = [...slot, ...(slot.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
@@ -3464,7 +3466,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // bringing ~me to life, opened: what it gives, what it is made from
   const awakenBox = (w: number): Row[] => {
     const inner = w - 2, texts = toAwaken(a) ?? [], tok = texts.reduce((n, x) => n + x.tokens, 0)
-    const no = async () => { await $.store.set(AWAKEN, true); await set($, { awakenNo: true, homeOpen: null }) }
+    const no = async () => { await $.store.set(AWAKEN, true); await set($, { awakenNo: true }) }
     const talk = async () => { const f = await fillChat($, { text: 'I want to know what compiling my ~me face would give me, and what it would be made from, before I decide.', act: 'discuss' }); if (!f.isFilled) $.ui.toast('Could not reach the chat box') }
     const can = (t: string, about: string): Row[] => [[...g(` ${t.padEnd(9)}`, K.bright), ...g(clip(about, inner - 11), K.text)]]
     return box([pbtns(g(' AWAKEN ~ME', K.faceText, true), [...muted('awaken-no', 'Reject', no), ...sp(1), ...agentBtn('awaken-chat', 'Chat', talk), ...sp(1), ...awakenBtn()], inner), [],
@@ -3475,25 +3477,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...ptext(`${texts.length.toLocaleString('en-US')} text${texts.length === 1 ? '' : 's'} from your feeds${tok ? `, ${tok.toLocaleString('en-US')} tokens` : ''}. Only your own words, never what others wrote to you.`, inner, K.text), ...(free ? PAID : [])], w, K.face)
   }
   const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => free ? goJoin($) : awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
-  // the entry at the bottom of Home: what it is and what it says, with SKIP and MORE; opened, its whole box,
-  // whose buttons end it (CLEAR, or what it asks for)
-  const entryBox = (e: Entry, w: number, others: boolean): Row[] => {
-    const { line, ink, on } = lookOf(e.eyebrow, e.change), now = e.id === 'own:awaken' || e.change && (e.eyebrow === 'TASK' || FACE_KIND.has(e.eyebrow))
-    const inner = w - 2, wt = e.help ? waitAt(e.help.key) : undefined
-    const mine = e.id === 'own:awaken'
-    if (a.homeOpen === e.id) {
-      if (mine) return awakenBox(w)
-      if (e.goal) return proposalBox(e.goal, w, '', false)
-      if (e.change) return changeBox(e.change, w)
-      const h = e.help!, small = [h.minutes ? `${h.minutes} min` : '', h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
-      return box([pbtns(g(` ${e.eyebrow}`, ink, true), [...(wt ? muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)) : []), ...(wt ? [...sp(1), ...unblockBtn('home-unblock', () => unblock(wt.y, [wt.q]), `Unblock ${h.do}`)] : [])], inner), [],
-        ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(small ? ptext(small, inner, K.dim) : []), ...(wt && locked(wt.y) ? PAID : [])], w, line)
-    }
-    const more = async () => { await set($, { homeOpen: e.id, error: null }) }, about = `More about ${e.line}`
-    // a task, or something about a face, can be taken from here; the rest is read first
-    const bs: Row = now ? [...btn('home-more', 'More', false, more, about), ...sp(1), ...(mine ? awakenBtn() : takeBtn('home-take', e.eyebrow, e.change!))] : [...(others ? [...muted('home-skip', 'Skip', async () => { await set($, { homeSkipped: [...(a.homeSkipped ?? []).filter(x => x !== e.id), e.id] }) }), ...sp(1)] : []),
-      ...btn('home-more', 'More', false, more, about, false, on, line)]
-    return box([g(` ${e.eyebrow}`, ink, true), pbtns(g(` ${clip(e.line, inner - width(bs) - 4)}`, K.white, true), bs, inner)], w, line)
+  // the entry at the bottom of Home, whole: what it is, what it says, and the buttons that answer it
+  const entryBox = (e: Entry, w: number): Row[] => {
+    if (e.id === 'own:awaken') return awakenBox(w)
+    if (e.goal) return proposalBox(e.goal, w, '', false)
+    if (e.change) return changeBox(e.change, w)
+    const { line, ink } = lookOf(e.eyebrow, e.change), inner = w - 2, h = e.help!, wt = waitAt(h.key)
+    const small = [h.minutes ? `${h.minutes} min` : '', h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
+    return box([pbtns(g(` ${e.eyebrow}`, ink, true), wt ? [...muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)), ...sp(1), ...unblockBtn('home-unblock', () => unblock(wt.y, [wt.q]), `Unblock ${h.do}`)] : [], inner), [],
+      ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(small ? ptext(small, inner, K.dim) : []), ...(wt && locked(wt.y) ? PAID : [])], w, line)
   }
   const goalAdder = (owner: string, gk: string) => async () => {
     const v = (DRAFT.get(gk) ?? '').trim(); if (!v) return false

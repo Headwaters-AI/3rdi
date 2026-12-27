@@ -6,6 +6,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 - SPAWN AGENT shows at once: the step takes its color, its ghost appears and the note says your agent is on it, from the press on.
 - The work is done by an agent of its own, so your chat stays free. A step is given back when its agent ends.
+- Home shows each proposal, task and step to unblock whole, with its buttons. MORE and SKIP are gone, and what you are looking at stays until you answer it.
 - A working ghost moves around its map: every two seconds or so it eats the next piece in its color, and hops to the next group when one is done.
 
 ## 0.19.2

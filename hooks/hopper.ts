@@ -6,7 +6,7 @@ import type { Change, GoalInfo, Help } from '../types'
 export type Eyebrow = 'CREATE GOAL' | 'UPDATE GOAL' | 'EXPAND GOAL' | 'DEFINE PURPOSE' | 'UNBLOCK' | 'TASK'
   | 'CONNECT FEED' | 'AWAKEN ~ME' | 'UPDATE FACE' | 'CREATE FACE' | 'CREATE TEAM'
 export type Entry = {
-  /** the same between two reads, so what is open stays open */
+  /** the same between two reads, so what is shown stays */
   id: string
   eyebrow: Eyebrow
   /** what it says, in a line */
@@ -25,7 +25,7 @@ export type Hold = {
   working?: string | null
   /** an agent has finished a task here: from then on, what is free and what needs a plan take turns */
   begun?: boolean
-  /** the entry the person has open: it stays where it is, whatever the ranking says */
+  /** the entry the person is looking at: it stays where it is, whatever the ranking says */
   open?: string | null
 }
 
