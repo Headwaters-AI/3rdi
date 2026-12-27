@@ -142,7 +142,7 @@ test('a card added in the browser shows by itself with $5 to add, and paying lif
 test('with nothing to say, the line under Home\'s map is the map\'s legend; a note takes its place, and with no map there is neither', async () => {
   const words = async (o: any, w = 108) => (await draw(world(at(o)).$, {} as any, w, 'ada', 0, 48)).map((r: any) => spans([r]).map(z => z.t ?? '').join(''))
   const quiet = { free: false, working: {}, begun: ['fs_h'], changes: {} }
-  const all = ['goal', 'done', 'open', 'blocked', 'waiting', 'tasked']
+  const all = ['done', 'open', 'blocked', 'waiting', 'tasked']
   NEWEST.set('fs_h', 1 as any)      // the goals were read
   const wide = (await words(quiet)).filter((l: string) => l.includes('◆ blocked'))
   expect([wide.length, all.every(k => wide[0]!.includes(k))]).toEqual([1, true])

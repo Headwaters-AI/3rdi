@@ -6,12 +6,13 @@ import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked } from './hopper'
-import { clampView, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type View } from './tapestry'
+import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
 import type { BlockNode } from './blocks'
-import { askPage, homeNote, mid, noteLines } from './start'
+import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
+import { isAir } from './sky'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
 // unring: no button looks focused (after a box that held the focus closes, the ring lands on whatever is near)
@@ -71,7 +72,11 @@ export const APP0: App = {
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
 export async function resetApp($: Api) { FREE_AT = 0; await update($, app, () => APP0) }
-function set($: Api, f: Partial<App>) { return update($, app, a => ({ ...a, ...f })) }
+function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, { ...a, ...f }, f)) }
+// whatever brings the person back to Home, its feeds are as they first were: ADD FEED, ... and a feed's box closed
+const onHome = (a: App) => a.page === 'home' && !a.open && !a.openFace && !a.newFace && !a.search && (isFree(a) || homeView(a) === 'home')
+const homeAnew = (was: App, now: App, f: Partial<App>): App => onHome(now) && (!onHome(was) || f.filter === 'home')
+  ? { ...now, addFeed: false, addPick: null, addTrust: null, addFilter: '', homeFeed: null, homeFeeds: false } : now
 async function setupStage($: Api, c: Ctx): Promise<number | null> {
   const sid = await ensureState($, c)
   if (!sid) return null
@@ -270,6 +275,8 @@ export const btn = (key: string, label: string, primary: boolean, on: () => unkn
 // what has to do with the person's agent (CHAT, trust) carries its figure, the ghost that works on the goal map,
 // in a button's usual colours; TASK has the figure too, in the colour its task would take on the map
 export const AGENT = 'ᗣ'
+/** how many agents are at work: their figure, moving as it does on the map */
+export const atWork = (n: number, tick: number): Row => g(`${Math.floor(tick / 2) % 2 ? AGENT : 'ᗧ'} ${n}`, TASKS[0])
 export const agentBtn = (key: string, label: string, on: () => unknown): Row => btn(key, `${AGENT} ${label}`, false, on, label)
 // UNBLOCK drafts a message to the agent, so it has the ghost too, on the blocked yellow
 const unblockBtn = (key: string, on: () => unknown, name = 'Unblock'): Row => btn(key, `${AGENT} Unblock`, false, on, name, false, K.ink, K.wait)
@@ -466,10 +473,11 @@ const lightsOf = (x: GoalInfo) => {
 }
 const stepCell = (s: { text: string; bold?: boolean; sprite?: unknown }, o: { state: string; n: string; k: string; name: string; on: () => unknown; fg: string | undefined; bg: string | undefined; light: string }): Sg =>
   ({ t: s.text, fg: o.fg, ...(o.bg ? { bg: o.bg } : {}), b: s.bold, k: o.k, name: o.name, on: o.on, scope: stepScope(o.state, o.n), follow: stepsAbove(o.state, o.n), ...litCell(s, o.fg, o.bg, o.light) })
-const markOf = (n: BlockNode) => g('■ ', n.truth === 'proved' ? K.white : n.truth === 'waits' ? K.wait : n.color ?? K.dark)
+// the mark its step has on the map, as the map's key gives it
+const markOf = (n: BlockNode) => g(n.truth === 'waits' || n.truth === 'waiting' ? '◆ ' : '■ ', n.truth === 'proved' ? K.white : n.truth === 'waits' ? K.wait : n.color ?? K.dark)
 // what the marks on a map mean: squares sit mid-line like the diamond; it runs onto the next line when it does not fit
 const mapKey = (w: number): Row[] => {
-  const KEYS: [string, string[], string][] = [['⢕⡪', [K.dark], 'goal'], ['■', [K.white], 'done'], ['■', [K.dark], 'open'], ['◆', [K.wait], 'blocked'], ['◆', [K.dark], 'waiting'], ['■■■', TASKS.slice(0, 3), 'tasked']]
+  const KEYS: [string, string[], string][] = [['■', [K.white], 'done'], ['■', [K.dark], 'open'], ['◆', [K.wait], 'blocked'], ['◆', [K.dark], 'waiting'], ['■■■', TASKS.slice(0, 3), 'tasked']]
   const lines: Row[] = []
   for (const [glyph, cs, t] of KEYS) {
     const it = [...[...glyph].flatMap((ch, j) => g(ch, cs[j % cs.length]!)), ...g(` ${t}`, K.dim)], last = lines[lines.length - 1]
@@ -840,7 +848,6 @@ const TRUST_WORD: Record<string, string> = { none: 'NONE', some: 'SOME', full: '
 // trust as a sign: what it is of (a face lives: a heart; a feed or folder has settings: a cog), then how much
 const HEART = '♥', COG = '⚙︎'
 const TRUST_MARK: Record<string, string> = { none: '○', some: '◐', full: '●' }
-const SHARE = '↥'
 // how far agents may rely on a face (its own trust, on the server; a feed's still holds, the lower of the two)
 const FACE_TRUST: Record<string, string> = {
   none: 'Agents leave this face alone, and nothing is done for your goals at night. It learns only from what you compile.',
@@ -3316,7 +3323,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const y = eachGoal(all).find(z => z.waits.some(q => q.what === h.key))!, wt = y.waits.find(q => q.what === h.key)!
       const go = unblockBtn(`help-${i}`, () => unblock(y, [wt]), `Unblock ${h.do}`)
       const iw = w - 2 * lead, first = wrap(h.do, iw - width(go) - 1)
-      const small = [h.minutes ? `${h.minutes} min` : '', h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
+      const small = [h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
       rows.push([])
       first.forEach((l, j) => {
         const row: Row = [...sp(lead), ...g(l, K.bright, true)]
@@ -3335,11 +3342,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const sid = me.stateId, live = me.goals.filter(y => !y.proposed)
     const shut = { addFeed: false, addPick: null, addTrust: null, addFilter: '' }
     const add = async () => { await set($, { homeFeed: null }); await (a.addFeed ? set($, shut) : openChooser($)) }
-    // a feed opens on ~me's FEEDS; before joining, its own box opens right here
+    // a feed opens on ~me's FEEDS, its N NEW closed and the feed's own settings open; before joining, its own box opens right here
     const toFeed = (f: string) => async () => {
       if (free) return set($, { ...shut, homeFeed: a.homeFeed === f ? null : f })
       await openFaceAt($, c, 'me'); const o = (await read($, app)).propsOpen ?? []
-      await set($, { faceTab: 'feeds', propsOpen: [...new Set([...o, shutKey('feeds', 'me')])] })
+      // Home's feeds are ~me's own: there at once, while they are read again
+      await set($, { faceTab: 'feeds', modePick: f, feeds: a.feeds, feedsLoaded: a.feedsLoaded, propsOpen: [...new Set([...o, shutKey('feeds', 'me')])] })
+      // and the one pressed is brought into view, once the page is drawn
+      await $.clock.sleep(80); await $.ui.scroll({ in: '3rdi', to: { key: `feed-set-${f}` }, block: 'center' }).catch(() => undefined)
     }
     // the feeds, as many as fit, then ... for the rest; when the next one syncs; how many agents are at work
     const on = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
@@ -3354,30 +3364,37 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : first && broke ? `${broke.title}: ${broke.note}`
       : first && on.some(f => f.summary) ? `Synced just now. ${on.find(f => f.summary)!.summary}` : reading.length ? `Reading ${reading[0]!.title}${reading.length > 1 ? ` and ${reading.length - 1} more` : ''}`
       : !ats.length ? '' : left <= 0 ? 'sync due' : `sync in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
-    const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? g(`${AGENT} ${n} at work`, TASKS[0]) : []
+    const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? [...atWork(n, tick), ...sp(2)] : []
     // ADD FEED waits for the first goal on the map; with no feed at all it is the only way to one
-    const line: Row = [...sp(2), ...(live.length || !on.length || a.addFeed ? [...btn('home-add-feed', 'Add feed', false, add, 'Add a feed'), ...sp(1)] : [])]
-    const room = C - 4 - width(work) - len(status), names = on.map(f => f.title.toUpperCase())
-    const wide = (k: number) => width(line) + names.slice(0, k).reduce((s, t) => s + len(t) + 3, 0) + (k < names.length ? 6 : 0)
-    let k = names.length
-    while (k > 0 && wide(k) > room) k--
-    const feedOf = (f: FeedRow): Row => btn(`home-feed-${f.feed}`, f.title.toUpperCase(), false, toFeed(f.feed), free ? f.title : `${f.title}, on your FEEDS tab`)
-    for (const f of on.slice(0, k)) line.push(...feedOf(f), ...sp(1))
-    if (k < on.length) line.push(...muted('home-feeds', '...', async () => { await set($, { homeFeeds: !a.homeFeeds }) }).map(x => ({ ...x, name: a.homeFeeds ? 'Fewer feeds' : 'All feeds' })), ...sp(1))
-    const S = Math.max(2, Math.min(12, Math.floor((room - width(line) - 6) / 4) - 1))
-    const bar: Row = first && making ? [...[0, 1, 2, 3].flatMap(i => [...progress(S, ph > i ? 1 : ph === i ? (now?.pct ?? 0) : 0, tick, ph === i), ...sp(1)]), ...sp(1)] : []
-    out.push([], right([...line, ...bar, ...g(clip(status, Math.max(8, room - width(line) - width(bar) + len(status))), first && broke && !making ? K.alert : K.dim)], [...work, ...sp(2)], C))
-    // what was opened from it: with ... the feeds that did not fit, on as many rows as they need; ADD FEED, or a feed's
-    // box. It sits above the line, and pushes the map and all below it down
-    const rest: Row[] = []
-    if (a.homeFeeds) for (const f of on.slice(k)) {
-      const b = feedOf(f), last = rest[rest.length - 1]
-      if (last && width(last) + 1 + width(b) <= C - 2) last.push(...sp(1), ...b); else rest.push([...sp(2), ...b])
+    // a feed is as quiet as what stands beside it: ADD FEED, and ... or LESS
+    const quiet = (k: string, label: string, name: string, on: () => unknown): Row => muted(k, label, on).map(x => ({ ...x, name }))
+    const adds = live.length || !on.length ? [quiet('home-add-feed', 'Add feed', 'Add a feed', add)] : []
+    const feeds = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), free ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
+    const flip = (label: string, name: string) => quiet('home-feeds', label, name, async () => { await set($, { homeFeeds: !a.homeFeeds }) })
+    // as many as fit on one row, a short status beside them; the rest is behind ..., which shows them all on as many
+    // rows as they need, and is then LESS, after the last one
+    const room = C - 4, wide = (xs: Row[]) => xs.reduce((w, x) => w + width(x) + 1, -1), beside = len(status) && len(status) <= 28 ? len(status) + 2 : 0
+    let k = on.length
+    while (k > 0 && wide([...adds, ...feeds.slice(0, k), ...(k < on.length ? [flip('...', '')] : [])]) > room - beside) k--
+    const more = k < on.length, rows: Row[] = [[...sp(2)]]
+    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds')] : [...adds, ...feeds.slice(0, k), ...(more ? [flip('...', 'All feeds')] : [])]) {
+      const last = rows[rows.length - 1]!
+      if (width(last) > 2 && width(last) + 1 + width(b) > C - 2) rows.push([...sp(2), ...b]); else last.push(...(width(last) > 2 ? sp(1) : []), ...b)
     }
-    const drop = a.addFeed ? [[], ...noteLines(a.addPick ? 'Each feed has its own trust. Your comfort level matters to us.' : 'Add as many feeds as you like. Each one brings more of your world onto the map.', C), [], ...chooser(), []]
+    // the status comes after them all, at the right: on a row of its own when theirs has no room for it
+    if (status) {
+      const said = g(clip(status, room), first && broke && !making ? K.alert : K.dim), last = rows[rows.length - 1]!
+      const own = width(last) + 2 + width(said) > C - 2, S = Math.max(2, Math.min(12, Math.floor((room - width(last) - width(said) - 4) / 4) - 1))
+      if (first && making && !own) last.push(...sp(2), ...[0, 1, 2, 3].flatMap(i => [...progress(S, ph > i ? 1 : ph === i ? (now?.pct ?? 0) : 0, tick, ph === i), ...sp(1)]))
+      rows[own ? rows.push([]) - 1 : rows.length - 1] = right(own ? [] : last, [...said, ...sp(2)], C)
+    }
+    const base = out.length + 3
+    // ADD FEED's box takes the feeds' whole place, until it is closed; before joining, a feed's own box opens under them
+    if (!a.addFeed) out.push(...rows.flatMap((r): Row[] => [[], r]))
+    const drop = a.addFeed ? [[], ...chooser(), []]
       : free && a.homeFeed ? on.filter(f => f.feed === a.homeFeed).flatMap(f => [[], ...feedBox(f)]) : []
-    const over0 = out.length + 1
-    out.push(...rest.flatMap((r): Row[] => [[], r]), ...drop, [...sp(2), ...g(rp('─', C - 4), K.line)])
+    const over0 = a.addFeed || a.homeFeeds ? base : out.length + 1      // the map keeps its size, whatever is open above it
+    out.push(...drop, [...sp(2), ...g(rp('─', C - 4), K.line)])
     // what waits: one entry, whole, which stays until it is answered. A step cleared stays off until it changes
     const all = hopper({ goals: me.goals, changes: sid ? a.changes?.[sid] ?? [] : [], steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
       working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), open: AT_BOTTOM.id,
@@ -3410,8 +3427,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
         : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
       const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? found : ''
-      const lines = noteLines(say, C).map(r => r.map(x => x.fg ? { ...x, fg: K.bright } : x)), y = Math.floor((H - lines.length + 1) / 2)
-      out.push(...Array.from({ length: H + 1 }, (_, i) => lines[i - y] ?? []))
+      out.push(...emptySky(W, H + 1, say))
     } else {
       const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
       const v: View = a.homeAt ? clampView(map, W, H, a.homeAt) : viewOn(map, W, H, biggest)
@@ -3434,13 +3450,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const dx = Math.ceil(W / 4), dy = Math.ceil(H / 4)
       out.push(mapRow(W, 2, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
         left: map.w > W && v.x > 0 && move(-dx, 0), up: map.h > H && v.y > 0 && move(0, -dy), down: map.h > H && v.y < map.h - H && move(0, dy), right: map.w > W && v.x < map.w - W && move(dx, 0) },
-        [...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)]))
+        [...(W < 60 ? [] : work), ...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)]))
       const seen = new Map<string, { y: GoalInfo; n: string }>(), lights = new Map<GoalInfo, (n: string) => string>()
+      const corner = cornerOf(map, W, H, v)
       const drawn = windowOf(map, W, H, v).map((cells, i): Row => {
         const row: Row = []
         for (let x = 0; x < cells.length;) {
           const z = cells[x]!, y = goalOf(z)
           let t = z.text, q = x + 1
+          if (isAir(z)) { while (q < cells.length && isAir(cells[q]!)) q++; row.push(...airRow(corner.x + x, corner.y + i, q - x)); x = q; continue }
           for (; z.of && q < cells.length && cells[q]!.of === z.of; q++) t += cells[q]!.text
           // a step answers for itself; the middle of a goal, with its name, is only read, as on the goal's own page
           const n = y && t.trim() && z.node && !z.node.startsWith('#') ? z.node : undefined
@@ -3494,7 +3512,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (e.goal) return proposalBox(e.goal, w, '', false)
     if (e.change) return changeBox(e.change, w)
     const { line, ink } = lookOf(e.eyebrow, e.change), inner = w - 2, h = e.help!, wt = waitAt(h.key)
-    const small = [h.minutes ? `${h.minutes} min` : '', h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
+    const small = [h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
     return box([pbtns(g(` ${e.eyebrow}`, ink, true), wt ? [...muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)), ...sp(1), ...unblockBtn('home-unblock', () => unblock(wt.y, [wt.q]), `Unblock ${h.do}`)] : [], inner), [],
       ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(small ? ptext(small, inner, K.dim) : []), ...(wt && locked(wt.y) ? PAID : [])], w, line)
   }
@@ -3661,19 +3679,19 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // one box at a time opens under a face's card: SHARE, its trust, what fidelity is, or how its purpose is changed
   const openBox = async (b: NonNullable<App['faceBox']>) =>
     set($, { faceBox: a.faceBox === b ? null : b, ...(a.share ? { share: { ...a.share, open: false } } : {}) })
-  // a face's trust as a sign: the heart and how much (nothing until it is known).
-  const trustSign = (t?: string) => t ? `${HEART} ${TRUST_MARK[t] ?? TRUST_MARK.none}` : ''
-  // the same in words' place, not to press: the heart in grey, how much in white so it stands out (○ stays grey)
-  const trustText = (t: string | undefined, fg: string): Row => t ? [...g(`${HEART} `, fg), ...g(TRUST_MARK[t] ?? TRUST_MARK.none!, t === 'some' || t === 'full' ? K.white : fg), ...sp(1)] : []
+  // how live a face is, on the button that sets it (nothing until it is known)
+  const liveSign = (t?: string) => t ? `${TRUST_MARK[t] ?? TRUST_MARK.none} LIVE` : ''
+  // on a face's card and its box: a heart when it is live (some or full), nothing when it is not
+  const liveHeart = (t?: string): Row => t === 'some' || t === 'full' ? g(`${HEART} `, K.white) : []
   // on an opened face, under its fidelity: trust and SHARE, each opening its box under the card
   const faceBtns = (f: FaceInfo, canShare: boolean): Row[] => {
-    const trust = trustSign(a.face?.trust ?? f.trust)
+    const live = liveSign(a.face?.trust ?? f.trust)
     const share = async () => {
       await set($, { faceBox: null, share: { alias: f.alias, sid: f.stateId, open: true, adding: null, busy: 'Loading…', face: { published: !!f.published, with: f.shared.map(x => x.replace(/^@/, '')) }, state: null } })  // what is known already, so the card keeps its colour while it loads
       await loadShare($, c, f.alias, f.stateId)
     }
-    return [...(trust ? [btn('face-trust', trust, false, () => openBox('trust'), 'Trust', true)] : []),
-      ...(canShare ? [btn(`share-${f.alias}`, `${SHARE} Share`, false, share, 'Share', false, K.ink, K.share)] : [])]
+    return [...(live ? [btn('face-trust', live, false, () => openBox('trust'), 'Live face', true)] : []),
+      ...(canShare ? [btn(`share-${f.alias}`, 'Share', false, share, 'Share', false, K.ink, K.share)] : [])]
   }
   // a card's last lines: ~alias, with a sign at the right of its row; a long alias goes on below, cut anywhere
   // and with no hyphen, on the line that is otherwise empty
@@ -3700,7 +3718,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const faceBoxSect = (alias: string) => {
     const inner = panelW(C, 'screen') - 2, x = (k: string) => xBtn(k, async () => { await set($, { faceBox: null }) })
     if (a.faceBox === 'trust' && a.face?.trust) out.push([], ...panel(C, 'screen',
-      [[], ...trustLines('face', a.face.trust, alias === 'me' ? 'face' : 'other-face', inner, t => setFaceTrust($, alias, t)), []], K.line, g(` ${HEART} TRUST LEVEL `, K.text, true), x('close-face-trust')))
+      [[], ...trustLines('face', a.face.trust, alias === 'me' ? 'face' : 'other-face', inner, t => setFaceTrust($, alias, t)), []], K.line, g(` ${HEART} LIVE FACE `, K.text, true), x('close-face-trust')))
     const tests = Math.min(100, a.face?.tests ?? 0)
     if (a.faceBox === 'fidelity') out.push([], ...panel(C, 'screen',
       [[], typeof a.face?.fidelity === 'number' ? [...sp(1), ...g(`${Math.round(a.face.fidelity)}%`, K.bright, true)]
@@ -3972,25 +3990,30 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // the map area keeps a minimum height, the drawing centred in it, so a small goal does not shrink it
     const MIN_H = 12
     const padTop = Math.max(0, Math.floor((MIN_H - shown.length) / 2))
-    // two more rows of room above and below the drawing
-    for (let i = 0; i < padTop + 2; i++) out.push([])
+    // the clouds fill the map's area, three columns in on each side, and two more rows above and below the drawing
+    let skyY = 0
+    const sky = (row: Row = []): Row => { const y = zm.y + skyY++, w0 = width(row); return [...sp(3), ...row, ...airRow(zm.x + w0, y, VW - 6 - w0, !!sel)] }
+    for (let i = 0; i < padTop + 2; i++) out.push(sky())
     // a selected premise that is not tasked shows in the colour a task on it would take,
     // so it stands out and never reads as done; its tasked parts and blocked diamonds keep theirs
     const tasked = new Set(x.nodes.filter(n => n.color).map(n => n.number))
     const pick = sel && !tasked.has(sel) ? nextTaskColor(x.state) : null
     for (const line of shown) {
-      out.push([...sp(3), ...line.map((s): Sg => {
+      let at = 0
+      out.push(sky(line.flatMap((s): Sg[] => {
+        const x0 = at; at += len(s.text)
+        if (isAir(s)) return airRow(zm.x + x0, zm.y + skyY, len(s.text), !!sel)
         const faded = !inSel(s.node)
         const fg = faded ? K.rule : pick && s.node && !tasked.has(s.node) && !/[◆ᗧᗣ]/.test(s.text) ? pick : s.color
         // a ground of its own (a blocked step's task colour behind its diamonds), faded like the ink
         const bg = s.bg && !faded ? s.bg : undefined
         // a premise is a button: pressing it selects it
-        if (!s.node || !s.text.trim() || s.node.startsWith('#')) return { t: s.text, fg, b: s.bold }
-        return stepCell(s, { state: x.state, n: s.node, k: `n-${s.node}-${out.length}-${s.text.length}`, name: `Premise ${s.node}`, on: async () => { await set($, { selected: s.node === sel ? null : s.node! }) }, fg, bg, light: light(s.node) })
-      })])
+        if (!s.node || !s.text.trim() || s.node.startsWith('#')) return [{ t: s.text, fg, b: s.bold }]
+        return [stepCell(s, { state: x.state, n: s.node, k: `n-${s.node}-${out.length}-${s.text.length}`, name: `Premise ${s.node}`, on: async () => { await set($, { selected: s.node === sel ? null : s.node! }) }, fg, bg, light: light(s.node) })]
+      })))
     }
-    for (let i = padTop + shown.length; i < MIN_H; i++) out.push([])
-    out.push([], [], [])
+    for (let i = padTop + shown.length; i < MIN_H + 2; i++) out.push(sky())
+    out.push([])
     out.push(...legend(VW, x.nodes.filter(n => n.number !== x.number).map(n => ({ scope: groupOf(n.number), mark: markOf(n), name: `${n.number} ${n.key}` }))))
     // what this goal's premises name: its #things, each opening where it lives, and its @faces
     const ths = (a.things?.[x.state] ?? []).filter(t => t.keys.some(k => x.nodes.some(n => n.key === k)))
@@ -4054,7 +4077,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           rows.push(right([], [...g(`Blocked on ${kind}  `, K.wait), ...unblockBtn('unblock-premise', discuss), ...sp(1)], VW - 4))  // the box's full inside: the button ends one cell from its line
         }
         else {
-          // Task hands an open premise that waits on nobody to the agent in this chat: the message names it,
+          // Task hands an open premise that waits on nobody (or on a test, which an agent can run) to the agent in this
+          // chat, never one that waits on someone else or on a day to come: the message names it,
           // and the agent claims it, does it, and gives it back for review. A tasked one shows who has it
           const held = x.active.find(t => t.on === p.number)
           const lt = x.later.find(w => w.on === p.number)
@@ -4071,7 +4095,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             await set($, { busy: null })
             if (!r.ok) $.ui.toast(r.error)
           }
-          const acts: Row = p.truth === 'proved' ? []
+          const idle = p.truth === 'waiting' && !(lt?.test && !lt.from)
+          const acts: Row = p.truth === 'proved' || (idle && !held) ? []
             : held ? [...g(`Tasked to ${held.who}  `, held.color), ...btn('release-premise', 'Release', false, release), ...sp(2)]
             : [...btn('task-premise', `${AGENT} Task`, false, task, 'Task', false, K.ink, nextTaskColor(x.state)), ...sp(2)]
           rows.push(right([], [...acts, ...agentBtn('discuss-premise', 'Chat', () => talkStep(x, p)), ...sp(1)], VW - 4))
@@ -4395,7 +4420,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         ? pad([...specPen, ...g(spec[0] ?? '', CS, true)], CW).map(s => ({ ...s, bg: CB }))
         : cr(g(spec[i - lead] ?? '', CS, true)))
     }
-    card.push(cr([]), ...cardFoot(FA, CW, CS, CB, []))
+    card.push(cr([]), ...cardFoot(FA, CW, CS, CB, liveHeart(a.face?.trust ?? a.faces.find(f => f.alias === FA)?.trust)))
     // the name beside the card when 10 columns fit there (down to a 52-column pane), else under it, as wide as the page allows
     const beside = C - 6 - CW - 4 >= 10
     const FW = beside ? Math.min(40, C - 6 - CW - 4) : Math.max(8, Math.min(40, C - 6))
@@ -4843,7 +4868,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (plus) rows.push(cut([]))
     for (let i = 0; i < 4; i++) rows.push(cr(g(spec[i] ?? '', V.fg, true)))
     const mineNow = scope ? scope.mine : a.faces.some(x => x.alias === f.alias)
-    rows.push(cr([]), ...cardFoot(f.alias, CW, V.fg, V.bg, mineNow ? trustText(f.trust, V.bg === K.face ? K.text : V.fg) : []))
+    rows.push(cr([]), ...cardFoot(f.alias, CW, V.fg, V.bg, mineNow ? liveHeart(f.trust) : []))
     return rows
   }
   if (!a.faces.length) out.push([], [...sp(3), ...g('Loading your faces…', K.dark)])
@@ -5024,7 +5049,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // who else can see it, in blue after its name; public, its line and buttons are blue too
     const vis = visNow(a, f), edge = vis === 'public' ? K.share : K.face, onEdge = vis === 'public' ? K.ink : K.faceText
     const title: Row = [...g(` ~${f.alias} `, K.faceText, true),
-      ...(faceOpen ? [] : trustText(f.trust, K.text)), ...(vis === 'private' ? [] : g(`${vis} `, K.share))]
+      ...(faceOpen ? [] : liveHeart(f.trust)), ...(vis === 'private' ? [] : g(`${vis} `, K.share))]
     const inner: Row[] = []
     const keep = out.length
     if (isOpen) {

@@ -45,7 +45,8 @@ const drawn = async (a: any) => draw({ state: { get: async () => ({ value: a, ve
 const PICK = { key: 'the oven is hot', do: 'Choose the oven', frees: 'Your agent can order it.', minutes: 5 }
 test('the STATE tab: the map (the card says the purpose), next steps, then the goals', async () => {
   const p = await page(home({ openFace: 'me', next: { fs_x: { picks: [PICK] } } })), at = (t: string) => p.indexOf(t)
-  const order = [' STATE ', ' ◔ VIEW ', 'NEXT STEPS', 'Choose the oven', 'Your agent can order it.', '5 min', ' ADD GOAL ', '2 goals', 'the shop is open'].map(at)
+  expect(/\d min\b/.test(p)).toBe(false)                              // the agent's estimate stays its own
+  const order = [' STATE ', ' ◔ VIEW ', 'NEXT STEPS', 'Choose the oven', 'Your agent can order it.', ' ADD GOAL ', '2 goals', 'the shop is open'].map(at)
   expect(order.every((x, i) => x > (order[i - 1] ?? -1))).toBe(true)
   expect(p.includes(TOP)).toBe(false)
   expect(p.split(' ᗣ UNBLOCK ').length).toBe(2)             // one for each thing asked, none on the goals' cards
@@ -73,11 +74,11 @@ test('what helps most: the choice while it stands, the calculated order otherwis
   expect(chosenOf([P('9', NEXT, { value: JSON.stringify({ base: 't', picks: [PICK, { key: 'no words' }] }) })] as any)).toEqual({ base: 't', picks: [PICK], order: [PICK, { key: 'no words' }] })
   expect([chosenOf([P('9', NEXT, { value: 'not json' })] as any), chosenOf([])]).toEqual([null, null])
 })
-test("a face's box says its trust by its name; opened, its card says it instead", async () => {
+test("a live face's box has a heart by its name; opened, its card has the heart and its button says how much", async () => {
   const faces = [{ ...face('me', goalsOf('fs_x', state())), trust: 'some' }]
-  expect((await page(home({ faces }))).includes('═ ~me ♥ ◐ ═')).toBe(true)
+  expect((await page(home({ faces }))).includes('═ ~me ♥ ═')).toBe(true)
   const open = await page(home({ faces, openFace: 'me' }))
-  expect(open.includes('═ ~me ═') && open.split('♥ ◐').length === 2).toBe(true)
+  expect(open.includes('═ ~me ═') && open.split('♥').length === 2 && open.split('◐ LIVE').length === 2).toBe(true)
 })
 test("a box says shared or public in blue after its plain name, its line blue when public; a card has its colours", async () => {
   const BLUE = '#7f9cf5', BROWN = '#534c4c', me = face('me', goalsOf('fs_x', state()))
@@ -94,21 +95,19 @@ test("a box says shared or public in blue after its plain name, its line blue wh
     expect(text.includes(word) && !text.includes('@bo')).toBe(true)
   }
 })
-test('where trust is not a button the heart is grey and how much white; none stays grey', async () => {
-  for (const [trust, mark, fg] of [['none', '○', '#a4a8aa'], ['some', '◐', '#eef1f2'], ['full', '●', '#eef1f2']] as const) {
+test('in the list of faces a live face has a white heart, on its box and its card; any other has none', async () => {
+  for (const [trust, n] of [['none', 0], ['some', 2], ['full', 2]] as const) {
     const faces = [{ ...face('me', goalsOf('fs_x', state())), trust }, { ...face('soprano'), trust }]
     const rs = await draw({ state: { get: async () => ({ value: home({ faces }), version: 1 }), set: async () => ({}) } } as any, {} as any, 96, 'ada', 0)
     const spans = (x: any[]): any[] => x.flatMap(r => r.flatMap((y: any) => y.block ? spans(y.block.rows) : [y]))
-    const all = spans(rs)
-    expect(all.filter(x => x.t === mark).map(x => x.fg)).toEqual([fg, fg])      // the box and the card
-    expect(all.filter(x => x.t === '♥ ').map(x => x.fg)).toEqual(['#a4a8aa', '#a4a8aa'])
+    expect(spans(rs).filter(x => x.t.includes('♥')).map(x => x.fg)).toEqual(Array(n).fill('#eef1f2'))
   }
 })
 test("on FACES a purpose stands under the face's name, its goals answer the pointer in its place, and NEW comes after the map", async () => {
   const rs = await drawn(home()), all = spansOf(rs), text = flat(rs).split('\n')
   const at = (t: string) => text.findIndex(l => l.includes(t))
   expect(text[at(TOP)]!.includes('│')).toBe(false)                                      // no card of its own
-  const map = text.findIndex(l => /[⢕⡪]/.test(l))
+  const map = text.findIndex(l => /[█▀▄]{3}/.test(l))
   expect(at('~me') < at(TOP) && at(TOP) < map && map < at('1 NEW +')).toBe(true)
   const rv = all.find(x => x.reveals)!.reveals
   expect(rv.map((x: any) => [x.scope, flat(x.rows).trim(), x.rows.length]).sort()).toEqual([['g-fs_x-1.2', 'the oven is hot', 2], ['g-fs_x-1.3', 'the shop is open', 2]])

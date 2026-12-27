@@ -1,6 +1,7 @@
 // Home's map: every goal of a state on one canvas, each with its name written at its centre (#2840). The biggest
 // is in the middle and the others settle around it, as close as they fit. Pure: the same goals give the same map.
 import { draw, type BlockNode, type Seg } from './blocks'
+import { isAir } from './sky'
 
 export type Patch = { key: string; nodes: BlockNode[] }
 /** one letter of the map; `of`: the piece it was drawn as, so a row is put back together as the goal's own page has it */
@@ -60,7 +61,7 @@ export function tapestry(goals: readonly Patch[], tick = 0, room?: { w: number; 
     const full = alone && alone.h > sizeOf(g).h ? alone : sizeOf(g)
     const s = zoom === 1 ? full : { w: Math.max(20, Math.round(full.w * zoom)), h: Math.max(9, Math.round(full.h * zoom)) }
     const rows = draw(g.nodes, s.w, s.h, { label: nameLines(g.key), arms: true, tick }).lines
-      .map(l => l.flatMap(z => [...z.text].map((ch): Cell | null => ch !== ' ' || z.bg ? { ...z, text: ch, of: z } : null)))
+      .map(l => l.flatMap(z => [...z.text].map((ch): Cell | null => ch !== ' ' || !isAir({ ...z, text: ch }) ? { ...z, text: ch, of: z } : null)))
     const ys = rows.flatMap((r, y) => r.some(Boolean) ? [y] : []), xs = rows.flatMap(r => r.flatMap((z, x) => z ? [x] : []))
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
     return rows.slice(y0, y1 + 1).map(r => Array.from({ length: x1 - x0 + 1 }, (_, x) => r[x0 + x] ?? null))
@@ -73,9 +74,12 @@ export function tapestry(goals: readonly Patch[], tick = 0, room?: { w: number; 
 }
 
 export type View = { x: number; y: number }
-/** the part of the map a window of w by h shows, from `v`: a map smaller than the window sits in its middle */
+/** where on the map a window's top left corner is: a map smaller than the window sits in its middle */
+export const cornerOf = (t: Tapestry, w: number, h: number, v: View): View =>
+  ({ x: t.w <= w ? -Math.floor((w - t.w) / 2) : v.x, y: t.h <= h ? -Math.floor((h - t.h) / 2) : v.y })
+/** the part of the map a window of w by h shows, from `v` */
 export const windowOf = (t: Tapestry, w: number, h: number, v: View): Cell[][] => {
-  const ox = t.w <= w ? -Math.floor((w - t.w) / 2) : v.x, oy = t.h <= h ? -Math.floor((h - t.h) / 2) : v.y
+  const { x: ox, y: oy } = cornerOf(t, w, h, v)
   return Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => t.lines[y + oy]?.[x + ox] ?? { text: ' ' }))
 }
 export const clampView = (t: Tapestry, w: number, h: number, v: View): View =>
