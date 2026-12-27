@@ -77,10 +77,16 @@ test('ADD FEED opens over the line, on Home, and the map keeps its size below it
   const { w, $ } = world(at()), see = async () => draw($, {} as any, 108, 'ada', 0, 48), before = await see()
   Object.assign($, { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) } })
   await spans(before).find(x => x.k === 'home-add-feed')!.on()
-  const t = flat(await see()), at0 = ['ADD FEED', 'BUILT BY HEADWATERS', '\n  ────', ' FIT ', 'The bakery on', ' UNBLOCK'].reduce((i, x) => i < 0 ? i : t.indexOf(x, i), 0)
+  const t = flat(await see()), at0 = ['BUILT BY HEADWATERS', '\n  ────', ' FIT ', 'The bakery on', ' UNBLOCK'].reduce((i, x) => i < 0 ? i : t.indexOf(x, i), 0)
   expect([w.a.openFace, w.a.addFeed, at0 > 0]).toEqual([null, true, true])
   expect(t.slice(t.indexOf('\n  ────'))).toBe(flat(before).slice(flat(before).indexOf('\n  ────')))
-  await spans(await see()).find(x => x.k === 'home-add-feed')!.on()
+  // it takes the feeds' whole place, trust step too: only its box is there, and its ✕ brings them back
+  for (const pick of [null, 'gmail']) {
+    w.a = { ...w.a, addPick: pick }
+    const ls = await see(), top = flat(ls).split('\n  ────')[0]!
+    expect([spans(ls).some(x => x.k === 'home-add-feed'), top.includes('Add as many'), top.includes('Each feed has'), spans(ls).some(x => x.k === 'home-feed-gmail'), spans(ls).some(x => x.k === 'add-close')]).toEqual([false, false, false, false, true])
+  }
+  await spans(await see()).find(x => x.k === 'add-close')!.on()
   expect(flat(await see())).toBe(flat(before))
 })
 test('a feed opens ~me on FEEDS with its N NEW closed', async () => {

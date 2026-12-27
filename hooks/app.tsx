@@ -3369,18 +3369,19 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (k < on.length && !a.homeFeeds) line.push(...flip('...', 'All feeds'), ...sp(1))
     const S = Math.max(2, Math.min(12, Math.floor((room - width(line) - 6) / 4) - 1))
     const bar: Row = first && making ? [...[0, 1, 2, 3].flatMap(i => [...progress(S, ph > i ? 1 : ph === i ? (now?.pct ?? 0) : 0, tick, ph === i), ...sp(1)]), ...sp(1)] : []
-    out.push([], right([...line, ...bar, ...g(clip(status, Math.max(8, room - width(line) - width(bar) + len(status))), first && broke && !making ? K.alert : K.dim)], [...work, ...sp(2)], C))
+    // ADD FEED's box takes the feeds' whole place, until it is closed
+    if (!a.addFeed) out.push([], right([...line, ...bar, ...g(clip(status, Math.max(8, room - width(line) - width(bar) + len(status))), first && broke && !making ? K.alert : K.dim)], [...work, ...sp(2)], C))
     // what was opened from it: with ... the feeds that did not fit, on as many rows as they need; ADD FEED, or a feed's
     // box. It sits above the line, and pushes the map and all below it down
     const rest: Row[] = []
     // with all of them shown, ... has become LESS, after the last one
-    if (a.homeFeeds && k < on.length) for (const b of [...on.slice(k).map(feedOf), flip('LESS', 'Fewer feeds')]) {
+    if (a.homeFeeds && !a.addFeed && k < on.length) for (const b of [...on.slice(k).map(feedOf), flip('LESS', 'Fewer feeds')]) {
       const last = rest[rest.length - 1]
       if (last && width(last) + 1 + width(b) <= C - 2) last.push(...sp(1), ...b); else rest.push([...sp(2), ...b])
     }
-    const drop = a.addFeed ? [[], ...noteLines(a.addPick ? 'Each feed has its own trust. Your comfort level matters to us.' : 'Add as many feeds as you like. Each one brings more of your world onto the map.', C), [], ...chooser(), []]
+    const drop = a.addFeed ? [[], ...chooser(), []]
       : free && a.homeFeed ? on.filter(f => f.feed === a.homeFeed).flatMap(f => [[], ...feedBox(f)]) : []
-    const over0 = out.length + 1
+    const over0 = out.length + (a.addFeed ? 3 : 1)      // the map keeps its size, whatever is open above it
     out.push(...rest.flatMap((r): Row[] => [[], r]), ...drop, [...sp(2), ...g(rp('─', C - 4), K.line)])
     // what waits: one entry, whole, which stays until it is answered. A step cleared stays off until it changes
     const all = hopper({ goals: me.goals, changes: sid ? a.changes?.[sid] ?? [] : [], steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
