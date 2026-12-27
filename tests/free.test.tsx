@@ -52,3 +52,35 @@ test('the first move is looked for once, only when the new map has goals and not
   for (const o of [{ begun: ['fs_h'] }, { changes: { fs_h: [task('The bakery is thriving')] } }, { faces: [{ ...face(), goals: [] }] }, { mapping: true }])
     expect(Object.keys((await go(o)).kept).length).toBe(0)
 })
+
+test('before joining there is only Home: a face, a goal\'s page, a list, a team or a search is never drawn', async () => {
+  const home = (await see(at())).s.map(x => x.t ?? '').join('|')
+  for (const o of [{ openFace: 'me' }, { open: { state: 'fs_h', number: '1', key: 'The bakery is thriving' }, selected: '1.1' }, { filter: 'faces' }, { filter: 'teams', openTeam: 't' }, { newFace: true }, { newPick: { kind: 'pick' } },
+    { search: { q: '', busy: false, faces: null, fit: null } }, { openFace: 'me', open: { state: 'fs_h', number: '2', key: 'I am strong and rested' } }])
+    expect((await see(at(o))).s.map(x => x.t ?? '').join('|')).toBe(home)
+})
+test('before joining, a press on the map puts in the chat what CHAT on its page would, and stays on Home', async () => {
+  const said = async (o: any, find: (x: any) => boolean) => {
+    const x = await see(at(o)), got: string[] = []
+    ;(x.$ as any).prompt = { fill: async (p: any) => { got.push(p.text ?? p); return { isFilled: true } } }
+    await x.s.find(find)!.on()
+    return { got: got.join(''), a: x.w.a }
+  }
+  const on = (scope: string) => (x: any) => x.scope === scope && !!x.on
+  const step = await said({}, on('p-fs_h-2.1')), goal = await said({}, on('p-fs_h-2')), blocked = await said({}, on('p-fs_h-1.1'))
+  expect(step.got.includes('I want to discuss premise 2.1 "I sleep eight hours" (open) of the goal "I am strong and rested" (state fs_h).')).toBe(true)
+  expect(goal.got.includes('I want to discuss the goal "I am strong and rested" (state fs_h).')).toBe(true)
+  expect(blocked.got.includes('help me unblock it')).toBe(true)
+  for (const r of [step, goal, blocked]) expect([r.a.open, r.a.openFace, r.a.page]).toEqual([null, null, 'home'])
+  // the same words as the page's own CHAT
+  const page = await said({ free: false, working: {}, open: { state: 'fs_h', number: '2', key: 'I am strong and rested' }, selected: '2.1' }, x => x.k === 'discuss-premise')
+  expect(page.got).toBe(step.got)
+  // joined, the press opens the page with the step picked
+  const paid = await said({ free: false, working: {} }, on('p-fs_h-2.1'))
+  expect([paid.a.open?.number, paid.a.selected, paid.got]).toEqual(['2', '2.1', ''])
+})
+test('before joining, a feed opens its own box on Home, above the line', async () => {
+  const x = await see(at()); await x.s.find(y => y.k === 'home-feed-gmail')!.on()
+  const s = spans(await draw(x.$, {} as any, 108, 'ada', 0, 48))
+  expect([x.w.a.openFace, s.some(y => y.k === 'sync-gmail'), s.some(y => y.k === 'feed-set-gmail')]).toEqual([null, true, true])
+})

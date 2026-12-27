@@ -10,6 +10,8 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - Creating an account goes straight to the next box, with no page flashing between.
 - Pressing Return while editing a proposed goal no longer empties the field: from the goal it moves on to the description, and there it saves.
 - Home's map has the row a goal's map has: zoom out, zoom in, FIT and the arrows, then VIEW and CHAT.
+- ADD FEED beside your feeds on Home (it was +) opens over the line, and the map moves down. So do the feeds that did not fit, with "..." (it was ALL).
+- Before you join, Home is the whole of 3rdI: a press on the map puts a starting message about that goal or step in the chat box, and a press on a feed opens its box right there.
 - The pointer on Home's map lights one step and what is under it, as on a goal's own map. Its number and words show in place of the line under the map, and pressing it opens the goal with that step picked.
 - Your first goals show all at once, each in full, ready to edit, accept or reject.
 - During the first sync, the center of Home says what was found so far, until your first goals are there.

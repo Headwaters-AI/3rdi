@@ -11,7 +11,7 @@ import { hwai, hwaiPressed, hwPath } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
 import type { BlockNode } from './blocks'
-import { askPage, homeNote, mid, noteLines, over } from './start'
+import { askPage, homeNote, mid, noteLines } from './start'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
 // unring: no button looks focused (after a box that held the focus closes, the ring lands on whatever is near)
@@ -2687,7 +2687,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   TICK = tick
   EDITOR_ROWS = null
   const a0 = await read($, app)
-  const a = a0.page === pageFor(a0) ? a0 : { ...a0, page: pageFor(a0) }
+  const a1 = a0.page === pageFor(a0) ? a0 : { ...a0, page: pageFor(a0) }
+  // before joining there is Home and nothing behind it: whatever asked for a face, a goal's page, a team, a list or
+  // a search, Home is what is drawn
+  const a: App = isFree(a1) && a1.stage >= STAGES ? { ...a1, filter: 'home', openFace: null, openTeam: null, open: null, openSource: null, newPick: null, newFace: false, search: null, selected: null } : a1
   LEAVE = a.editing ? async () => { await set($, { editing: null }) } : null
   // the width the sections draw at: a face board narrows it while it draws inside itself
   let C = Math.min(cols, 110)
@@ -3130,6 +3133,21 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     else if (!f && t && a.openTeam !== t.id) await set($, { openTeam: t.id, teamTab: 'goals', teamSettings: null })
     await set($, { open: { state: y.state, number: y.number, key: y.key }, selected: step ?? null, zoom: null })
   }
+  // CHAT on a goal, and on a step of it with its parts: a starting message in the chat box, for the person to send
+  const say = async (text: string) => { if (!(await fillChat($, { text, act: 'discuss' })).isFilled) $.ui.toast('Could not reach the chat box') }
+  const talkGoal = (x: GoalInfo) => say(`I want to discuss the goal "${x.key}" (state ${x.state}).`)
+  const talkStep = (x: GoalInfo, p: BlockNode) => {
+    const state = (n: BlockNode) => (n.truth === 'proved' ? 'done' : n.truth === 'waits' ? 'blocked' : n.truth === 'waiting' ? 'waiting' : 'open')
+    const parts = x.nodes.filter(n => n.number.startsWith(`${p.number}.`) && n.number.split('.').length === p.number.split('.').length + 1).map(k => `- ${k.number} "${k.key}" (${state(k)})`)
+    return say(`I want to discuss premise ${p.number} "${p.key}" (${state(p)}) of the goal "${x.key}" (state ${x.state}).`
+      + (parts.length ? ` It holds when ${(p.op ?? 'and').toUpperCase() === 'OR' ? 'any' : 'all'} of its parts hold:\n${parts.join('\n')}` : '')
+      + `\nRead it with its parts (hwai state:get "${p.key}" --state-id ${x.state} --depth 2), then help me decide what to do next.`)
+  }
+  // a press on Home's map: the goal's page with that step picked; before joining, what that page would put in the chat
+  const pressMap = (y: GoalInfo, n: string) => {
+    const p = n === y.number ? undefined : y.nodes.find(q => q.number === n), ws = y.waits.filter(w => w.on === n)
+    return !free ? showGoal(y, p?.number) : () => !p ? talkGoal(y) : ws.length && !locked(y) ? unblockDraft($, y, ws) : talkStep(y, p)
+  }
   const viewGoal = async (x: GoalInfo) => {
     if (!viewKnows(x.state)) await loadGoals($, c, x.state)
     if (!(await openView($, x.state, x.key))) $.ui.toast('Could not open it in a browser')
@@ -3222,14 +3240,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const me = a.faces.find(f => f.alias === 'me')
     if (!me) return
     const sid = me.stateId, live = me.goals.filter(y => !y.proposed)
-    const toFeeds = (add: boolean) => async () => {
-      // before joining, a feed is chosen right here, over the map
-      if (add && free) return a.addFeed ? set($, { addFeed: false, addPick: null, addTrust: null, addFilter: '' }) : openChooser($)
+    const shut = { addFeed: false, addPick: null, addTrust: null, addFilter: '' }
+    const add = async () => { await set($, { homeFeed: null }); await (a.addFeed ? set($, shut) : openChooser($)) }
+    // a feed opens on ~me's FEEDS; before joining, its own box opens right here
+    const toFeed = (f: string) => async () => {
+      if (free) return set($, { ...shut, homeFeed: a.homeFeed === f ? null : f })
       await openFaceAt($, c, 'me'); const o = (await read($, app)).propsOpen ?? []
-      if (add) await openChooser($)
-      await set($, { faceTab: 'feeds', addFeed: add, propsOpen: [...new Set([...o, shutKey('feeds', 'me')])] })
+      await set($, { faceTab: 'feeds', propsOpen: [...new Set([...o, shutKey('feeds', 'me')])] })
     }
-    // the feeds, as many as fit, then ALL; when the next one syncs; how many agents are at work
+    // the feeds, as many as fit, then ... for the rest; when the next one syncs; how many agents are at work
     const on = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
     const reading = on.filter(f => f.status === 'running'), ats = on.flatMap(f => f.at ? [f.at] : []), at = Math.min(...ats)
     const left = Math.round((at - Date.now()) / 60_000)
@@ -3243,24 +3262,29 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : first && on.some(f => f.summary) ? `Synced just now. ${on.find(f => f.summary)!.summary}` : reading.length ? `Reading ${reading[0]!.title}${reading.length > 1 ? ` and ${reading.length - 1} more` : ''}`
       : !ats.length ? '' : left <= 0 ? 'sync due' : `sync in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
     const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? g(`${AGENT} ${n} at work`, TASKS[0]) : []
-    // + waits for the first goal on the map; with no feed at all it is the only way to one
-    const line: Row = [...sp(2), ...(live.length || !on.length || a.addFeed ? [...btn('home-add-feed', a.addFeed && free ? '✕' : '+', false, toFeeds(true), 'Add a feed'), ...sp(1)] : [])]
+    // ADD FEED waits for the first goal on the map; with no feed at all it is the only way to one
+    const line: Row = [...sp(2), ...(live.length || !on.length || a.addFeed ? [...btn('home-add-feed', 'Add feed', false, add, 'Add a feed'), ...sp(1)] : [])]
     const room = C - 4 - width(work) - len(status), names = on.map(f => f.title.toUpperCase())
     const wide = (k: number) => width(line) + names.slice(0, k).reduce((s, t) => s + len(t) + 3, 0) + (k < names.length ? 6 : 0)
     let k = names.length
     while (k > 0 && wide(k) > room) k--
-    on.slice(0, k).forEach((f, i) => line.push(...btn(`home-feed-${f.feed}`, names[i]!, false, toFeeds(false), `${f.title}, on your FEEDS tab`), ...sp(1)))
-    if (k < on.length) line.push(...muted('home-feeds', 'All', toFeeds(false)), ...sp(1))
+    const feedOf = (f: FeedRow): Row => btn(`home-feed-${f.feed}`, f.title.toUpperCase(), false, toFeed(f.feed), free ? f.title : `${f.title}, on your FEEDS tab`)
+    for (const f of on.slice(0, k)) line.push(...feedOf(f), ...sp(1))
+    if (k < on.length) line.push(...muted('home-feeds', '...', async () => { await set($, { homeFeeds: !a.homeFeeds }) }).map(x => ({ ...x, name: a.homeFeeds ? 'Fewer feeds' : 'All feeds' })), ...sp(1))
     const S = Math.max(2, Math.min(12, Math.floor((room - width(line) - 6) / 4) - 1))
     const bar: Row = first && making ? [...[0, 1, 2, 3].flatMap(i => [...progress(S, ph > i ? 1 : ph === i ? (now?.pct ?? 0) : 0, tick, ph === i), ...sp(1)]), ...sp(1)] : []
-    out.push([], right([...line, ...bar, ...g(clip(status, Math.max(8, room - width(line) - width(bar) + len(status))), first && broke && !making ? K.alert : K.dim)], [...work, ...sp(2)], C), [...sp(2), ...g(rp('─', C - 4), K.line)])
-    // the feed chooser, over the map
-    const over2 = (rows: Row[]): Row[] => {
-      if (!a.addFeed || !free) return rows
-      const b = chooser(), h = b.reduce((q, x) => q + rowH(x), 0)
-      return h > rows.length ? b : over(rows, b, 0, Math.floor((rows.length - h) / 2), C)
+    out.push([], right([...line, ...bar, ...g(clip(status, Math.max(8, room - width(line) - width(bar) + len(status))), first && broke && !making ? K.alert : K.dim)], [...work, ...sp(2)], C))
+    // what was opened from it: with ... the feeds that did not fit, on as many rows as they need; ADD FEED, or a feed's
+    // box. It sits above the line, and pushes the map and all below it down
+    const rest: Row[] = []
+    if (a.homeFeeds) for (const f of on.slice(k)) {
+      const b = feedOf(f), last = rest[rest.length - 1]
+      if (last && width(last) + 1 + width(b) <= C - 2) last.push(...sp(1), ...b); else rest.push([...sp(2), ...b])
     }
-
+    const drop = a.addFeed ? [[], ...noteLines(a.addPick ? 'Each feed has its own trust. Your comfort level matters to us.' : 'Add as many feeds as you like. Each one brings more of your world onto the map.', C), [], ...chooser(), []]
+      : free && a.homeFeed ? on.filter(f => f.feed === a.homeFeed).flatMap(f => [[], ...feedBox(f)]) : []
+    const over0 = out.length + 1
+    out.push(...rest.flatMap((r): Row[] => [[], r]), ...drop, [...sp(2), ...g(rp('─', C - 4), K.line)])
     // what waits: one entry, small or opened with MORE. A step cleared stays off until it changes
     const put = a.homeSkipped ?? []
     const all = hopper({ goals: me.goals, changes: sid ? a.changes?.[sid] ?? [] : [], steps: (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
@@ -3276,7 +3300,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const note = homeNote({ e: n1, open: !!n1 && a.homeOpen === n1.id, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
       reading: making ? now?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, looking: !a.moved || Date.now() - a.moved < 10 * 60_000, begun,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
-    const said = !a.feedsLoaded || !goalsRead(sid) ? [] : a.addFeed && free ? noteLines(a.addPick ? 'Each feed has its own trust. Your comfort level matters to us.' : 'Add as many feeds as you like. Each one brings more of your world onto the map.', C) : note ? noteLines(note, C) : []
+    const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(note, C) : []
     const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2, all.length > 1) : own ? ownGoal(C - 2) : []
     // the line under the map: the note, and in its place what is under the pointer on the map, with its number
     const slot: Row[] = said.length || !live.length ? said : [[]]
@@ -3284,7 +3308,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
 
     // the map takes what is left
     // (with no goal there is no map: the first goals need only the room they take)
-    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - out.length - low.length - (live.length ? 4 : 3)), W = C
+    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - (live.length ? 4 : 3)), W = C
     const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
     const z0 = a.homeZoom ?? 1, map = tapestry(goals, tick, { w: W, h: H }, z0)
     if (!goals.length) {
@@ -3294,7 +3318,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
       const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? found : ''
       const lines = noteLines(say, C).map(r => r.map(x => x.fg ? { ...x, fg: K.bright } : x)), y = Math.floor((H - lines.length + 1) / 2)
-      out.push(...over2(Array.from({ length: H + 1 }, (_, i) => lines[i - y] ?? [])))
+      out.push(...Array.from({ length: H + 1 }, (_, i) => lines[i - y] ?? []))
     } else {
       const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
       const v: View = a.homeAt ? clampView(map, W, H, a.homeAt) : viewOn(map, W, H, biggest)
@@ -3331,13 +3355,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           else {
             if (!lights.has(y)) lights.set(y, lightsOf(y))
             seen.set(stepScope(y.state, n), { y, n })
-            row.push(stepCell({ text: t, bold: z.bold, sprite: z.sprite }, { state: y.state, n, k: `hm-${y.state}-${n}-${i}-${x}`, name: `${n} ${y.nodes.find(q => q.number === n)?.key ?? y.key}`, on: showGoal(y, n === y.number ? undefined : n), fg: z.color, bg: z.bg, light: lights.get(y)!(n) }))
+            row.push(stepCell({ text: t, bold: z.bold, sprite: z.sprite }, { state: y.state, n, k: `hm-${y.state}-${n}-${i}-${x}`, name: `${n} ${y.nodes.find(q => q.number === n)?.key ?? y.key}`, on: pressMap(y, n), fg: z.color, bg: z.bg, light: lights.get(y)!(n) }))
           }
           x = q
         }
         return row
       })
-      out.push(...over2(drawn))
+      out.push(...drawn)
       // as many lines as the note has, and the blank one after it
       const most = slot.length + (box1.length ? 1 : 0), says = (text: string, mark: Row): Row[] => {
         const ls = wrap(text, Math.min(104, W - 8)), cut = ls.length > most ? [...ls.slice(0, most - 1), clip(ls.slice(most - 1).join(' '), Math.min(104, W - 8))] : ls
@@ -3851,14 +3875,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       return { z: nz, x: Math.round((v.x + mw / 2) * r - mw / 2), y: Math.round((v.y + mh / 2) * r - mh / 2) }
     })
     const panning = zm.z > 1
-    const discuss = async () => {
-      const f = await fillChat($, { text: `I want to discuss the goal "${x.key}" (state ${x.state}).`, act: 'discuss' })
-      if (!f.isFilled) $.ui.toast('Could not reach the chat box')
-    }
     const by = (dx: number, dy: number) => () => view(v => ({ ...v, x: v.x + dx, y: v.y + dy })), px = Math.ceil(mw / 4), py = Math.ceil(mh / 4)
     out.push([], mapRow(VW, 3, '', { out: panning && (() => zoomTo(zm.z / 1.5)), in: zm.z < 4 && (() => zoomTo(zm.z * 1.5)), fit: panning && (() => view(() => ({ z: 1, x: 0, y: 0 }))),
       left: panning && zm.x > 0 && by(-px, 0), up: panning && zm.y > 0 && by(0, -py), down: panning && zm.y < ZH - mh && by(0, py), right: panning && zm.x < ZW - mw && by(px, 0) },
-      [...btn('view-goal', '◔ View', false, () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-goal', 'Chat', discuss)]))
+      [...btn('view-goal', '◔ View', false, () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-goal', 'Chat', () => talkGoal(x))]))
     out.push([])
     const drawn = drawBlocks(x.nodes, ZW, ZH, { selected: a.selected, window: { x0: zm.x, y0: zm.y, w: mw, h: mh }, tick }).lines
     // zoomed in, the view is the window as it stands; at fit, empty rows above and below are trimmed
@@ -3951,16 +3971,6 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           rows.push(right([], [...g(`Blocked on ${kind}  `, K.wait), ...unblockBtn('unblock-premise', discuss), ...sp(1)], VW - 4))  // the box's full inside: the button ends one cell from its line
         }
         else {
-          // Discuss puts the premise and its parts in the chat box, for the person to talk through with their agent
-          const talk = async () => {
-            const state = (n: BlockNode) => (n.truth === 'proved' ? 'done' : n.truth === 'waits' ? 'blocked' : n.truth === 'waiting' ? 'waiting' : 'open')
-            const parts = kids.map(k => `- ${k.number} "${k.key}" (${state(k)})`)
-            const text = `I want to discuss premise ${p.number} "${p.key}" (${state(p)}) of the goal "${x.key}" (state ${x.state}).`
-              + (parts.length ? ` It holds when ${(p.op ?? 'and').toUpperCase() === 'OR' ? 'any' : 'all'} of its parts hold:\n${parts.join('\n')}` : '')
-              + `\nRead it with its parts (hwai state:get "${p.key}" --state-id ${x.state} --depth 2), then help me decide what to do next.`
-            const f = await fillChat($, { text, act: 'discuss' })
-            if (!f.isFilled) $.ui.toast('Could not reach the chat box')
-          }
           // Task hands an open premise that waits on nobody to the agent in this chat: the message names it,
           // and the agent claims it, does it, and gives it back for review. A tasked one shows who has it
           const held = x.active.find(t => t.on === p.number)
@@ -3981,7 +3991,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           const acts: Row = p.truth === 'proved' ? []
             : held ? [...g(`Tasked to ${held.who}  `, held.color), ...btn('release-premise', 'Release', false, release), ...sp(2)]
             : [...btn('task-premise', `${AGENT} Task`, false, task, 'Task', false, K.ink, nextTaskColor(x.state)), ...sp(2)]
-          rows.push(right([], [...acts, ...agentBtn('discuss-premise', 'Chat', talk), ...sp(1)], VW - 4))
+          rows.push(right([], [...acts, ...agentBtn('discuss-premise', 'Chat', () => talkStep(x, p)), ...sp(1)], VW - 4))
         }
         out.push([])
         out.push(...box(rows, VW - 2, waits ? K.wait : K.line, g(waits ? ' PREMISE BLOCKED ' : p.truth === 'waiting' ? ' PREMISE WAITING ' : ' PREMISE ', waits ? K.wait : K.dim, true), xBtn('close-premise', async () => { await set($, { selected: null }) }, waits ? K.ink : undefined, waits ? K.wait : undefined)).map(r => [...sp(1), ...r]))
