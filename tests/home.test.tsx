@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, NEXT, chosenOf, draw, goalsOf, openFaceAt } from '../hooks/app'
+import { APP0, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -43,7 +43,7 @@ test('SKIP goes on to the next, in the agent\'s order, and round again; MORE ope
   expect((await page(at({ homeSkipped: ['step:the oven is chosen', 'goal:The garden feeds us'] }))).includes('a walk every evening')).toBe(true)
   expect((await page(at({ homeSkipped: ['step:the oven is chosen', 'goal:The garden feeds us', 'prp:prp_1'] }))).includes('Choose the oven')).toBe(true)
   const open = await page(at({ homeOpen: 'goal:The garden feeds us' }))
-  expect(['You wrote about seeds three times.', ' CLEAR '].every(t => open.includes(t)) && !open.includes(' MORE ') && !open.includes(' LESS ')).toBe(true)
+  expect(['You wrote about seeds three times.', 'CREATE GOAL', ' REJECT ', ' ᗣ CHAT ', ' ACCEPT '].every(t => open.includes(t)) && !open.includes(' MORE ') && !open.includes(' LESS ')).toBe(true)
   expect((await page(at({ homeOpen: 'prp:gone' }))).includes('Choose the oven')).toBe(true)      // what was open is gone: the next one
 })
 test('CLEAR on a step takes it off Home, for good unless the step changes; its goal keeps it', async () => {
@@ -73,6 +73,22 @@ test('a face closed, HOME shows no feeds of its own, and reads ~me\'s again', as
   Object.assign($, { process: { run: async (x: any) => { ran.push(JSON.stringify(x)); return { exitCode: 1, stdout: '', stderr: '' } } }, store: { get: async () => undefined, set: async () => ({}) } })
   await openFaceAt($, {} as any, null)
   expect([w.a.openFace, w.a.feeds, w.a.feedsLoaded]).toEqual([null, [], false])
+})
+test('a task and an offer can be taken from the small box; opened, they are rejected, discussed or taken', async () => {
+  const none = { goals: [], next: {}, waiting: [] }
+  const task = change({ id: 'prp_t', kind: 'task', what: 'the oven is chosen', goal: 'the bakery is on solid ground', task: { key: 'Compare the three oven quotes', prompt: 'Read them and set them side by side' } })
+  const offer = change({ id: 'prp_o', kind: 'create_face', what: '', offer: 'A pastry chef who knows your bakery', about: 'Made from 40 recipes you sent yourself.' })
+  for (const [ch, eyebrow, take, says] of [[task, 'TASK', ' SPAWN AGENT ', '→ Read them and set them side by side'], [offer, 'CREATE FACE', ' CREATE FACE ', 'Made from 40 recipes you sent yourself.']] as const) {
+    const a = at({ ...none, changes: { fs_h: [ch] }, faces: [face([])] })
+    const keys = async (o: any) => spans(await draw(world({ ...a, ...o }).$, {} as any, 108, 'ada', 0, 48))
+    const small = await keys({}), open = await keys({ homeOpen: `prp:${ch.id}` })
+    expect(small.filter(x => ['home-skip', 'home-more', 'home-take'].includes(x.k)).map(x => x.t)).toEqual([' MORE ', take])
+    expect(open.filter(x => [`dis-${ch.id}`, `chat-${ch.id}`, `acc-${ch.id}`].includes(x.k)).map(x => x.t)).toEqual([' REJECT ', ' ᗣ CHAT ', take])
+    const text = await page({ ...a, homeOpen: `prp:${ch.id}` })
+    expect(text.includes(eyebrow) && text.includes(says)).toBe(true)
+    const btn = small.find(x => x.k === 'home-take')!
+    expect(btn.bg).toBe(eyebrow === 'TASK' ? nextTaskColor('fs_h') : open.find(x => x.k === `acc-${ch.id}`)!.bg)
+  }
 })
 test('nothing waits: only the map; and before any goal, a word in its place', async () => {
   const quiet = await page(at({ next: {}, changes: {}, faces: [face(goalsOf('fs_h', items.filter((x: any) => x.status !== 'proposed')))] }))

@@ -42,8 +42,8 @@ export type Change = { state: string; id: string; kind: string; note: string | n
   task?: { key: string; prompt: string | null }
   /** it would give the state its purpose */
   purpose?: boolean
-  /** an offer (a feed, face or team for a goal): what is offered, in a line */
-  offer?: string }
+  /** an offer (a feed, face or team for a goal): what is offered, in a line, then more about it */
+  offer?: string; about?: string }
 /** a #thing a state's premises name: where it lives (a URL or a path on this machine) */
 export type Thing = { handle: string; uri: string | null; label: string | null; keys: string[] }
 export type Wait = { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string; who?: string; from?: string
