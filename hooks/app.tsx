@@ -997,7 +997,7 @@ async function setRepoGoal($: Api, c: Ctx, feed: string, goal: { key: string; st
   await loadFeeds($, c)
 }
 // connector feeds being read, by the agent reading each: the poll marks the feed done once its agent ends
-const CONNECTOR_READS = new Map<string, string>()
+export const CONNECTOR_READS = new Map<string, string>()
 // ~me first in any list of faces; the rest keep their order
 const meFirst = <T extends { alias: string }>(fs: T[]): T[] => [...fs.filter(f => f.alias === 'me'), ...fs.filter(f => f.alias !== 'me')]
 async function readConnector($: Api, c: Ctx, feed: string) {
@@ -2549,8 +2549,16 @@ export async function enterApp($: Api, c: Ctx) {
   if (page === 'home') void loadHome($, c).then(() => loadFeeds($, c)).then(() => pullDue($, c))
   if (page === 'feeds') { void loadFeeds($, c); void openChooser($) }
 }
-// a slow look every few seconds while a page that changes on its own shows
+// a slow look every few seconds while a page that changes on its own shows: one at a time, for two at once
+// each act on what the other has not finished. One still going after two minutes no longer holds the next
+let LOOKING = 0
 export async function poll($: Api, c: Ctx) {
+  const t = Date.now()
+  if (t - LOOKING < 120_000) return
+  LOOKING = t
+  try { await look($, c) } finally { if (LOOKING === t) LOOKING = 0 }
+}
+async function look($: Api, c: Ctx) {
   {
     const x = await read($, app), want = pageFor(x)
     if (x.page !== want) {
@@ -2582,10 +2590,13 @@ export async function poll($: Api, c: Ctx) {
   }
   // the goal mapper: once it is no longer running, the flag goes, the goals are read again, and a pull
   // that finished meanwhile gets its own mapping (the flag was never cleared, so only the first sync ever mapped)
-  const m = await read($, app)
-  if (m.mapping && m.stateId) { const r = await checkGoals($, c, m.stateId); if (r) await set($, { goals: r.goals }) }
-  // while the goal agent is being started it has no id yet: that is not an agent that ended
-  if (m.mapping && !mapping) {
+  const m0 = await read($, app)
+  if (m0.mapping && m0.stateId) { const r = await checkGoals($, c, m0.stateId); if (r) await set($, { goals: r.goals }) }
+  // while the goal agent is being started (or about to be) it has no id yet: that is not an agent that ended. The
+  // page is read again after the wait above, in which one may have started: judged by the page from before it, it
+  // looked ended, and a second one was started beside it, proposing the same goals in other words
+  const starting = () => mapping || PREMAPPED, before = starting(), m = await read($, app)
+  if (m.mapping && !before && !starting()) {
     // the agent is over only once it says so (completed, failed, killed), or once it is missing from two looks
     // in a row: an agent between turns is idle, and a list can briefly lack one. Ending it early dropped the bar
     // and, with a feed waiting, started a second goal writer on the same state
