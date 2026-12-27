@@ -148,3 +148,5 @@ export const alongAt = (way: readonly Spot[], t: number): number => {
   return way.length - 1
 }
 export const SPREAD_MS = 700
+/** a goal takes longer to build than a step to take its colour */
+export const BUILD_MS = 1300

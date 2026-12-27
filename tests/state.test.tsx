@@ -10,7 +10,7 @@ test('the first screen: a grown map fills its room, and its line keeps ... when 
     expect(m.every(l => [...l].length <= w)).toBe(true)
     expect(m.join('').trim().length > 40).toBe(true)
   }
-  expect(words(exampleLine(70))[0]!.includes(' ... ')).toBe(true)
+  expect(words(exampleLine(70))[1]!.includes(' ... ')).toBe(true)
 })
 test("Home's one line follows what happened, and is quiet once the map has grown", () => {
   const n: Now = { live: 0, found: 0, rejected: 0, failed: null, reading: null, from: 'Gmail', work: 0, looking: true, begun: false, compiling: false, working: null }

@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
-import { launch, lively, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
+import { launch, lively, withTaken, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -307,7 +307,7 @@ test('SPAWN AGENT: its ghost goes from the button to its step, which takes its c
   clearWeather()
   const t0 = Date.now() + 2e7, key = 'somebody opens every morning'
   const ch = change({ id: 'prp_9', kind: 'task', goal: 'The bakery on Elm Street is thriving', what: key, task: { key, prompt: 'ask three people' } }), next = { fs_h: { picks: [], order: [{ proposal: 'prp_9' }] } }
-  const calm = await drawAt(at({ changes: { fs_h: [ch] }, next }), t0), box = flat(calm).split('\n').findIndex(l => l.includes('SPAWN AGENT')); launch(ch as any, t0)
+  const calm = await drawAt(at({ changes: { fs_h: [ch] }, next }), t0), box = flat(calm).split('\n').findIndex(l => l.includes('SPAWN AGENT')); launch('acc-prp_9', 'fs_h', key, false, t0)
   const tasked = items.map((x: any) => x.key === key ? { ...x, tasked_to: { author: '3rdi' } } : x.tasked_to ? { ...x, tasked_to: null } : x), a = at({ changes: { fs_h: [] }, next, faces: [face(goalsOf('fs_h', tasked))] })
   const hue = goalsOf('fs_h', tasked)[0]!.nodes.find((n: any) => n.key === key)!.color!
   const seen = async (now: number) => { const rs = await drawAt(a, now), ls = flat(rs).split('\n'); return { rows: ls, step: spans(rs).filter(x => x.k?.startsWith('hm-') && (x.fg === hue || x.bg === hue)).length, ghost: rs.map((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === hue)).lastIndexOf(true) } }
@@ -337,4 +337,30 @@ test('the button of a feed that syncs breathes, or ... when it is behind it; the
     expect(await bg(rest, 0)).toBe(await bg(rest, 900))
     await drawAt(at(), t0 + 1000)
   }
+})
+const born = [...items, P(null, 'two rows are dug', { parent: 'The garden feeds us', status: 'proposed' }), P(null, 'the seeds are bought', { parent: 'The garden feeds us', status: 'proposed' })]
+test('an accepted goal is on the map at once with its parts, numbered after the others; nothing else changes', () => {
+  const was = JSON.stringify(born), xs = withTaken(new Set(['The garden feeds us']), born as any), g4 = goalsOf('fs_h', xs).find(y => y.key === 'The garden feeds us')!
+  expect([g4.proposed, g4.number, g4.nodes.map(n => n.number)]).toEqual([false, '4', ['4', '4.1', '4.2']])
+  expect([JSON.stringify(born) === was, withTaken(undefined, born as any) === born, withTaken(new Set(['nothing']), born as any).length]).toEqual([true, true, born.length])
+})
+test("CREATE GOAL: ACCEPT lets a ghost go, which builds the goal where it lands; until then it is not there", async () => {
+  clearWeather()
+  const t0 = Date.now() + 6e7, key = 'The garden feeds us', none = { changes: { fs_h: [] }, next: { fs_h: { picks: [], order: [] } } }, btn = `spawn-fs_h-${key}`
+  const calm = await drawAt(at({ ...none, faces: [face(goalsOf('fs_h', born as any))] }), t0), row = calm.findIndex((r: any) => r.some((x: any) => x.k === btn))
+  expect(row).toBeGreaterThan(0)
+  launch(btn, 'fs_h', key, true, t0)
+  const a = at({ ...none, faces: [face(goalsOf('fs_h', withTaken(new Set([key]), born as any)))] })
+  const see = async (ms: number) => { const rs = await drawAt(a, t0 + ms); return { ghost: rs.findIndex((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === '#c8ff37')), goal: spans(rs).filter(x => x.k?.startsWith('hm-fs_h-4.')).length, box: rs.findIndex((r: any) => r.some((x: any) => x.k?.startsWith(btn))), text: flat(rs) } }
+  const one = await see(50), mid = await see(900), end = await see(9000)
+  expect([one.ghost, one.box, one.goal]).toEqual([row, row, 0])
+  expect([mid.ghost < row && mid.ghost > 0, mid.box, mid.goal]).toEqual([true, row, 0])
+  expect([end.ghost, end.box, end.goal > 0, end.text.includes('The garden')]).toEqual([-1, -1, true, true])
+})
+test('it rains while a feed is read, not while the goals are written', async () => {
+  clearWeather()
+  const t0 = Date.now() + 8e7, a = at({ mapping: true, mappingId: 'x', changes: { fs_h: [] } })
+  for (let k = 0; k < 20; k++) await drawAt(a, t0 + k * 100)
+  const p = flat(await drawAt(a, t0 + 2000))
+  expect([lively(t0 + 2000), p.includes('syncing'), p.includes('sync in')]).toEqual([false, false, true])
 })
