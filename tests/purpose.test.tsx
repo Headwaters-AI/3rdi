@@ -73,9 +73,9 @@ test('what helps most: the choice while it stands, the calculated order otherwis
   expect(chosenOf([P('9', NEXT, { value: JSON.stringify({ base: 't', picks: [PICK, { key: 'no words' }] }) })] as any)).toEqual({ base: 't', picks: [PICK], order: [PICK, { key: 'no words' }] })
   expect([chosenOf([P('9', NEXT, { value: 'not json' })] as any), chosenOf([])]).toEqual([null, null])
 })
-test("a face's box says its trust by its name; opened, its card says it instead", async () => {
+test("a living face's box has a heart by its name; opened, its card says how much instead", async () => {
   const faces = [{ ...face('me', goalsOf('fs_x', state())), trust: 'some' }]
-  expect((await page(home({ faces }))).includes('═ ~me ♥ ◐ ═')).toBe(true)
+  expect((await page(home({ faces }))).includes('═ ~me ♥ ═')).toBe(true)
   const open = await page(home({ faces, openFace: 'me' }))
   expect(open.includes('═ ~me ═') && open.split('♥ ◐').length === 2).toBe(true)
 })
@@ -94,14 +94,12 @@ test("a box says shared or public in blue after its plain name, its line blue wh
     expect(text.includes(word) && !text.includes('@bo')).toBe(true)
   }
 })
-test('where trust is not a button the heart is grey and how much white; none stays grey', async () => {
-  for (const [trust, mark, fg] of [['none', '○', '#a4a8aa'], ['some', '◐', '#eef1f2'], ['full', '●', '#eef1f2']] as const) {
+test('in the list of faces a living face has a white heart, on its box and its card; any other has none', async () => {
+  for (const [trust, n] of [['none', 0], ['some', 2], ['full', 2]] as const) {
     const faces = [{ ...face('me', goalsOf('fs_x', state())), trust }, { ...face('soprano'), trust }]
     const rs = await draw({ state: { get: async () => ({ value: home({ faces }), version: 1 }), set: async () => ({}) } } as any, {} as any, 96, 'ada', 0)
     const spans = (x: any[]): any[] => x.flatMap(r => r.flatMap((y: any) => y.block ? spans(y.block.rows) : [y]))
-    const all = spans(rs)
-    expect(all.filter(x => x.t === mark).map(x => x.fg)).toEqual([fg, fg])      // the box and the card
-    expect(all.filter(x => x.t === '♥ ').map(x => x.fg)).toEqual(['#a4a8aa', '#a4a8aa'])
+    expect(spans(rs).filter(x => x.t.includes('♥')).map(x => x.fg)).toEqual(Array(n).fill('#eef1f2'))
   }
 })
 test("on FACES a purpose stands under the face's name, its goals answer the pointer in its place, and NEW comes after the map", async () => {

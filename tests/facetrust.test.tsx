@@ -79,17 +79,17 @@ test('a long name shows two lines, the second ending in …; the whole name is t
   const rows = await draw({ state: { get: async () => ({ value: { ...a, editing: 'name' }, version: 1 }), set: async () => ({}) } } as any, {} as any, 70, 'ada', 0)
   expect(JSON.stringify(rows).includes(name)).toBe(true)
 })
-test('in the list of faces each card says trust in plain grey and has no share; a long name goes on below it and the card keeps its height', async () => {
+test('in the list of faces a living face has a heart, one that is not has none, and no card has share; a long name goes on below it and the card keeps its height', async () => {
   const f = (alias: string, trust?: string) => ({ alias, name: alias, specialty: 'counting', stateId: null, shared: [], goals: [], trust })
   const a = { ...APP0, page: 'home', filter: 'faces', stage: 4, faces: [f('me', 'full'), f('ada', 'none'), f('a-very-long-name-for-a-face', 'some'), f('unread')] }
   const p = await page(a, 120), ls = p.split('\n')
   const drawn = JSON.stringify(await draw({ state: { get: async () => ({ value: a, version: 1 }), set: async () => ({}) } } as any, {} as any, 120, 'ada', 0))
   expect(drawn.includes('"name":"Trust"')).toBe(false)                   // not a button
   const row = ls[at(p, '~me')]!
-  expect(row.includes('♥ ●') && row.includes('♥ ○') && row.includes('♥ ◐')).toBe(true)
+  expect(/[○◐●]/.test(row)).toBe(false)
   expect(p.includes('↥')).toBe(false)
-  expect(row.split('♥').length - 1).toBe(3)                             // the face not read yet has none
-  expect(row.includes('~a-very-long-nam') && !row.includes('face ') && ls[at(p, '~me') + 1]!.includes('-face')).toBe(true)
+  expect(row.split('♥').length - 1).toBe(2)                             // some and full; not none, nor the one not read yet
+  expect(row.includes('~a-very-long-na') && !row.includes('face ') && ls[at(p, '~me') + 1]!.includes('-face')).toBe(true)
 })
 test("a feed's trust is a cog and how much, never the face's heart; its box ticks the level chosen", async () => {
   const feed = { feed: 'connector:claude_ai_Gmail', title: 'Gmail', blurb: '', problem: null, status: 'done', phase: 3, pct: 0, note: '', goals: 'settle', mode: 'read', modes: ['read'] }

@@ -3682,8 +3682,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     set($, { faceBox: a.faceBox === b ? null : b, ...(a.share ? { share: { ...a.share, open: false } } : {}) })
   // a face's trust as a sign: the heart and how much (nothing until it is known).
   const trustSign = (t?: string) => t ? `${HEART} ${TRUST_MARK[t] ?? TRUST_MARK.none}` : ''
-  // the same in words' place, not to press: the heart in grey, how much in white so it stands out (○ stays grey)
-  const trustText = (t: string | undefined, fg: string): Row => t ? [...g(`${HEART} `, fg), ...g(TRUST_MARK[t] ?? TRUST_MARK.none!, t === 'some' || t === 'full' ? K.white : fg), ...sp(1)] : []
+  // in the list of faces, not to press: a heart on a face that is living (some or full), nothing on one that is not
+  const liveHeart = (t?: string): Row => t === 'some' || t === 'full' ? g(`${HEART} `, K.white) : []
   // on an opened face, under its fidelity: trust and SHARE, each opening its box under the card
   const faceBtns = (f: FaceInfo, canShare: boolean): Row[] => {
     const trust = trustSign(a.face?.trust ?? f.trust)
@@ -4869,7 +4869,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (plus) rows.push(cut([]))
     for (let i = 0; i < 4; i++) rows.push(cr(g(spec[i] ?? '', V.fg, true)))
     const mineNow = scope ? scope.mine : a.faces.some(x => x.alias === f.alias)
-    rows.push(cr([]), ...cardFoot(f.alias, CW, V.fg, V.bg, mineNow ? trustText(f.trust, V.bg === K.face ? K.text : V.fg) : []))
+    rows.push(cr([]), ...cardFoot(f.alias, CW, V.fg, V.bg, mineNow ? liveHeart(f.trust) : []))
     return rows
   }
   if (!a.faces.length) out.push([], [...sp(3), ...g('Loading your faces…', K.dark)])
@@ -5050,7 +5050,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // who else can see it, in blue after its name; public, its line and buttons are blue too
     const vis = visNow(a, f), edge = vis === 'public' ? K.share : K.face, onEdge = vis === 'public' ? K.ink : K.faceText
     const title: Row = [...g(` ~${f.alias} `, K.faceText, true),
-      ...(faceOpen ? [] : trustText(f.trust, K.text)), ...(vis === 'private' ? [] : g(`${vis} `, K.share))]
+      ...(faceOpen ? [] : liveHeart(f.trust)), ...(vis === 'private' ? [] : g(`${vis} `, K.share))]
     const inner: Row[] = []
     const keep = out.length
     if (isOpen) {
