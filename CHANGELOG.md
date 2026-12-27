@@ -2,6 +2,12 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.20.1
+
+- An accepted goal is made on the map bite by bite: its ghost goes over the goal's place row by row, one way and then back, and turns the clouds into what the goal has there.
+- An agent at work is seen to move: its ghost takes about two steps a second over all of its step's color.
+- The first screen makes its goals the same way. A goal's agents then come down and color their steps, and only then does the next goal begin. ↺ plays it again.
+
 ## 0.20.0
 
 - A sync is seen on Home's map: each feed that syncs rains from its own button, the drops ripple the clouds, and the clouds they leave are others. Its button breathes meanwhile. It rains only while a feed is read, not while the goals are written. When a sync finds something for a goal, the last drops fall on it and it glows. Beside the feeds it says how many are syncing.

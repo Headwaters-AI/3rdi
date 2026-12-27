@@ -38,7 +38,7 @@ const parentOf = (n: string) => (n.includes('.') ? n.slice(0, n.lastIndexOf('.')
 
 // the ghost of a task walks its task's cells like pac-man: one step to the nearest cell not yet eaten (so over to the
 // next island once this one is done), and round again. A figure is two cells wide, and so is its step
-export const WALK_TICKS = 9
+export const WALK_TICKS = 2 // about half a second: it must be seen to move
 // each ghost steps at a moment of its own, not all of them at once
 const late = (name: string) => [...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % WALK_TICKS, 0)
 const WALKS = new Map<string, [number, number][]>()

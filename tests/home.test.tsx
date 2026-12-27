@@ -352,7 +352,7 @@ test("CREATE GOAL: ACCEPT lets a ghost go, which builds the goal where it lands;
   launch(btn, 'fs_h', key, true, t0)
   const a = at({ ...none, faces: [face(goalsOf('fs_h', withTaken(new Set([key]), born as any)))] })
   const see = async (ms: number) => { const rs = await drawAt(a, t0 + ms); return { ghost: rs.findIndex((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === '#c8ff37')), goal: spans(rs).filter(x => x.k?.startsWith('hm-fs_h-4.')).length, box: rs.findIndex((r: any) => r.some((x: any) => x.k?.startsWith(btn))), text: flat(rs) } }
-  const one = await see(50), mid = await see(900), end = await see(9000)
+  const one = await see(50), mid = await see(900), end = await see(16000)
   expect([one.ghost, one.box, one.goal]).toEqual([row, row, 0])
   expect([mid.ghost < row && mid.ghost > 0, mid.box, mid.goal]).toEqual([true, row, 0])
   expect([end.ghost, end.box, end.goal > 0, end.text.includes('The garden')]).toEqual([-1, -1, true, true])
@@ -413,4 +413,26 @@ test('rain changes no size: the page has the same rows, the map at the same plac
     expect(await shape({}, { status: 'running' })).toEqual(idle)
     expect(await shape({ mapping: true, mappingId: 'x' })).toEqual(idle)
   }
+})
+test('an accepted goal is typed onto the map: row by row, one way and then back, and nothing below the ghost is there yet', async () => {
+  clearWeather()
+  const t0 = Date.now() + 9.5e8, key = 'The garden feeds us', none = { changes: { fs_h: [] }, next: { fs_h: { picks: [], order: [] } } }, btn = `spawn-fs_h-${key}`
+  await drawAt(at({ ...none, faces: [face(goalsOf('fs_h', born as any))] }), t0)
+  launch(btn, 'fs_h', key, true, t0)
+  const a = at({ ...none, faces: [face(goalsOf('fs_h', withTaken(new Set([key]), born as any)))] })
+  const see = async (ms: number) => {
+    const rs: any[] = await drawAt(a, t0 + ms)
+    let ghost: number[] | null = null; const cells: number[] = []
+    rs.forEach((r, y) => { let x = 0; for (const s of r) { if (s.reveals) continue; if (/^[ᗣᗧ] $/.test(s.t) && s.fg === '#c8ff37') ghost = [y, x]; if (s.k?.startsWith('hm-fs_h-4.') || s.t.includes('garden')) cells.push(y); x += [...s.t].length } })
+    return { ghost: ghost as number[] | null, low: Math.max(-1, ...cells), cells: cells.length }
+  }
+  await see(50)
+  const log: Awaited<ReturnType<typeof see>>[] = []
+  for (let ms = 3100; ms < 40_000; ms += 180) { const x = await see(ms); log.push(x); if (!x.ghost) break }
+  const on = log.filter(x => x.ghost)
+  expect([on.length > 15, log[log.length - 1]!.ghost, lively(t0 + 41_000)]).toEqual([true, null, false])
+  for (let i = 1; i < on.length; i++) expect(on[i]!.ghost![0]! >= on[i - 1]!.ghost![0]! && on[i]!.low <= on[i]!.ghost![0]!).toBe(true)
+  // it goes both ways
+  const ways = new Set(on.slice(1).flatMap((x, i) => x.ghost![0] === on[i]!.ghost![0] ? [Math.sign(x.ghost![1]! - on[i]!.ghost![1]!)] : []))
+  expect([ways.has(1), ways.has(-1)]).toEqual([true, true])
 })
