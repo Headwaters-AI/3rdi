@@ -389,3 +389,28 @@ test('↺ stands last beside the feeds and syncs every one that can be', async (
   const busy = await rowsOf(at({ feeds: [feed('Gmail', { status: 'running' })] }))
   expect([flat(busy).includes(' ↺ '), spans(busy).some(x => x.k === 'home-sync-all')]).toEqual([true, false])
 })
+test('a feed that could not be read says so on its button, and the time is that of the next read', async () => {
+  const look = (rs: any, k: string) => spans(rs).find(x => x.k === k)!.fg
+  const rs = await rowsOf(at({ feeds: [feed('Gmail', { failed: true, note: 'It gave no answer.' }), feed('Signal')] }))
+  expect(look(rs, 'home-feed-gmail')).not.toBe(look(rs, 'home-feed-signal'))
+  expect(flat(rs).includes(' in 4h32m')).toBe(true)
+  // the reason takes the place of what the marks mean, on as many rows
+  for (const cols of [52, 80, 108]) {
+    const ill = (o: any) => page(at({ next: { fs_h: { picks: [], order: [] } }, changes: { fs_h: [] }, feeds: [feed('Gmail', o), feed('Signal')], faces: [face(goalsOf('fs_h', (items as any[]).filter((x: any) => x.status !== 'proposed') as any))] }), cols)
+    const well = await ill({}), sick = await ill({ failed: true, note: `The model gave no answer: ${'it is busy '.repeat(20)}` })
+    expect([well.includes('tasked'), sick.includes('tasked'), sick.includes('Gmail could not be read'), sick.split('\n').length === well.split('\n').length]).toEqual([true, false, true, true])
+    expect(Math.max(...sick.split('\n').map(l => [...l].length))).toBeLessThanOrEqual(cols)
+  }
+  const names = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma', 'Outlook', 'Messages', 'Notes', 'Linear', 'Drive']
+  const far = await draw(world(at({ feeds: names.map(t => feed(t, t === 'Drive' ? { failed: true } : {})) })).$, {} as any, 80, 'ada', 0, 48)
+  expect(look(far, 'home-feeds')).toBe(look(rs, 'home-feed-gmail'))
+})
+test('rain changes no size: the page has the same rows, the map at the same place, idle, syncing and writing goals', async () => {
+  const names = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma', 'Outlook', 'Messages', 'Notes', 'Linear', 'Drive']
+  for (const n of [2, 12]) for (const homeFeeds of [false, true]) for (const cols of [60, 80, 108]) {
+    const shape = async (o: any, f: any = {}) => { clearWeather(); const l = flat(await rowsOf(at({ homeFeeds, feeds: names.slice(0, n).map((t, i) => feed(t, i < 2 ? f : {})), ...o }), cols)).split('\n'); return l.map(x => x.replace(/[\u2800-\u28ff]/g, ' ').trimEnd()).slice(mapAt(l.join('\n').slice(0)) > 0 ? l.findIndex(x => /[\u2801-\u28ff]{3}/.test(x)) : 0) }
+    const idle = await shape({})
+    expect(await shape({}, { status: 'running' })).toEqual(idle)
+    expect(await shape({ mapping: true, mappingId: 'x' })).toEqual(idle)
+  }
+})

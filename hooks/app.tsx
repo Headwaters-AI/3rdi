@@ -77,7 +77,7 @@ function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, {
 // whatever brings the person back to Home, its feeds are as they first were: ADD FEED, ... and a feed's box closed
 const onHome = (a: App) => a.page === 'home' && !a.open && !a.openFace && !a.newFace && !a.search && (isFree(a) || homeView(a) === 'home')
 const homeAnew = (was: App, now: App, f: Partial<App>): App => onHome(now) && (!onHome(was) || f.filter === 'home')
-  ? { ...now, addFeed: false, addPick: null, addTrust: null, addFilter: '', homeFeed: null, homeFeeds: false } : now
+  ? { ...now, addFeed: false, addPick: null, addTrust: null, addFilter: '', homeFeed: null, homeFeeds: false, modePick: null } : now
 async function setupStage($: Api, c: Ctx): Promise<number | null> {
   const sid = await ensureState($, c)
   if (!sid) return null
@@ -148,16 +148,34 @@ async function openUrl($: Api, url: string) {
   if (!(await tryOpen(['open', url]) || await tryOpen(['xdg-open', url]))) $.ui.toast('Could not open a browser: copy the link instead')
 }
 async function copyUrl($: Api, url: string) { const r = await $.ui.copy({ text: url }); $.ui.toast(r.isCopied ? 'Link copied' : 'Could not copy the link') }
-const FAILED_AT = new Map<string, number>()
+// a feed whose last read failed: when and why. Kept with the account's state, so a reload neither forgets the reason nor
+// tries it again at once: by itself it is tried again after an hour
+const FAILED = new Map<string, { at: number; note: string }>(), RETRY = 3600_000
+let FAILED_OF: string | null = null
+const failKey = (sid: string) => `feed-failed:${sid}`
+async function readFailed($: Api, sid: string | null) {
+  if (!sid || FAILED_OF === sid) return
+  const kept = await $.store.get(failKey(sid)) as Record<string, { at: number; note: string }> | undefined
+  FAILED_OF = sid; FAILED.clear()
+  for (const [f, x] of Object.entries(kept ?? {})) FAILED.set(f, x)
+}
+async function keepFailed($: Api) {
+  const sid = (await read($, app)).stateId
+  if (sid) { FAILED_OF = sid; await $.store.set(failKey(sid), Object.fromEntries(FAILED)) }
+}
 async function setFeed($: Api, feed: string, f: Partial<FeedRow>) {
   // a read that failed says so until it is dismissed or read again, and is not tried again by itself for an hour
-  if (f.status === 'error') { f = { failed: true, ...f }; FAILED_AT.set(feed, Date.now()) }
+  if (f.status === 'error') { f = { failed: true, ...f }; FAILED.set(feed, { at: Date.now(), note: clean(f.note ?? '') }); await keepFailed($).catch(() => undefined) }
+  // its reason dismissed, it is gone for good
+  if (f.note === '' && FAILED.get(feed)?.note) { FAILED.set(feed, { ...FAILED.get(feed)!, note: '' }); await keepFailed($).catch(() => undefined) }
   if (typeof f.note === 'string') f = { failed: false, ...f, note: clean(f.note) }
   await update($, app, a => ({ ...a, feeds: a.feeds.map(x => (x.feed === feed ? { ...x, ...f } : x)) }))
   await syncLine($)
 }
 // the status line under the chat: the feeds reading now, and nothing once none is
 async function syncLine($: Api) {
+  // with 3rdI's pane open the feeds say it there: a line that came and went under the chat took a row from the map
+  if ((await Promise.resolve().then(() => $.ui.panes()).catch(() => [])).some(p => p.id === '3rdi' && p.isShown)) { $.ui.status(undefined); return }
   const on = (await read($, app)).feeds.filter(x => x.status === 'running')
   $.ui.status(on.length ? `∴ syncing ${on.map(x => `${x.title}${x.pct > 0 && x.pct < 1 ? ` ${Math.round(x.pct * 100)}%` : ''}`).join(', ')}` : undefined)
 }
@@ -167,6 +185,7 @@ const brought = (f: FeedRow) => f.status === 'done' && (f.found ?? f.hits ?? 1) 
 // after it, the bar showed full for a moment and then fell back to the start of goal-writing
 async function feedDone($: Api, feed: string) {
   CHECKED.set(feed, Date.now())
+  if (FAILED.delete(feed)) await keepFailed($).catch(() => undefined)
   await update($, app, a => {
     const last = !!a.stateId && !mapping && !a.mapping && !a.feeds.some(x => x.feed !== feed && x.status === 'running')
     if (last) PREMAPPED = true
@@ -788,6 +807,7 @@ export async function loadFeeds($: Api, c: Ctx) {
   const [l, s] = await Promise.all([hwai($, ['feed:list']), hwai($, ['feed:status', '--face', await who($)])])
   if (!l.ok) { await set($, { error: l.error }); return }
   await set($, { feedsLoaded: true })
+  await readFailed($, (await read($, app)).stateId).catch(() => undefined)
   // a feed whose only lack is its sign-in ("run hwai feed:connect <feed>") is what CONNECT does: offer it,
   // never "not readable here"
   const all = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[]; each?: string }[] | undefined) ?? []
@@ -827,7 +847,7 @@ export async function loadFeeds($: Api, c: Ctx) {
       status: conn ? (conn.disabled ? 'disabled' : conn.last_pull ? 'done' : 'connected') : 'new', phase: conn?.last_pull ? 3 : 0, pct: 0,
       // the last sync's summary stays; when it syncs next shows beside the buttons
       summary: old?.summary, bears: old?.bears, hits: old?.found ?? old?.hits ?? conn?.counts?.evidence,
-      ...(old?.failed ? { note: old.note, failed: true } : { note: conn?.disabled ? DISABLED_NOTE : old?.summary ?? '' }),   // an error stays until it is dismissed
+      ...(old?.failed ? { note: old.note, failed: true } : !old && conn && !conn.disabled && FAILED.get(f.feed)?.note ? { note: FAILED.get(f.feed)!.note, failed: true } : { note: conn?.disabled ? DISABLED_NOTE : old?.summary ?? '' }),   // an error stays until it is dismissed
       // due: its sync has lapsed, or it was connected and never read
       due: !!conn && !conn.disabled && (!conn.last_pull || nextSync(nextAt(f.feed, conn)) === 'Sync due.'),
     }
@@ -2577,13 +2597,27 @@ async function repoAnswer($: Api, c: Ctx, yes: boolean) {
 async function syncNow($: Api, c: Ctx, feed: string) {
   if (running.has(feed)) return
   holdTime(feed, (await read($, app)).feeds.find(f => f.feed === feed)?.at)
-  const had = FAILED_AT.get(feed)
-  try { await pull($, c, feed) } finally { if (had === undefined) FAILED_AT.delete(feed); else FAILED_AT.set(feed, had) }
+  const had = FAILED.get(feed)
+  await pull($, c, feed)
+  const now = FAILED.get(feed)
+  if (now) { FAILED.set(feed, { ...now, at: had?.at ?? 0 }); await keepFailed($).catch(() => undefined) }
 }
 // what ↺ on Home syncs: every connected feed, but one being read, one switched off, and one whose sign-in has ended
 const canSync = (f: FeedRow) => ['done', 'connected', 'error', 'paused'].includes(f.status) && !/sign-in|feed:connect/i.test(f.note)
+// when a feed is read next by itself: at its time, and one that failed no sooner than an hour after
+const turnOf = (f: FeedRow) => Math.max(f.due ? 0 : f.at ?? Infinity, FAILED.has(f.feed) ? FAILED.get(f.feed)!.at + RETRY : 0)
+const isDue = (f: FeedRow, now = Date.now()) => (f.status === 'done' || f.status === 'connected') && !running.has(f.feed) && turnOf(f) <= now
+let DUE_AT = 0
+// with the pane open a sync starts when its time comes, not at the next five-minute look; the feeds are read again
+// first, as another session may have synced them
+async function startDue($: Api, c: Ctx) {
+  const a = await read($, app)
+  if (a.stage < STAGES || (a.openFace ?? 'me') !== 'me' || Date.now() - DUE_AT < 60_000 || !a.feeds.some(f => isDue(f))) return
+  DUE_AT = Date.now()
+  await loadFeeds($, c); await pullDue($, c)
+}
 async function pullDue($: Api, c: Ctx) {
-  for (const f of (await read($, app)).feeds) if (f.due && (f.status === 'done' || f.status === 'connected') && !running.has(f.feed) && Date.now() - (FAILED_AT.get(f.feed) ?? 0) > 3600_000) { HELD.delete(f.feed); void pull($, c, f.feed) }
+  for (const f of (await read($, app)).feeds) if (isDue(f)) { HELD.delete(f.feed); void pull($, c, f.feed) }
 }
 export async function background($: Api, c: Ctx, paneShown: boolean) {
   const a = await read($, app)
@@ -2777,6 +2811,7 @@ async function look($: Api, c: Ctx) {
       if (want === 'feeds') { void loadFeeds($, c); void openChooser($) }
       if (want === 'home') void loadHome($, c)
     }
+    void startDue($, c).catch(() => undefined)
     // paid elsewhere, or first asked here
     if (Date.now() - FREE_AT > 10 * 60_000) void loadFree($)
     if (x.page === 'join') { await checkPaid($, c); return }
@@ -3453,7 +3488,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     // the feeds, as many as fit, then ... for the rest; when the next one syncs; how many agents are at work
     const on = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
-    const reading = on.filter(f => f.status === 'running'), ats = on.flatMap(f => f.at ? [f.at] : []), at = Math.min(...ats)
+    const reading = on.filter(f => f.status === 'running'), ats = on.filter(f => f.status !== 'disabled').map(turnOf).filter(Number.isFinite), at = Math.min(...ats)
     const left = Math.round((at - Date.now()) / 60_000)
     const broke = on.find(f => f.status === 'error' || f.failed)
     // until the first goals are on the map, the line follows the first sync: its bar, then what it read
@@ -3474,7 +3509,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // one that syncs breathes in the colour of its rain; so does ... for one behind it
     const wetBtn = (r: Row): Row => { const k = breath(now); return r.map(x => ({ ...x, fg: mix(K.text, '#ffffff', k), bg: mix(K.field, WET, 0.12 + 0.3 * k) })) }
     const raw = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), free ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
-    const feeds = raw.map((r, i) => syncs.has(on[i]!.feed) ? wetBtn(r) : r)
+    // one that could not be read is in the colour of errors, and so is ... for one behind it: pressed, it says why
+    const bad = (f: FeedRow) => f.status === 'error' || !!f.failed, badBtn = (r: Row): Row => r.map(x => ({ ...x, fg: K.alert }))
+    const feeds = raw.map((r, i) => syncs.has(on[i]!.feed) ? wetBtn(r) : bad(on[i]!) ? badBtn(r) : r)
     const flip = (label: string, name: string) => quiet('home-feeds', label, name, async () => { await set($, { homeFeeds: !a.homeFeeds }) })
     // ↺ syncs them all now; it rests while each is being read
     const able = a.feeds.filter(canSync), again: Row[] = !live.length || !on.length ? [] : [able.length ? quiet('home-sync-all', '↺', 'Sync all feeds now', async () => { await Promise.all(able.map(f => syncNow($, c, f.feed).catch(() => undefined))) }) : g(' ↺ ', K.dark, true, K.field)]
@@ -3484,7 +3521,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     let k = on.length
     while (k > 0 && wide([...adds, ...feeds.slice(0, k), ...(k < on.length ? [flip('...', '')] : []), ...again]) > room - beside) k--
     const more = k < on.length, rows: Row[] = [[...sp(2)]], places = new Map<string, { x: number; w: number }>()
-    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds'), ...again] : [...adds, ...feeds.slice(0, k), ...(more ? [on.slice(k).some(f => syncs.has(f.feed)) ? wetBtn(flip('...', 'All feeds')) : flip('...', 'All feeds')] : []), ...again]) {
+    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds'), ...again] : [...adds, ...feeds.slice(0, k), ...(more ? [(on.slice(k).some(f => syncs.has(f.feed)) ? wetBtn : on.slice(k).some(bad) ? badBtn : (r: Row) => r)(flip('...', 'All feeds'))] : []), ...again]) {
       const last = rows[rows.length - 1]!
       if (width(last) > 2 && width(last) + 1 + width(b) > C - 2) rows.push([...sp(2), ...b]); else last.push(...(width(last) > 2 ? sp(1) : []), ...b)
       places.set(b.find(x => x.k)?.k ?? '', { x: width(rows[rows.length - 1]!) - width(b), w: width(b) })
@@ -3524,7 +3561,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(note, C) : []
     const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
     // the line under the map: the note, or with nothing to say what the map's marks mean; and in its place what is under the pointer on the map, with its number
-    const slot: Row[] = said.length || !live.length ? said : mapKey(C).map(l => mid(l, C))
+    // a feed that could not be read takes the marks' place, on as many rows as they have: the map does not move
+    const ill = on.filter(f => (f.status === 'error' || f.failed) && f.note), key0 = mapKey(C).map(l => mid(l, C))
+    const why = ill.length ? wrap(`${ill.length > 2 ? `${ill.length} feeds` : ill.map(f => f.title).join(' and ')} could not be read: ${ill[0]!.note}`, C - 6) : []
+    const sick = key0.map((_, i): Row => why[i] ? mid(g(i === key0.length - 1 && why.length > key0.length ? clip(`${why[i]} …`, C - 4) : why[i]!, K.alert), C) : [])
+    const slot: Row[] = said.length || !live.length ? said : ill.length ? sick : key0
     const low0: Row[] = [...slot, ...(slot.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
     // a flight that found no way in time, or is over, gives the page back
     if (FLIGHT && (FLIGHT.state !== sid || (FLIGHT.t0 === undefined ? now - FLIGHT.asked > 1500 : now - FLIGHT.t0 > FLIGHT.ms! + spreadOf(FLIGHT)))) FLIGHT = null
