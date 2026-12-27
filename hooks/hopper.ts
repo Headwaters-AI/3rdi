@@ -1,0 +1,65 @@
+// What waits for the person's word on one state, in the order Home shows it: one at a time, the first at the
+// bottom of the map until it is accepted or dismissed (#2840). Home, the yellow number and a face's N NEW all
+// read this list, so they never disagree. Pure: nothing here reads or writes anything.
+import type { Change, GoalInfo, Help } from '../types'
+
+export type Eyebrow = 'CREATE GOAL' | 'UPDATE GOAL' | 'EXPAND GOAL' | 'DEFINE PURPOSE' | 'UNBLOCK' | 'TASK'
+  | 'CONNECT FEED' | 'AWAKEN ~ME' | 'UPDATE FACE' | 'CREATE FACE' | 'CREATE TEAM'
+export type Entry = {
+  /** the same between two reads, so what is open stays open */
+  id: string
+  eyebrow: Eyebrow
+  /** what it says, in a line */
+  line: string
+  /** accepting it opens JOIN: the account has never paid, and this needs a plan or credits */
+  paid: boolean
+  goal?: GoalInfo; change?: Change; help?: Help
+}
+/** one place in the agent's ranking ("what helps most now"): a step, a proposal or a proposed goal */
+export type Pick = { key?: string; proposal?: string; goal?: string }
+export type Hold = {
+  goals: readonly GoalInfo[]; changes: readonly Change[]; steps: readonly Help[]; picks: readonly Pick[]
+  /** what 3rdI itself offers (awakening ~me): it comes first among what the agent did not rank */
+  own?: readonly Entry[]
+  /** the one goal a never-paid account works on, null before it is chosen; undefined for an account that paid */
+  working?: string | null
+  /** an agent has finished a task here: from then on, what is free and what needs a plan take turns */
+  begun?: boolean
+  /** the entry the person has open: it stays where it is, whatever the ranking says */
+  open?: string | null
+}
+
+const OFFER: Record<string, Eyebrow> = { connect_feed: 'CONNECT FEED', create_face: 'CREATE FACE', update_face: 'UPDATE FACE', create_team: 'CREATE TEAM' }
+// what needs a plan whatever goal it is about: it changes several goals, or runs on our side
+const ALWAYS_PAID = new Set<Eyebrow>(['EXPAND GOAL', 'DEFINE PURPOSE', 'AWAKEN ~ME', 'UPDATE FACE', 'CREATE FACE', 'CREATE TEAM'])
+const ALWAYS_FREE = new Set<Eyebrow>(['CREATE GOAL', 'CONNECT FEED'])
+
+export const eyebrowOf = (ch: Change): Eyebrow => ch.purpose ? 'DEFINE PURPOSE' : ch.broad ? 'EXPAND GOAL' : ch.task ? 'TASK'
+  : OFFER[ch.kind] ?? (ch.kind === 'new_goal' ? 'CREATE GOAL' : 'UPDATE GOAL')
+
+/** would accepting it open JOIN? `goal`: the goal it is in */
+export const needsPlan = (e: Eyebrow, goal: string | null | undefined, working: string | null | undefined): boolean =>
+  working !== undefined && !ALWAYS_FREE.has(e) && (ALWAYS_PAID.has(e) || (working !== null && !!goal && goal !== working))
+
+/** free and paid in turn, a free one first, each kind in its own order; once one runs out the other goes on */
+const inTurn = (xs: Entry[]): Entry[] => {
+  const free = xs.filter(x => !x.paid), paid = xs.filter(x => x.paid)
+  return Array.from({ length: Math.max(free.length, paid.length) }, (_, i) => [free[i], paid[i]]).flat().filter((x): x is Entry => !!x)
+}
+
+export function hopper(h: Hold): Entry[] {
+  const goalOfStep = (k: string) => h.goals.find(g => !g.proposed && g.waits.some(w => w.what === k))?.key
+  const proposed = h.goals.filter(g => g.proposed).map((g): Entry => ({ id: `goal:${g.key}`, eyebrow: 'CREATE GOAL', line: g.key, paid: false, goal: g }))
+  const changes = h.changes.filter(c => c.applies).map((c): Entry => {
+    const e = eyebrowOf(c)
+    return { id: `prp:${c.id}`, eyebrow: e, line: c.offer ?? c.broad?.into ?? c.task?.key ?? c.what, paid: needsPlan(e, c.goal, h.working), change: c }
+  })
+  const steps = h.steps.map((s): Entry => ({ id: `step:${s.key}`, eyebrow: 'UNBLOCK', line: s.do, paid: needsPlan('UNBLOCK', goalOfStep(s.key), h.working), help: s }))
+  const all = new Map([...(h.own ?? []), ...proposed, ...changes, ...steps].map(e => [e.id, e]))
+  const ranked = h.picks.map(p => all.get(p.proposal ? `prp:${p.proposal}` : p.goal ? `goal:${p.goal}` : `step:${p.key ?? ''}`)).filter((e): e is Entry => !!e)
+  // a Set keeps the first place each has: the agent's ranking, then the rest as they came
+  let out = [...new Set([...ranked, ...all.values()])]
+  if (h.working !== undefined) out = h.begun ? inTurn(out) : [...out.filter(e => !e.paid), ...out.filter(e => e.paid)]
+  const open = h.open ? out.find(e => e.id === h.open) : undefined
+  return open ? [open, ...out.filter(e => e !== open)] : out
+}

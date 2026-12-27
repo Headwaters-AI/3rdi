@@ -5,6 +5,8 @@ import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks } from './blocks'
+import { hopper, type Entry, type Pick as Ranked } from './hopper'
+import { clampView, tapestry, viewOn, windowOf, type Cell, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
@@ -692,6 +694,7 @@ export async function loadFeeds($: Api, c: Ctx) {
     // the server says which feeds are connected: only a pull still running here, or a skip, outlives it
     const next = conn && !conn.disabled && conn.last_pull ? nextSync(nextAt(f.feed, conn)) : undefined
     const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'], goals: goalsOf(f.feed), next, goal: conn?.goal ?? null,
+      at: conn && !conn.disabled ? nextAt(f.feed, conn) : null,
       ...(typeof conn?.every_seconds === 'number' ? { every: conn.every_seconds } : {}) }
     if (old && (old.status === 'running' || old.status === 'skipped' || (old.status === 'paused' && conn))) return { ...old, ...m, problem: f.problem }
     return {
@@ -1617,10 +1620,19 @@ export async function checkGoals($: Api, c: Ctx, stateId: string): Promise<Goals
   RESTS.set(stateId, Infinity)
   try { return await loadGoals($, c, stateId) } finally { RESTS.set(stateId, Date.now() + 2 * (Date.now() - t0)) }
 }
+// only an account that has never paid has `working_goal`: the goal it works on, or null before one is chosen
+async function keepWorking($: Api, sid: string, data: Record<string, unknown> | null) {
+  const one = data && 'working_goal' in data ? (data.working_goal as string | null) ?? null : undefined
+  if ((await read($, app)).working?.[sid] === one) return
+  await update($, app, x => {
+    const { [sid]: _, ...rest } = x.working ?? {}
+    return { ...x, working: one === undefined ? rest : { ...rest, [sid]: one } }
+  })
+}
 /** A state's goals, or null when they could not be read: the caller keeps what it shows. */
 export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals | null> {
   const n = ++READ_N
-  const items = itemsOf(await hwai($, ['state:get', '--state-id', stateId]))
+  const got = await hwai($, ['state:get', '--state-id', stateId]), items = itemsOf(got)
   const last = NEWEST.get(stateId)
   if (last && last.n > n) return last.v
   if (!items) return null
@@ -1628,6 +1640,7 @@ export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals 
   const asks = items.filter(x => (x as { await?: string | null }).await && x.status !== 'verified').length
   const v = { goals: goalsOf(stateId, items), done, asks }
   NEWEST.set(stateId, { n, v })
+  void keepWorking($, stateId, got.data).catch(() => undefined)
   await viewRead($, stateId, items, [...v.goals.filter(x => x.goals), ...eachGoal(v.goals)])
   void loadNext($, stateId, items, v.goals).catch(() => undefined)
   return v
@@ -1635,13 +1648,14 @@ export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals 
 // ---- what helps most now: the few steps worth asking the person for (#2825). An agent's choice is a premise in the
 // state, so every computer shows the same; without one, the order `hwai state:leverage` works out
 export const NEXT = 'what helps most now'
-type Chosen = { through?: string; base?: string; picks: Help[] }
+type Chosen = { through?: string; base?: string; picks: Help[]; order: Ranked[] }
 export const chosenOf = (items: readonly Item[]): Chosen | null => {
   const v = items.find(x => x.type === 'premise' && x.key === NEXT)?.value
   try {
     const c = (typeof v === 'string' ? JSON.parse(v) : v) as Partial<Chosen> | undefined
     if (!c || !Array.isArray(c.picks)) return null
-    return { ...c, picks: c.picks.filter(x => !!x && [x.key, x.do, x.frees].every(y => typeof y === 'string' && y.trim())) }
+    // the whole ranking, proposals and proposed goals too; picks: the steps of it, as NEXT STEPS shows them
+    return { ...c, order: (c.picks as Ranked[]).filter(x => !!x && [x.key, x.proposal, x.goal].some(y => typeof y === 'string')), picks: c.picks.filter(x => !!x && [x.key, x.do, x.frees].every(y => typeof y === 'string' && y.trim())) }
   } catch { return null }
 }
 const waitsOf = (gs: readonly GoalInfo[]) => new Set(gs.filter(x => !x.proposed).flatMap(x => x.waits.map(w => w.what)))
@@ -1651,15 +1665,16 @@ async function loadNext($: Api, sid: string, items: readonly Item[], goals: Goal
   const c = chosenOf(items), on = waitsOf(goals)
   await viewNext($, sid, helpsMost((await read($, app)).next?.[sid], goals))   // what is known, on the page at once
   // a choice stands while any of it is still to do, or when the choice was that nothing is worth asking for
-  if (c && (!c.picks.length || c.picks.some(x => on.has(x.key)))) return keepNext($, sid, goals, { picks: c.picks })
-  if (!on.size) return keepNext($, sid, goals, {})
+  if (c && (!c.picks.length || c.picks.some(x => on.has(x.key)))) return keepNext($, sid, goals, { picks: c.picks, order: c.order })
+  const order = c ? { order: c.order } : {}
+  if (!on.size) return keepNext($, sid, goals, order)
   const stamp = `${latest(goals)} ${on.size}`
   if (WEIGHED.get(sid) === stamp) return
   WEIGHED.set(sid, stamp)
   const l = await hwai($, ['state:leverage', '--state-id', sid, '--limit', '8'])
-  await keepNext($, sid, goals, l.ok && Array.isArray(l.data?.asks) ? { asks: l.data.asks as Ask[] } : {})
+  await keepNext($, sid, goals, l.ok && Array.isArray(l.data?.asks) ? { asks: l.data.asks as Ask[], ...order } : order)
 }
-async function keepNext($: Api, sid: string, goals: GoalInfo[], v: { picks?: Help[]; asks?: Ask[] }) {
+async function keepNext($: Api, sid: string, goals: GoalInfo[], v: { picks?: Help[]; asks?: Ask[]; order?: Ranked[] }) {
   if (JSON.stringify((await read($, app)).next?.[sid] ?? {}) === JSON.stringify(v)) return
   await update($, app, x => ({ ...x, next: { ...(x.next ?? {}), [sid]: v } }))
   await viewNext($, sid, helpsMost(v, goals))
@@ -1671,9 +1686,11 @@ const askWords = (x: Ask): Help => ({ key: x.key, do: x.key,
     : x.closes.length ? `“${x.closes.at(-1)}” is then true.`
     : x.goals.length ? `Brings “${x.goals[0]!.key}” closer.` : 'Settles it for good.' })
 /** at most three, best first, each still blocked on the person; null when nothing is known yet */
-export const helpsMost = (n: { picks?: Help[]; asks?: Ask[] } | undefined, goals: readonly GoalInfo[]): Help[] | null => {
+export const helpsMost = (n: { picks?: Help[]; asks?: Ask[] } | undefined, goals: readonly GoalInfo[]): Help[] | null => stepsLeft(n, goals)?.slice(0, 3) ?? null
+/** all of them */
+const stepsLeft = (n: { picks?: Help[]; asks?: Ask[] } | undefined, goals: readonly GoalInfo[]): Help[] | null => {
   const on = waitsOf(goals), all = n?.picks ?? n?.asks?.map(askWords)
-  return all ? all.filter(x => on.has(x.key)).slice(0, 3) : null
+  return all ? all.filter(x => on.has(x.key)) : null
 }
 const KIND: Record<string, string> = { document: 'note', thread: 'thread' }
 // the media a document can be (hwai media:list), read once
@@ -1896,6 +1913,7 @@ async function readHome($: Api, c: Ctx) {
     }
   }))
   await set($, { faces })
+  if (!(await read($, app)).openFace) void loadFeeds($, c)   // the feeds line on HOME is ~me's
   void loadTeams($, c, faces)
   // only a whole read says what is new: a face that failed to load would come back as news
   // what waits on the person comes from the inbox, one call; it says on its own what is new
@@ -2510,7 +2528,7 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds', 'goals', 'face']
 // set-up never goes back a step: a set-up page shows the step reached. Drawing only reads, so draw shows
 // that page and the next poll stores it (and loads what it needs)
 const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage >= STAGES ? 'home' : SETUP_PAGES[x.stage]!) : x.page
-export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number): Promise<Row[]> {
+export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40): Promise<Row[]> {
   TICK = tick
   EDITOR_ROWS = null
   const a0 = await read($, app)
@@ -2534,6 +2552,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     : btn('account', `@${who ?? '…'}`, false, async () => { await set($, { prev: a.page }); await go('account')() }, `Account @${who ?? ''}`, true)
   const setupDone = a.stage >= STAGES
   const atHome = a.page === 'home' && !a.open && !a.openFace && !a.newFace
+  // how many proposals wait for ~me, on yellow: opens them all on FACES. None, no number
+  const waitingNow = (): Row => {
+    const me = a.faces.find(f => f.alias === 'me')
+    const n = me ? me.goals.filter(y => y.proposed).length + (me.stateId ? a.changes?.[me.stateId] ?? [] : []).length : 0
+    return !n ? [] : [...btn('waiting', String(n), false, async () => {
+      await set($, { filter: 'faces', page: 'home', open: null, openFace: null, openSource: null, newPick: null, newFace: false, search: null, propsOpen: [...new Set([...(a.propsOpen ?? []), 'me'])] })
+    }, `${n} proposal${n === 1 ? '' : 's'} for ~me`, false, K.ink, K.wait), ...sp(1)]
+  }
   // the top row: in set-up only the account; after it, the filter at the left, then home and the account
   const top: Row = setupDone
     // home and its view are one button at the far left (∴, 3rdI's mark, the view, ▽): bright on home itself, dim once a face,
@@ -2542,12 +2568,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         // ' ∴ ' lights with whichever of FACES and TEAMS is under the pointer (FACES takes no space of its own before it)
         // both drawn dim; the one under the pointer and the ∴ light dark on bright. The terminal inverts the button
         // under the pointer, so its lit colours are given inverted (bright on dark) to show as dark on bright
-        ? [{ t: ' ∴ ', fg: K.dim, follow: ['hv-faces', 'hv-teams'], litBy: { 'hv-faces': { fg: K.bg, bg: K.bright }, 'hv-teams': { fg: K.bg, bg: K.bright } } },
-          ...(['faces', 'teams'] as const).flatMap(f => [
-          ...link(`f-${f}`, f === 'faces' ? 'FACES ' : ` ${f.toUpperCase()} `, K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
+        ? [{ t: ' ∴ ', fg: K.dim, follow: ['hv-home', 'hv-faces', 'hv-teams'], litBy: { 'hv-home': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright }, 'hv-teams': { fg: K.bg, bg: K.bright } } },
+          ...(['home', 'faces', 'teams'] as const).flatMap(f => [
+          ...link(`f-${f}`, f === 'home' ? 'HOME ' : ` ${f.toUpperCase()} `, K.dim, async () => { if (f === 'home') void loadFeeds($, c); await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
             .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
         : link('top-filter', ` ∴ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
-      [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...btn('new', 'New', false, async () => { await set($, { newPick: a.newPick ? null : { kind: 'pick' }, newFace: false, page: 'home', open: null, openFace: null, error: null }) }, 'Make a face, a goal or a team', false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
+      [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...waitingNow(), ...btn('new', 'New', false, async () => { await set($, { newPick: a.newPick ? null : { kind: 'pick' }, newFace: false, page: 'home', open: null, openFace: null, error: null }) }, 'Make a face, a goal or a team', false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
     : right([], [...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
   // a newer CLI or 3rdI: a banner at the top of Home with UPDATE; Later puts it away until a newer one comes
@@ -3026,6 +3052,89 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (small) for (const l of wrap(small, iw)) rows.push([...sp(lead), ...g(l, K.dark)])
     })
     return rows
+  }
+  // ---- HOME (#2840): ~me's feeds on one line, all its goals on one map, and at the bottom the one thing that waits
+  // for the person's word. It stays until they accept or clear it; SKIP puts it at the end of the line
+  const homeSect = () => {
+    const me = a.faces.find(f => f.alias === 'me')
+    if (!me) return
+    const sid = me.stateId, live = me.goals.filter(y => !y.proposed)
+    const toFeeds = (add: boolean) => async () => { await openFaceAt($, c, 'me'); await set($, { faceTab: 'feeds', addFeed: add }) }
+    // the feeds, as many as fit, then ALL; when the next one syncs; how many agents are at work
+    const on = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
+    const reading = on.filter(f => f.status === 'running'), ats = on.flatMap(f => f.at ? [f.at] : []), at = Math.min(...ats)
+    const left = Math.round((at - Date.now()) / 60_000)
+    const status = !a.feedsLoaded ? 'Loading your feeds…' : !on.length ? 'No feed yet' : reading.length ? `Reading ${reading[0]!.title}${reading.length > 1 ? ` and ${reading.length - 1} more` : ''}`
+      : !ats.length ? '' : left <= 0 ? 'sync due' : `sync in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
+    const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? g(`${AGENT} ${n} at work`, TASKS[0]) : []
+    const line: Row = [...sp(2), ...btn('home-add-feed', '+', false, toFeeds(true), 'Add a feed'), ...sp(1)]
+    const room = C - 4 - width(work) - len(status), names = on.map(f => f.title.toUpperCase())
+    const wide = (k: number) => width(line) + names.slice(0, k).reduce((s, t) => s + len(t) + 3, 0) + (k < names.length ? 6 : 0)
+    let k = names.length
+    while (k > 0 && wide(k) > room) k--
+    on.slice(0, k).forEach((f, i) => line.push(...btn(`home-feed-${f.feed}`, names[i]!, false, toFeeds(false), `${f.title}, on your FEEDS tab`), ...sp(1)))
+    if (k < on.length) line.push(...muted('home-feeds', 'All', toFeeds(false)), ...sp(1))
+    out.push([], right([...line, ...g(status, K.dim)], [...work, ...sp(2)], C), [...sp(2), ...g(rp('─', C - 4), K.line)])
+
+    // what waits: one entry, small or opened with MORE
+    const put = a.homeSkipped ?? []
+    const all = hopper({ goals: me.goals, changes: sid ? a.changes?.[sid] ?? [] : [], steps: stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? [], picks: sid ? a.next?.[sid]?.order ?? [] : [],
+      working: sid ? a.working?.[sid] : undefined, open: a.homeOpen })
+    const e = a.homeOpen && all[0]?.id === a.homeOpen ? all[0] : all.find(x => !put.includes(x.id)) ?? [...all].sort((p, q) => put.indexOf(p.id) - put.indexOf(q.id))[0]
+    const low: Row[] = e ? entryBox(e, C - 2, all.length > 1).map(r => [...sp(1), ...r]) : []
+
+    // the map takes what is left. A name written on it is cut to three lines, so the goal under the pointer is
+    // said in full on the line above
+    const H = Math.max(12, paneRows - out.length - low.length - 3), W = C
+    const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
+    const map = tapestry(goals, tick, { w: W, h: H })
+    if (!goals.length) {
+      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : 'Your goals will appear here.'
+      for (let i = 0; i <= H; i++) out.push(i === Math.floor(H / 2) ? [...sp(Math.floor((C - len(say)) / 2)), ...g(say, K.dim)] : [])
+    } else {
+      const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
+      const v: View = a.homeAt ? clampView(map, W, H, a.homeAt) : viewOn(map, W, H, biggest)
+      const goalOf = (z: Cell): GoalInfo | undefined => {
+        const y = z.goal === undefined ? undefined : goals[z.goal]
+        return y?.goals ? y.goals.find(q => z.node !== undefined && (z.node === q.number || z.node.startsWith(`${q.number}.`))) : y
+      }
+      const shown = goals.flatMap(y => y.goals ?? [y])
+      out.push([{ t: '', reveals: shown.map(y => ({ scope: goalScope(y), w: W, rows: [((t: string) => [...sp(Math.floor((W - len(t)) / 2)), ...g(t, K.bright, true)])(clip(y.key, W - 4))] })) }])
+      const pans = map.w > W || map.h > H
+      const pan = (id: string, t: string, dx: number, dy: number): Row => btn(`home-${id}`, t, false, async () => { await set($, { homeAt: clampView(map, W, H, { x: v.x + dx, y: v.y + dy }) }) }, `Move the map ${id}`)
+      const dx = Math.ceil(W / 4), dy = Math.ceil(H / 4)
+      const keys: Row[] = !pans ? [] : [[...sp(4), ...pan('up', '↑', 0, -dy), ...sp(4)], [...sp(1), ...pan('left', '←', -dx, 0), ...sp(3), ...pan('right', '→', dx, 0), ...sp(1)], [...sp(4), ...pan('down', '↓', 0, dy), ...sp(4)]]
+      windowOf(map, W, H, v).forEach((cells, i) => {
+        const row: Row = []
+        for (let x = 0; x < cells.length;) {
+          const z = cells[x]!, y = goalOf(z)
+          let t = z.text, q = x + 1
+          for (; q < cells.length; q++) { const w = cells[q]!; if (w.color !== z.color || w.bg !== z.bg || !!w.bold !== !!z.bold || !!w.sprite !== !!z.sprite || goalOf(w) !== y || (w.text === ' ') !== (z.text === ' ')) break; t += w.text }
+          const cell: Sg = { t, fg: z.color, b: z.bold, ...(z.bg ? { bg: z.bg } : {}) }
+          row.push(y && t.trim() ? { ...cell, k: `hm-${y.state}-${y.number}-${i}-${x}`, name: y.key, on: showGoal(y), scope: goalScope(y), ...litCell({ text: t, sprite: z.sprite }, z.color, z.bg, HOVER_LIT) } : cell)
+          x = q
+        }
+        out.push(keys[i] ? [...pad(row, W - width(keys[i]!) - 1), ...keys[i]!, ...sp(1)] : row)
+      })
+    }
+    out.push([], ...low)
+  }
+  // the entry at the bottom of Home: what it is and what it says, with SKIP and MORE; opened, its whole box
+  const entryBox = (e: Entry, w: number, others: boolean): Row[] => {
+    const face = ['AWAKEN ~ME', 'UPDATE FACE', 'CREATE FACE', 'CREATE TEAM'].includes(e.eyebrow)
+    const line = face ? K.face : e.eyebrow === 'TASK' && e.change ? nextTaskColor(e.change.state) : K.wait, ink = face ? K.faceText : line
+    const inner = w - 2, wt = e.help ? eachGoal(a.faces.flatMap(f => f.goals)).flatMap(y => y.waits.filter(q => q.what === e.help!.key).map(q => ({ y, q })))[0] : undefined
+    const less = async () => { await set($, { homeOpen: null, error: null }) }
+    if (a.homeOpen === e.id) {
+      if (e.goal) return [...proposalBox(e.goal, w), right([], muted('home-less', 'Less', less), w)]
+      if (e.change) return [...changeBox(e.change, w), right([], muted('home-less', 'Less', less), w)]
+      const h = e.help!, small = [h.minutes ? `${h.minutes} min` : '', h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
+      return box([pbtns(g(` ${e.eyebrow}`, ink, true), [...muted('home-less', 'Less', less), ...(wt ? [...sp(1), ...unblockBtn('home-unblock', () => unblockDraft($, wt.y, [wt.q]), `Unblock ${h.do}`)] : [])], inner), [],
+        ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(small ? ptext(small, inner, K.dim) : [])], w, line)
+    }
+    const bs: Row = [...(others ? [...muted('home-skip', 'Skip', async () => { await set($, { homeSkipped: [...(a.homeSkipped ?? []).filter(x => x !== e.id), e.id] }) }), ...sp(1)] : []),
+      ...btn('home-more', 'More', false, async () => { await set($, { homeOpen: e.id, error: null }) }, `More about ${e.line}`, false, face ? K.faceText : K.ink, line)]
+    return box([g(` ${e.eyebrow}`, ink, true), pbtns(g(` ${clip(e.line, inner - width(bs) - 4)}`, K.white, true), bs, inner)], w, line)
   }
   const goalsTab = (owner: string, all: GoalInfo[], states: (string | null)[], w: number, lead: number): Row[] => {
     const rows: Row[] = []
@@ -4577,6 +4686,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     facesFilterSect()
     if (!a.faces.some(f => passes(f, a.facesFilter))) out.push([], [...sp(4), ...g('No face matches the filter.', K.dark)])
   }
+  if (view === 'home' && !focus && !np && !a.search && !a.newFace && a.faces.length) homeSect()
   for (const f of boards) {
     const x = openGoal()
     const isOpen = x && x.state === f.stateId
@@ -4928,8 +5038,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
 let LEAVE: (() => Promise<void>) | null = null
 // what each goals filter is called on screen: a goal that is true is done
 const FNAME = { all: 'all', blocked: 'blocked', open: 'open', achieved: 'done' } as const
-// home's view; an older saved one (goals, all, open, done) reads as faces
-const homeView = (a: App) => a.filter === 'teams' ? 'teams' : 'faces'
+// home's view; an older saved one (goals, all, open, done) reads as home, the map of ~me's goals
+const homeView = (a: App) => a.filter === 'teams' || a.filter === 'faces' ? a.filter : 'home'
 const DRAFT = new Map<string, string>()
 
 // ---- search

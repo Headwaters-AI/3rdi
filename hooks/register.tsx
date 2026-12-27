@@ -1169,7 +1169,7 @@ export const register: Register = on => {
             r = await $.ui.focus({ requestId: PANE, key }).catch(x => ({ deny: String(x) }))
           }
         }
-        const drawn = await drawApp($, ctxOf(async () => { await resetApp($); await hwai($, ['account:logout']); await go('login')() }, focusTo, async () => { await update($, ringOn, () => null) }), cols, who, await read($, anim))
+        const drawn = await drawApp($, ctxOf(async () => { await resetApp($); await hwai($, ['account:logout']); await go('login')() }, focusTo, async () => { await update($, ringOn, () => null) }), cols, who, await read($, anim), rows)
         void fitEditor($, drawn.length, rows).catch(() => undefined)
         const all = paint($.ui.resolve(e), drawn, cols, await read($, ringOn), e.props.isFocused !== false)
         for (let i = drawn.length; i < rows; i++) all.push(<Box key={`f${i}`} width={cols} height={1}><Text> </Text></Box>)

@@ -83,7 +83,7 @@ function descend(byNum: Map<string, Laid>, from: Laid, q: number, levels: number
 export type Drawn = { lines: Seg[][]; arms: number; centers: Record<string, { x: number; y: number }> }
 export type Window = { x0: number; y0: number; w: number; h: number }
 
-export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { selected?: string | null; window?: Window; tick?: number } = {}): Drawn {
+export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { selected?: string | null; window?: Window; tick?: number; label?: string[]; arms?: boolean } = {}): Drawn {
   const { root, byNum, depth } = tree(nodes)
   const W = cols, H = rows * 2
   const cx = (W - 1) / 2, cy = (H - 1) / 2
@@ -120,8 +120,12 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
     cum += w
     return { g, w, ux: Math.sin(phi), uy: -Math.cos(phi), L: Lmin + (Lmax - Lmin) * Math.sqrt(w / wmax) }
   })
+  const lab = opts.label ?? [], lw = Math.max(0, ...lab.map(l => l.length)), lr = Math.round((rows - lab.length) / 2), lx = Math.round((W - lw) / 2)
+  const inBox = (x: number, y: number) => lab.length > 0 && x >= lx - 1 && x <= lx + lw && y >= 2 * lr - 1 && y <= 2 * (lr + lab.length)
   const inCore = (x: number, y: number) => {
     const dx = x - cx, dy = y - cy
+    if (inBox(x, y)) return true
+    if (lab.length && opts.arms === false) return false
     if (Math.max(Math.abs(dx), Math.abs(dy)) <= hub) return true
     return arms.some(a => { const t = dx * a.ux + dy * a.uy; return t >= 0 && t <= a.L && Math.abs(dx * a.uy - dy * a.ux) <= hw })
   }
@@ -210,6 +214,7 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
     // A pick keeps its whole branch (the premise and every premise below it; the goal's is everything) in its
     // own colours and darkens the rest of the map.
     const inBranch = (v: string) => sel != null && (sel === CORE_ID || v === sel || v.startsWith(`${sel}.`))
+    if (me === CORE_ID && inBox(x, y)) return undefined
     if (me === CORE_ID) return sel != null && sel !== CORE_ID ? DIMMED : goalColor(root.truth)
     const right = id[y]?.[x + 1], down = id[y + 1]?.[x]
     const other = (v: string | null | undefined) => v != null && v !== me && v !== CORE_ID
@@ -275,7 +280,9 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
   for (let r = win.y0; r < Math.min(rows, win.y0 + win.h); r++) {
     const line: Seg[] = []
     for (let x = win.x0; x < Math.min(W, win.x0 + win.w); x++) {
-      const o = overlay.get(`${r}:${x}`)
+      const o0 = overlay.get(`${r}:${x}`)
+      const ch = lab.length && r >= lr && r < lr + lab.length ? (() => { const l = lab[r - lr]!, at = lx + Math.floor((lw - l.length) / 2); return x >= lx - 1 && x <= lx + lw ? l[x - at] ?? ' ' : undefined })() : undefined
+      const o = ch !== undefined ? { text: ch, color: '#eef1f2', bold: true } as Seg : o0
       let seg: Seg
       if (o) seg = o
       else {

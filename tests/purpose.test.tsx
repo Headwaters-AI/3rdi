@@ -15,7 +15,7 @@ const state = (o: { feeds?: string; oven?: string } = {}) => [
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.block ? flat(x.block.rows) : x.t).join('')).join('\n')
 const page = async (a: any, cols = 96) => flat(await draw({ state: { get: async () => ({ value: a, version: 1 }), set: async () => ({}) } } as any, {} as any, cols, 'ada', 0))
 const face = (alias: string, goals: any[] = []) => ({ alias, name: alias, specialty: 'bread', stateId: goals.length ? 'fs_x' : null, shared: [], goals })
-const home = (o: any = {}) => ({ ...APP0, page: 'home', stage: 4, faces: [face('soprano'), face('me', goalsOf('fs_x', state()))], ...o })
+const home = (o: any = {}) => ({ ...APP0, page: 'home', stage: 4, filter: 'faces', faces: [face('soprano'), face('me', goalsOf('fs_x', state()))], ...o })
 
 test("a purpose is one goal with every goal under it; 3rdI's own goal is neither shown nor counted", () => {
   const [p, q, ...more] = goalsOf('fs_x', state()).sort((x, y) => Number(x.proposed) - Number(y.proposed))
@@ -28,15 +28,13 @@ test('a purpose is done when all its goals are, however old the feeds', () => {
   const p = goalsOf('fs_x', state({ oven: 'proved' })).find(x => x.purpose)!
   expect([p.achieved, p.nodes[0]!.truth]).toEqual([true, 'proved'])
 })
-test('FACES draws a face with goals in its box, then the other faces as cards; an old saved GOALS reads as FACES', async () => {
-  for (const filter of ['faces', 'goals', 'all']) {
-    const p = await page(home({ filter }))
-    expect(p.includes('∴ FACES ▽') && !p.includes('GOALS')).toBe(true)
-    expect(p.indexOf(TOP) > 0 && p.indexOf(TOP) < p.indexOf('~soprano')).toBe(true)
-    expect(p.split('~me').length).toBe(2)                 // in its box, not a card as well
-  }
+test('FACES draws a face with goals in its box, then the other faces as cards', async () => {
+  const p = await page(home())
+  expect(p.includes('∴ FACES ▽') && !p.includes('GOALS')).toBe(true)
+  expect(p.indexOf(TOP) > 0 && p.indexOf(TOP) < p.indexOf('~soprano')).toBe(true)
+  expect(p.split('~me').length).toBe(2)                 // in its box, not a card as well
   const open = await page(home({ topFilterOpen: true }))
-  expect(/∴ FACES +TEAMS /.test(open) && !open.includes('GOALS')).toBe(true)
+  expect(/∴ HOME +FACES +TEAMS /.test(open) && !open.includes('GOALS')).toBe(true)
 })
 test('a goal under a purpose opens on a map of its own', async () => {
   const p = await page(home({ openFace: 'me', open: { state: 'fs_x', number: '1.2', key: 'the oven is hot' }, selected: '1.2' }))
@@ -72,7 +70,7 @@ test('what helps most: the choice while it stands, the calculated order otherwis
   expect(helpsMost({ picks: [] }, goals)).toEqual([])
   expect([helpsMost({}, goals), helpsMost(undefined, goals)]).toEqual([null, null])
   expect(helpsMost({ asks: [{ ...key('a'), hands_over: { key: 'g', steps: 4 } }] }, goals)![0]!.frees).toBe('Your agents can then do the 4 steps left of “g”.')
-  expect(chosenOf([P('9', NEXT, { value: JSON.stringify({ base: 't', picks: [PICK, { key: 'no words' }] }) })] as any)).toEqual({ base: 't', picks: [PICK] })
+  expect(chosenOf([P('9', NEXT, { value: JSON.stringify({ base: 't', picks: [PICK, { key: 'no words' }] }) })] as any)).toEqual({ base: 't', picks: [PICK], order: [PICK, { key: 'no words' }] })
   expect([chosenOf([P('9', NEXT, { value: 'not json' })] as any), chosenOf([])]).toEqual([null, null])
 })
 test("a face's box says its trust by its name; opened, its card says it instead", async () => {
