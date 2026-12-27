@@ -6,7 +6,7 @@ import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked } from './hopper'
-import { clampView, tapestry, viewOn, windowOf, type Cell, type View } from './tapestry'
+import { clampView, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
@@ -3124,6 +3124,19 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (!viewKnows(x.state)) await loadGoals($, c, x.state)
     if (!(await openView($, x.state, x.key))) $.ui.toast('Could not open it in a browser')
   }
+  // Home's map in the browser: a purpose is one tree; with none, every goal at once
+  const viewMap = async (gs: GoalInfo[]) => {
+    if (gs.length === 1) return viewGoal(gs[0]!)
+    for (const sid of new Set(gs.map(y => y.state))) if (!viewKnows(sid)) await loadGoals($, c, sid)
+    if (!(await openView($, gs[0]!.state, null))) $.ui.toast('Could not open it in a browser')
+  }
+  // the row over a map: zoom out, in, fit, then the arrows, then what to do with it. What can do nothing now is dim
+  type Press = false | (() => unknown)
+  const mapRow = (w: number, lead: number, id: string, p: { out: Press; in: Press; fit: Press; left: Press; up: Press; down: Press; right: Press }, acts: Row): Row => {
+    const b = (k: string, t: string, on: Press, name?: string): Row => on ? btn(`${id}${k}`, t, false, on, name) : g(` ${t.toUpperCase()} `, K.dark, true, K.track)
+    return right([...sp(lead), ...b('zoom-out', '−', p.out, 'Zoom out'), ...sp(1), ...b('zoom-in', '+', p.in, 'Zoom in'), ...sp(1), ...b('zoom-fit', 'Fit', p.fit), ...sp(3),
+      ...b('pan-l', '←', p.left, 'Move the map left'), ...sp(1), ...b('pan-u', '↑', p.up, 'Move the map up'), ...sp(1), ...b('pan-d', '↓', p.down, 'Move the map down'), ...sp(1), ...b('pan-r', '→', p.right, 'Move the map right')], [...acts, ...sp(2)], w)
+  }
   // the map of a purpose's goals. Only whole goals answer the pointer: a goal lights as one, its name shows in place
   // of what the caller drew for it (see `reveals`), and pressing it opens it
   const goalScope = (y: GoalInfo) => `g-${y.state}-${y.number}`
@@ -3260,9 +3273,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // the map takes what is left. A name written on it is cut to three lines, so the goal under the pointer is
     // said in full on the line above
     // (with no goal there is no map: the first goals need only the room they take)
-    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - out.length - low.length - 3), W = C
+    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - out.length - low.length - (live.length ? 5 : 3)), W = C
     const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
-    const map = tapestry(goals, tick, { w: W, h: H })
+    const z0 = a.homeZoom ?? 1, map = tapestry(goals, tick, { w: W, h: H }, z0)
     if (!goals.length) {
       // what the sync has found, from the first find until the goals made from it are there
       const src = making ? reading.find(f => f.bears) ?? on.find(f => f.bears) : undefined, hits = making && !reading.length ? now?.found ?? now?.hits ?? 0 : 0
@@ -3279,11 +3292,23 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         return y?.goals ? y.goals.find(q => z.node !== undefined && (z.node === q.number || z.node.startsWith(`${q.number}.`))) : y
       }
       const shown = goals.flatMap(y => y.goals ?? [y])
-      out.push([{ t: '', reveals: shown.map(y => ({ scope: goalScope(y), w: W, rows: [((t: string) => [...sp(Math.floor((W - len(t)) / 2)), ...g(t, K.bright, true)])(clip(y.key, W - 4))] })) }])
+      // the map's own row, as on a goal's page: zoom, move, then VIEW and CHAT
       const pans = map.w > W || map.h > H
-      const pan = (id: string, t: string, dx: number, dy: number): Row => btn(`home-${id}`, t, false, async () => { await set($, { homeAt: clampView(map, W, H, { x: v.x + dx, y: v.y + dy }) }) }, `Move the map ${id}`)
+      const zoomTo = (z: number, whole = false) => async () => {
+        const nz = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)), t = tapestry(goals, 0, { w: W, h: H }, nz)
+        await set($, { homeZoom: nz, homeAt: whole ? null : viewOn(t, W, H, middleOf(map, W, H, v)) })
+      }
+      const move = (dx: number, dy: number) => async () => { await set($, { homeAt: clampView(map, W, H, { x: v.x + dx, y: v.y + dy }) }) }
+      const talk = async () => {
+        const one = goals.length === 1 ? goals[0]! : undefined
+        const f = await fillChat($, { text: one?.goals ? `I want to discuss my purpose, "${one.key}" (state ${one.state}), and the goals under it.` : `I want to discuss the goals on my map (state ${goals[0]!.state}).`, act: 'discuss' })
+        if (!f.isFilled) $.ui.toast('Could not reach the chat box')
+      }
       const dx = Math.ceil(W / 4), dy = Math.ceil(H / 4)
-      const keys: Row[] = !pans ? [] : [[...sp(4), ...pan('up', '↑', 0, -dy), ...sp(4)], [...sp(1), ...pan('left', '←', -dx, 0), ...sp(3), ...pan('right', '→', dx, 0), ...sp(1)], [...sp(4), ...pan('down', '↓', 0, dy), ...sp(4)]]
+      out.push([], mapRow(W, 2, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
+        left: map.w > W && v.x > 0 && move(-dx, 0), up: map.h > H && v.y > 0 && move(0, -dy), down: map.h > H && v.y < map.h - H && move(0, dy), right: map.w > W && v.x < map.w - W && move(dx, 0) },
+        [...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)]))
+      out.push([{ t: '', reveals: shown.map(y => ({ scope: goalScope(y), w: W, rows: [((t: string) => [...sp(Math.floor((W - len(t)) / 2)), ...g(t, K.bright, true)])(clip(y.key, W - 4))] })) }])
       const drawn = windowOf(map, W, H, v).map((cells, i): Row => {
         const row: Row = []
         for (let x = 0; x < cells.length;) {
@@ -3294,7 +3319,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           row.push(y && t.trim() ? { ...cell, k: `hm-${y.state}-${y.number}-${i}-${x}`, name: y.key, on: showGoal(y), scope: goalScope(y), ...litCell({ text: t, sprite: z.sprite }, z.color, z.bg, HOVER_LIT) } : cell)
           x = q
         }
-        return keys[i] ? [...pad(row, W - width(keys[i]!) - 1), ...keys[i]!, ...sp(1)] : row
+        return row
       })
       out.push(...over2(drawn))
     }
@@ -3803,18 +3828,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const nz = Math.max(1, Math.min(4, z)), r = nz / v.z
       return { z: nz, x: Math.round((v.x + mw / 2) * r - mw / 2), y: Math.round((v.y + mh / 2) * r - mh / 2) }
     })
-    const zb = (k: string, t: string, on: boolean, f: () => unknown): Row => on ? btn(k, t, false, f) : g(` ${t} `, K.dark, true, K.track)
     const panning = zm.z > 1
     const discuss = async () => {
       const f = await fillChat($, { text: `I want to discuss the goal "${x.key}" (state ${x.state}).`, act: 'discuss' })
       if (!f.isFilled) $.ui.toast('Could not reach the chat box')
     }
-    out.push([], right([...sp(3), ...zb('zoom-out', '−', panning, () => zoomTo(zm.z / 1.5)), ...sp(1), ...zb('zoom-in', '+', zm.z < 4, () => zoomTo(zm.z * 1.5)), ...sp(1), ...zb('zoom-fit', 'Fit', panning, () => view(() => ({ z: 1, x: 0, y: 0 }))), ...sp(3),
-      ...zb('pan-l', '←', panning && zm.x > 0, () => view(v => ({ ...v, x: v.x - Math.ceil(mw / 4) }))), ...sp(1),
-      ...zb('pan-u', '↑', panning && zm.y > 0, () => view(v => ({ ...v, y: v.y - Math.ceil(mh / 4) }))), ...sp(1),
-      ...zb('pan-d', '↓', panning && zm.y < ZH - mh, () => view(v => ({ ...v, y: v.y + Math.ceil(mh / 4) }))), ...sp(1),
-      ...zb('pan-r', '→', panning && zm.x < ZW - mw, () => view(v => ({ ...v, x: v.x + Math.ceil(mw / 4) })))],
-      [...btn('view-goal', '◔ View', false, () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-goal', 'Chat', discuss), ...sp(2)], VW))
+    const by = (dx: number, dy: number) => () => view(v => ({ ...v, x: v.x + dx, y: v.y + dy })), px = Math.ceil(mw / 4), py = Math.ceil(mh / 4)
+    out.push([], mapRow(VW, 3, '', { out: panning && (() => zoomTo(zm.z / 1.5)), in: zm.z < 4 && (() => zoomTo(zm.z * 1.5)), fit: panning && (() => view(() => ({ z: 1, x: 0, y: 0 }))),
+      left: panning && zm.x > 0 && by(-px, 0), up: panning && zm.y > 0 && by(0, -py), down: panning && zm.y < ZH - mh && by(0, py), right: panning && zm.x < ZW - mw && by(px, 0) },
+      [...btn('view-goal', '◔ View', false, () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-goal', 'Chat', discuss)]))
     out.push([])
     const drawn = drawBlocks(x.nodes, ZW, ZH, { selected: a.selected, window: { x0: zm.x, y0: zm.y, w: mw, h: mh }, tick }).lines
     // zoomed in, the view is the window as it stands; at fit, empty rows above and below are trimmed

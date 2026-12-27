@@ -158,8 +158,17 @@ test('the number is ~me\'s proposals, and opens them on FACES; at none there is 
 test('a goal on the map lights whole, says its full name, and opens; the arrows move the map', async () => {
   const { w, $ } = world(at()), all = spans(await draw($, {} as any, 70, 'ada', 0, 36))
   expect(all.find(x => x.reveals)!.reveals.map((x: any) => flat(x.rows).trim()).includes('The choir sings somewhere new every season')).toBe(true)
-  const before = w.a.homeAt; await all.find(x => x.k === 'home-right')!.on()
-  expect(before === undefined && w.a.homeAt.x >= 0).toBe(true)
+  // the map's row, under the feeds: zoom, FIT, the arrows, VIEW and CHAT; what can do nothing now cannot be pressed
+  const row = async () => spans(await draw($, {} as any, 70, 'ada', 0, 36)).filter(x => /^home-(zoom|pan|view|chat)/.test(x.k ?? '')).map(x => x.k)
+  const text = flat(await draw($, {} as any, 70, 'ada', 0, 36)), order = [' GMAIL ', '───', ' − ', ' + ', ' FIT ', ' ← ', ' ↑ ', ' ↓ ', ' → ', ' ◔ VIEW ', ' ᗣ CHAT ']
+  expect(order.reduce((at, t) => at < 0 ? at : text.indexOf(t, at), 0)).toBeGreaterThan(0)
+  const press = async (k: string) => spans(await draw($, {} as any, 70, 'ada', 0, 36)).find(x => x.k === k)!.on()
+  const side = (await row()).find(k => k.startsWith('home-pan'))!
+  await press(side); expect(w.a.homeAt).toBeTruthy()
+  await press('home-zoom-in'); expect(w.a.homeZoom).toBe(1.5)
+  await press('home-zoom-fit'); expect([w.a.homeZoom <= 1, w.a.homeAt]).toEqual([true, null])
+  const fitted = await row(); if (w.a.homeZoom > 0.4) expect(fitted.some(k => k.startsWith('home-pan') || k === 'home-zoom-fit')).toBe(false)
+  expect(['home-zoom-in', 'home-view', 'home-chat'].every(k => fitted.includes(k))).toBe(true)
   expect(all.some(x => x.k?.startsWith('hm-fs_h-1-'))).toBe(true)
 })
 test('the ranking keeps proposals and proposed goals as well as steps', () => {

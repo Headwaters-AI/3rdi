@@ -138,7 +138,7 @@ export type App = {
   working?: Record<string, string | null>
   /** Home: where its map has been moved to (none: its biggest goal in the middle), the proposal opened with MORE,
    *  and those put off with SKIP, which go to the end of the line */
-  homeAt?: { x: number; y: number } | null; homeOpen?: string | null; homeSkipped?: string[]
+  homeAt?: { x: number; y: number } | null; homeZoom?: number; homeOpen?: string | null; homeSkipped?: string[]
   /** steps taken off Home with CLEAR (state and key), each with when the step had last changed: a later change
    *  brings it back. Kept in the store, so a restart does not */
   homeCleared?: Record<string, string>
