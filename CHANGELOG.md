@@ -4,7 +4,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 ## 0.20.3
 
-- On the first screen goals start small and grow: while new ones are made, ghosts go back to those that stand and put premises in, and their shape changes.
+- The first screen shows one goal and how it lives. It starts simple. Agents turn its grey steps into their color, then into white, and go. A ghost puts new premises in, its shape changes, and more agents come. Round after round it grows.
 
 ## 0.20.2
 
