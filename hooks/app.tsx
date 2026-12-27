@@ -3323,7 +3323,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const y = eachGoal(all).find(z => z.waits.some(q => q.what === h.key))!, wt = y.waits.find(q => q.what === h.key)!
       const go = unblockBtn(`help-${i}`, () => unblock(y, [wt]), `Unblock ${h.do}`)
       const iw = w - 2 * lead, first = wrap(h.do, iw - width(go) - 1)
-      const small = [h.minutes ? `${h.minutes} min` : '', h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
+      const small = [h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
       rows.push([])
       first.forEach((l, j) => {
         const row: Row = [...sp(lead), ...g(l, K.bright, true)]
@@ -3512,7 +3512,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (e.goal) return proposalBox(e.goal, w, '', false)
     if (e.change) return changeBox(e.change, w)
     const { line, ink } = lookOf(e.eyebrow, e.change), inner = w - 2, h = e.help!, wt = waitAt(h.key)
-    const small = [h.minutes ? `${h.minutes} min` : '', h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
+    const small = [h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
     return box([pbtns(g(` ${e.eyebrow}`, ink, true), wt ? [...muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)), ...sp(1), ...unblockBtn('home-unblock', () => unblock(wt.y, [wt.q]), `Unblock ${h.do}`)] : [], inner), [],
       ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(small ? ptext(small, inner, K.dim) : []), ...(wt && locked(wt.y) ? PAID : [])], w, line)
   }

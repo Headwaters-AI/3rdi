@@ -176,7 +176,7 @@ function paint(){const on=sel&&sel!=='g',under=k=>k.startsWith(sel+'.')
 const gemOf=k=>{const e=el('svg',{viewBox:'0 0 10 10'}),t=k.truth,you=t==='waits';el(t==='waits'||t==='waiting'?'path':'rect',t==='waits'||t==='waiting'?{d:'M5 0l5 5-5 5-5-5Z',class:you?'whole':'',fill:'none',stroke:'var(--ink)'}:{x:.5,y:.5,width:9,height:9,fill:t==='proved'?INK:'none',stroke:'var(--ink)'},e);if(you)el('path',{d:'M5 2.4l2.6 2.6-2.6 2.6-2.6-2.6Z',fill:YOU},e);return e}
 const row=k=>h('li',{},h('button',{onclick:()=>pick(k.at),onmouseenter:()=>{hot=k.at;paint()},onmouseleave:()=>{hot=null;paint()}},gemOf(k),h('span',{},k.key)))
 // at most three things that help most now, each with what it sets free; pressed, its place on the map
-const steps=()=>!g.next?[]:[h('div',{class:'k'},'Next steps'),...(g.next.length?g.next.map(x=>{const n=g.nodes.find(n=>n.key===x.key),small=[x.minutes&&x.minutes+' min',x.cost,x.needs&&'needs '+x.needs].filter(Boolean).join(' \u00b7 ')
+const steps=()=>!g.next?[]:[h('div',{class:'k'},'Next steps'),...(g.next.length?g.next.map(x=>{const n=g.nodes.find(n=>n.key===x.key),small=[x.cost,x.needs&&'needs '+x.needs].filter(Boolean).join(' \u00b7 ')
   return h('div',{class:'next'},h('button',{onclick:()=>pick(n.at),onmouseenter:()=>{hot=n.at;paint()},onmouseleave:()=>{hot=null;paint()}},x.do),h('p',{},x.frees),...(small?[h('p',{class:'small'},small)]:[]))}):[h('p',{},'Nothing needs you. Your agents can go on.')])]
 function side(){$('#say').placeholder=sel?.includes('.')?'About this step':g.all&&!sel?'About your goals':g.purpose&&!sel?'About your purpose':'About this goal'
   // the purpose is on the map and in the list: its panel is what to do next

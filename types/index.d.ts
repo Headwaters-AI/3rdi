@@ -72,6 +72,7 @@ export type GoalInfo = { state: string; key: string; number: string; premises: n
   /** waiting: what needs someone else, or the person but not before `from` */
   later: Wait[] }
 /** one of the few things worth asking the person for: the step, what to do, and what it sets free */
+// `minutes` is the agent's own estimate, for ranking: never shown to the person
 export type Help = { key: string; do: string; frees: string; minutes?: number; cost?: string; needs?: string }
 /** a step blocked on the person, as `hwai state:leverage` gives it */
 export type Ask = { key: string; score: number; closes: string[]; frees: string[]; hands_over: { key: string; steps: number } | null; goals: { key: string }[] }

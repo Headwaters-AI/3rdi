@@ -45,7 +45,8 @@ const drawn = async (a: any) => draw({ state: { get: async () => ({ value: a, ve
 const PICK = { key: 'the oven is hot', do: 'Choose the oven', frees: 'Your agent can order it.', minutes: 5 }
 test('the STATE tab: the map (the card says the purpose), next steps, then the goals', async () => {
   const p = await page(home({ openFace: 'me', next: { fs_x: { picks: [PICK] } } })), at = (t: string) => p.indexOf(t)
-  const order = [' STATE ', ' ◔ VIEW ', 'NEXT STEPS', 'Choose the oven', 'Your agent can order it.', '5 min', ' ADD GOAL ', '2 goals', 'the shop is open'].map(at)
+  expect(/\d min\b/.test(p)).toBe(false)                              // the agent's estimate stays its own
+  const order = [' STATE ', ' ◔ VIEW ', 'NEXT STEPS', 'Choose the oven', 'Your agent can order it.', ' ADD GOAL ', '2 goals', 'the shop is open'].map(at)
   expect(order.every((x, i) => x > (order[i - 1] ?? -1))).toBe(true)
   expect(p.includes(TOP)).toBe(false)
   expect(p.split(' ᗣ UNBLOCK ').length).toBe(2)             // one for each thing asked, none on the goals' cards
