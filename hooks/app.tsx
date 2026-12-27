@@ -732,7 +732,7 @@ export async function loadFeeds($: Api, c: Ctx) {
       feed: f.feed, title: f.title.replace(/ connector$/i, ''), blurb: BLURB[f.feed] ?? f.from ?? '', problem: f.problem, ...m,
       status: conn ? (conn.disabled ? 'disabled' : conn.last_pull ? 'done' : 'connected') : 'new', phase: conn?.last_pull ? 3 : 0, pct: 0,
       // the last sync's summary stays; when it syncs next shows beside the buttons
-      summary: old?.summary, hits: old?.found ?? old?.hits ?? conn?.counts?.evidence,
+      summary: old?.summary, bears: old?.bears, hits: old?.found ?? old?.hits ?? conn?.counts?.evidence,
       ...(old?.failed ? { note: old.note, failed: true } : { note: conn?.disabled ? DISABLED_NOTE : old?.summary ?? '' }),   // an error stays until it is dismissed
       // due: its sync has lapsed, or it was connected and never read
       due: !!conn && !conn.disabled && (!conn.last_pull || nextSync(nextAt(f.feed, conn)) === 'Sync due.'),
@@ -1187,6 +1187,7 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }, a
     return json(r.text)
   }
   const answers: Record<string, unknown>[] = new Array(B)
+  const seen: { kind?: string }[] = []   // all batches together
   let next = 0, done = 0, failed: string | null = null
   const worker = async () => {
     for (let k = next++; k < B && !failed && !flag.stop; k = next++) {
@@ -1211,7 +1212,10 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }, a
         const [separate, extract] = await Promise.all([
           toFace.length ? ask(plan.system.separate, toFace.map(x => x.text).join('\n\n')) : Promise.resolve(undefined),
           toState.length ? ask(plan.system.extract, toState.map(x => x.text).join('\n\n')) : Promise.resolve(undefined)])
-        if (extract) await setFeed($, feed, { note: foundNote((extract.evidence as { kind?: string }[] | undefined) ?? []) })
+        if (extract) {
+          seen.push(...((extract.evidence as { kind?: string }[] | undefined) ?? []))
+          await setFeed($, feed, { note: foundNote(seen), ...(seen.length ? { bears: foundNote(seen) } : {}) })
+        }
         answers[k] = { route, ...(separate ? { separate } : {}), ...(extract ? { extract } : {}) }
         done++
         await setFeed($, feed, { pct: done / B })
@@ -1256,7 +1260,7 @@ async function pull($: Api, c: Ctx, feed: string) {
   try {
     const row = (await read($, app)).feeds.find(x => x.feed === feed)
     const title = row?.title ?? feed
-    await setFeed($, feed, { status: 'running', phase: 0, pct: 0, note: `Reading your ${title.toLowerCase()}.` })
+    await setFeed($, feed, { status: 'running', phase: 0, pct: 0, bears: undefined, note: `Reading your ${title.toLowerCase()}.` })
     let batches = 1
     const onLine = async (l: string) => {
       const m = l.replace(new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s*`), '')
@@ -3255,9 +3259,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
     const map = tapestry(goals, tick, { w: W, h: H })
     if (!goals.length) {
-      const found = reading[0]?.note.match(/^Found .*/)?.[0].replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
-      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? found ?? '' : 'Your goals will appear here.'
-      out.push(...over2(Array.from({ length: H + 1 }, (_, i) => i === Math.floor(H / 2) ? [...sp(Math.floor((C - len(say)) / 2)), ...g(say, K.bright)] : [])))
+      // what the sync has found, from the first find until the goals made from it are there
+      const src = making ? reading.find(f => f.bears) ?? on.find(f => f.bears) : undefined, hits = making && !reading.length ? now?.found ?? now?.hits ?? 0 : 0
+      const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
+        : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
+      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? found : 'Your goals will appear here.'
+      const lines = noteLines(say, C).map(r => r.map(x => x.fg ? { ...x, fg: K.bright } : x)), y = Math.floor((H - lines.length + 1) / 2)
+      out.push(...over2(Array.from({ length: H + 1 }, (_, i) => lines[i - y] ?? [])))
     } else {
       const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
       const v: View = a.homeAt ? clampView(map, W, H, a.homeAt) : viewOn(map, W, H, biggest)

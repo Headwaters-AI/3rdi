@@ -105,6 +105,15 @@ test('nothing waits: only the map; and before any goal, a word in its place', as
   const none = await page(at({ next: {}, changes: {}, feeds: [], faces: [{ ...face([]), stateId: null }] }))
   expect(none.includes('Your goals will appear here.') && none.includes('No feed yet')).toBe(true)
 })
+test('the first sync: the center says what was found, while reading and while the goals are made', async () => {
+  const none = { next: {}, changes: {}, faces: [{ ...face([]), stateId: null }] }, gm = (o: any) => [{ ...feed('Gmail'), ...o }]
+  const bears = 'Found 2 promises, 3 plans and 1 deadline.', say = 'Found so far: 2 promises, 3 plans and 1 deadline'
+  expect((await page(at({ ...none, feeds: gm({ status: 'running', phase: 0 }) }))).includes('Looking for your plans, promises and deadlines…')).toBe(true)
+  expect((await page(at({ ...none, feeds: gm({ status: 'running', phase: 2, bears, note: 'Sending what was found.' }) }))).includes(say)).toBe(true)
+  expect((await page(at({ ...none, mapping: true, feeds: gm({ status: 'done', phase: 3, bears }) }))).includes(say)).toBe(true)
+  // read by an agent, which only counts what it found
+  expect((await page(at({ ...none, mapping: true, feeds: gm({ status: 'done', phase: 3, hits: 4 }) }))).includes('Found so far: 4 things that bear on your plans')).toBe(true)
+})
 test('feeds that do not fit are behind ALL', async () => {
   const p = await page(at({ feeds: ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma'].map(t => feed(t)) }), 80)
   expect(p.includes(' GMAIL ') && p.includes(' ALL ') && !p.includes(' FIGMA ')).toBe(true)

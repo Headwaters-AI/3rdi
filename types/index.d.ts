@@ -9,6 +9,8 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
   failed?: boolean
   /** findings the last sync wrote to the state, for the goal step's note */
   found?: number
+  /** what this sync has found so far, in words: shown until the goals made from it are there */
+  bears?: string
   /** the same, kept when the feeds are read again: which boxes show the goal step */
   hits?: number
   /** connected, and its sync is due: the background check pulls it */
