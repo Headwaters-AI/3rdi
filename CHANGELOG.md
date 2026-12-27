@@ -9,7 +9,8 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - The goals behind the sign-up box stay where the first screen has them.
 - Creating an account goes straight to the next box, with no page flashing between.
 - During the first sync, the center of Home says what was found so far, until your first goals are there.
-- Choosing your first feed has BACK beside HOME instead of an ✕, and JOIN waits until your first goal is on the map.
+- Until you join, the top left says 3rdI: HOME, with its menu of faces and teams, comes with a plan.
+- Choosing your first feed has BACK at the top instead of an ✕. JOIN, and the + that adds a feed, wait until your first goal is on the map.
 - Closing the plans, opened from the account page, no longer leaves that page stuck open.
 - The first sync no longer proposes the same goal twice in other words: two agents could start on the same findings.
 

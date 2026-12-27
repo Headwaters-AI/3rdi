@@ -16,12 +16,13 @@ const see = async (a: any) => { const x = world(a); return { ...x, s: spans(awai
 
 test('before joining: HOME has no menu, JOIN is there, and a task on the working goal is free', async () => {
   const { s } = await see(at({ changes: { fs_h: [task('The bakery is thriving')] } })), t = s.map(x => x.t ?? '').join('')
-  expect(t.includes('∴ HOME') && !t.includes('HOME ▽')).toBe(true)
+  expect(t.includes('∴ 3rdI') && !t.includes('HOME')).toBe(true)
   expect(s.some(x => x.k === 'join')).toBe(true)
   expect(s.some(x => x.k === 'home-take')).toBe(true)
-  // no JOIN while every goal is still only proposed
+  expect(s.some(x => x.k === 'home-add-feed')).toBe(true)
+  // no JOIN, and no + beside the feeds, while every goal is still only proposed
   const early = await see(at({ faces: [{ ...face(), goals: face().goals.map((y: any) => ({ ...y, proposed: true })) }] }))
-  expect(early.s.some(x => x.k === 'join')).toBe(false)
+  expect(early.s.some(x => ['join', 'home-add-feed'].includes(x.k))).toBe(false)
   const paid = await see(at({ free: false, working: {} }))
   expect(paid.s.some(x => x.k === 'join')).toBe(false)
   expect(paid.s.map(x => x.t ?? '').join('').includes('HOME ▽')).toBe(true)

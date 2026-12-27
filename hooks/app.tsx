@@ -2717,8 +2717,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }, `${n} proposal${n === 1 ? '' : 's'} for ~me`, false, K.ink, K.wait), ...sp(1)]
   }
   const top: Row = free || !setupDone
-    // before joining there is one place to be: HOME is its name, and the way back to it
-    ? right([...sp(1), ...(atHome || !setupDone ? g(' ∴ HOME', K.bright, true) : link('back-home', ' ∴ HOME ', K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)), ...firstBack],
+    // before joining there is one place to be, with no FACES or TEAMS to go to: it carries 3rdI's name, and is the way back to it
+    ? right([...sp(1), ...(atHome || !setupDone ? g(' ∴ 3rdI', K.bright, true) : link('back-home', ' ∴ 3rdI ', K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)), ...firstBack],
       [...(free && begunMap ? [...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
     // after it, the filter at the left, then home and the account
     // home and its view are one button at the far left (∴, 3rdI's mark, the view, ▽): bright on home itself, dim once a face,
@@ -3220,7 +3220,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : first && on.some(f => f.summary) ? `Synced just now. ${on.find(f => f.summary)!.summary}` : reading.length ? `Reading ${reading[0]!.title}${reading.length > 1 ? ` and ${reading.length - 1} more` : ''}`
       : !ats.length ? '' : left <= 0 ? 'sync due' : `sync in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
     const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? g(`${AGENT} ${n} at work`, TASKS[0]) : []
-    const line: Row = [...sp(2), ...btn('home-add-feed', a.addFeed && free ? '✕' : '+', false, toFeeds(true), 'Add a feed'), ...sp(1)]
+    // + waits for the first goal on the map; with no feed at all it is the only way to one
+    const line: Row = [...sp(2), ...(live.length || !on.length || a.addFeed ? [...btn('home-add-feed', a.addFeed && free ? '✕' : '+', false, toFeeds(true), 'Add a feed'), ...sp(1)] : [])]
     const room = C - 4 - width(work) - len(status), names = on.map(f => f.title.toUpperCase())
     const wide = (k: number) => width(line) + names.slice(0, k).reduce((s, t) => s + len(t) + 3, 0) + (k < names.length ? 6 : 0)
     let k = names.length
