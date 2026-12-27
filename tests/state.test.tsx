@@ -11,7 +11,7 @@ test('the first screen: a grown map fills its room, and its line keeps ... when 
     expect(m.join('').trim().length > 40).toBe(true)
   }
   // ↺ plays the opening again, and stands after the feeds that fit
-  for (const w of [70, 110, 160]) { const l = words(exampleLine(w))[1]!; expect([l.includes(' ... '), l.indexOf(' ↺ ') > l.indexOf(' GMAIL '), [...l].length <= w]).toEqual([false, true, true]) }
+  for (const w of [70, 110, 160]) { const l = words(exampleLine(w))[0]!; expect([l.includes(' ... '), l.indexOf(' ↺ ') > l.indexOf(' GMAIL '), [...l].length <= w]).toEqual([false, true, true]) }
 })
 test("Home's one line follows what happened, and is quiet once the map has grown", () => {
   const n: Now = { live: 0, found: 0, rejected: 0, failed: null, reading: null, from: 'Gmail', work: 0, looking: true, begun: false, compiling: false, working: null }

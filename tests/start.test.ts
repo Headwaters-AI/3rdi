@@ -19,7 +19,7 @@ test('on the first screen the ghosts move on, each at a moment of its own', () =
   const ghosts = (tick: number) => grownMap(110, 48, tick).flatMap((r, y) => { let x = 0; return r.flatMap((s: any) => [...s.t].flatMap((ch: string) => { const q = x++; return /[ᗣᗧ]/.test(ch) ? [`${y}:${q}`] : [] })) })
   const at0 = ghosts(0), mid = ghosts(1), next = ghosts(WALK_TICKS + 1)
   // as many as the top line says
-  expect(String(at0.length)).toBe(exampleLine(110)[1]!.map((z: any) => z.t).join('').match(/[ᗣᗧ] (\d+)/)![1])
+  expect(String(at0.length)).toBe(exampleLine(110)[0]!.map((z: any) => z.t).join('').match(/[ᗣᗧ] (\d+)/)![1])
   expect(next.filter(k => at0.includes(k)).length).toBeLessThan(6)
   const early = mid.filter(k => !at0.includes(k)).length
   expect(early > 0 && early < at0.length).toBe(true)
@@ -28,15 +28,15 @@ test('on the first screen the ghosts move on, each at a moment of its own', () =
 const L: any = [{ t: ' LOGIN ' }], NAMES = ['Elm Street', 'I am strong', 'accordion', 'The book', 'My house', 'The garden', 'I owe nobody', 'The river'], HUES = new Set(TASKS.slice(0, 8))
 const blocks = (ls: string[]) => ls.join('').match(/[█▀▄◆■]/g)?.length ?? 0
 const shot = (t0: number, ms: number) => {
-  const rs: any[] = welcomePage(110, 50, 0, L, L, null, opening(t0 + ms), t0 + ms), ls = text(rs), map = rs.slice(2, -7).flat()
+  const rs: any[] = welcomePage(110, 50, 0, L, L, null, opening(t0 + ms), t0 + ms), ls = text(rs), map = rs.slice(1, -7).flat()
   return { ls, n: blocks(ls), up: NAMES.filter(x => ls.some(l => l.includes(x))), lit: map.filter((s: any) => HUES.has(s.fg) && /[█▀▄■]/.test(s.t)).reduce((m: number, s: any) => m + s.t.length, 0), ghosts: map.filter((s: any) => /[ᗣᗧ]/.test(s.t)).length }
 }
 test('the first screen opens on empty clouds and rain; the first goal is eaten out of them bite by bite, then its agents come and colour it, and only then comes the next', () => {
   replay()
   const t0 = Date.now() + 9e7, log: ReturnType<typeof shot>[] = []
-  for (let ms = 0; ms < 100_000 && (log[log.length - 1]?.up.length ?? 0) < 2; ms += 522) log.push(shot(t0, ms))
+  for (let ms = 0; ms < 100_000 && (log[log.length - 1]?.up.length ?? 0) < 2; ms += log[log.length - 1]?.lit ? 174 : 522) log.push(shot(t0, ms))   // closer together while the colour comes
   const early = log[3]!
-  expect([early.n, early.up.length, early.ghosts, /[⡇⠇]/.test(early.ls.join('')), early.ls[1]!.includes('syncing 3')]).toEqual([0, 0, 0, true, true])
+  expect([early.n, early.up.length, early.ghosts, /[⡇⠇]/.test(early.ls.join('')), early.ls[0]!.includes('syncing 3')]).toEqual([0, 0, 0, true, true])
   // `built`: the first frame with all of it there; `lit`: the first with a colour; `next`: the first with more than it has
   const most = Math.max(...log.slice(0, -4).filter(x => x.up.length === 1 && x.lit === 0).map(x => x.n)), built = log.findIndex(x => x.n === most), lit = log.findIndex(x => x.lit > 0)
   expect([built > 30, lit > built]).toEqual([true, true])
@@ -84,4 +84,7 @@ test('↺ on the first screen plays the opening again from empty clouds', async 
   await rs.flat().find((x: any) => x.k === 'login-again').on()
   expect(blocks(text(page(20100)))).toBe(0)
   replay()
+})
+test('the first screen and its boxes start on the top row, and fill the pane', () => {
+  for (const [w, h] of [[110, 50], [80, 40], [62, 30]] as const) for (const p of [text(welcomePage(w, h, 0, L, L, null)), text(askPage('Who', [[]], w, h))]) expect([p.length, p[0]!.includes('∴ 3rdI'), /[\u2801-\u28ff█▀▄]/.test(p[1]!)]).toEqual([h, true, true])
 })

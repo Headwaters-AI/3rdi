@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.20.2
+
+- The first screen starts on the top row, as Home does.
+
 ## 0.20.1
 
 - An accepted goal is made on the map bite by bite: its ghost goes over the goal's place row by row, one way and then back, and turns the clouds into what the goal has there.
