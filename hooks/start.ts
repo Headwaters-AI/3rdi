@@ -41,20 +41,29 @@ type Cell = Seg & { of: number } | null
 /** the whole made-up map, on its own canvas; the first goals win where two would touch. `bare`: no agent at work yet */
 const canvas = (tick: number, bare = false): Cell[][] => {
   const all: Cell[][] = Array.from({ length: H }, () => Array.from({ length: W }, () => null))
-  for (const [of, [name, cx, cy, w, h, color, steps]] of GOALS.entries()) {
-    const mine: [number, number, Seg & { of: number }][] = []
-    const nodes = nodesOf(steps, color)
-    draw(bare ? nodes.map(n => ({ ...n, sprite: undefined })) : nodes, w, h, { label: name, arms: true, tick }).lines.forEach((l, j) => {
-      let x = cx - Math.floor(w / 2)
-      const y = cy - Math.floor(h / 2) + j
-      for (const z of l) for (const ch of z.text) {
-        if (!isAir({ ...z, text: ch }) && y >= 0 && y < H && x >= 0 && x < W && ![-1, 0, 1].some(d => all[y]![x + d])) mine.push([x, y, { ...z, text: ch, of }])
-        x++
-      }
-    })
+  for (const of of GOALS.keys()) {
+    const mine = drawnGoal(of, tick, bare).filter(([x, y]) => ![-1, 0, 1].some(d => all[y]![x + d]))
     for (const [x, y, z] of mine) all[y]![x] = z
   }
   return all
+}
+// one of its goals. Each is drawn anew every other tick, half of them at a time: their ghosts do not all step at once
+type Placed = [number, number, Seg & { of: number }][]
+const DRAWN = new Map<number, { tick: number; cells: Placed }>()
+const drawnGoal = (of: number, now: number, bare: boolean): Placed => {
+  const tick = now + 2 - (now + of) % 2, had = bare ? undefined : DRAWN.get(of)
+  if (had?.tick === tick) return had.cells
+  const [name, cx, cy, w, h, color, steps] = GOALS[of]!, cells: Placed = [], nodes = nodesOf(steps, color)
+  draw(bare ? nodes.map(n => ({ ...n, sprite: undefined })) : nodes, w, h, { label: name, arms: true, tick }).lines.forEach((l, j) => {
+    let x = cx - Math.floor(w / 2)
+    const y = cy - Math.floor(h / 2) + j
+    for (const z of l) for (const ch of z.text) {
+      if (!isAir({ ...z, text: ch }) && y >= 0 && y < H && x >= 0 && x < W) cells.push([x, y, { ...z, text: ch, of }])
+      x++
+    }
+  })
+  if (!bare) DRAWN.set(of, { tick, cells })
+  return cells
 }
 let KEPT: { tick: number; map: Cell[][] } | null = null
 /** `n` cells of the clouds behind a map, from (x, y) on it */
@@ -66,7 +75,7 @@ export const emptySky = (w: number, h: number, text = '', sky = (y: number): Row
   const bw = Math.max(...ls.map(l => [...l].length)) + 6, box = [sp(bw), ...ls.map(l => mid(g(l, K.bright), bw)), sp(bw)]
   return over(rows, box, Math.floor((w - bw) / 2), Math.max(0, Math.floor((h - box.length) / 2)), w)
 }
-const mapAt = (t: number): Cell[][] => { if (KEPT?.tick !== t) KEPT = { tick: t, map: canvas(t * 2) }; return KEPT.map }
+const mapAt = (t: number): Cell[][] => { if (KEPT?.tick !== t) KEPT = { tick: t, map: canvas(t) }; return KEPT.map }
 const offset = (w: number, seen: number) => ({ dx: Math.floor((W - w) / 2), dy: seen >= H ? Math.floor((H - seen) / 2) : Math.max(0, Math.min(H - seen, 21 - Math.floor(seen / 2))) })
 
 // ---- the opening: empty clouds, rain from the feeds, then the goals are made one after another, the middle one first.
@@ -142,7 +151,7 @@ const soFar = () => OPENING.seen ? OPENING.at : Infinity
 /** the part of it a pane of w by h shows, its middle in the middle of the first `seen` lines; `at`: how far the
  *  opening is, `now` while it rains */
 export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity, now?: number): Row[] => {
-  const map = mapAt(Math.floor(tick / 2)), { dx, dy } = offset(w, seen), wet = now === undefined ? undefined : wetCells(now, w, h, dx, dy)
+  const map = mapAt(tick), { dx, dy } = offset(w, seen), wet = now === undefined ? undefined : wetCells(now, w, h, dx, dy)
   const sky = (x: number, y: number, n: number): Row => wet ? wetAir(wet, x, y, n, dx, dy).map(z => ({ t: z.text, fg: z.color })) : airRow(x + dx, y + dy, n)
   const plan = at < Infinity && seen > 1 ? planOf(w, seen) : null, bare = plan && at < plan.end ? bareMap() : null
   // the ghosts on their way or at their first bites, and the clouds each has just eaten, which close again behind it

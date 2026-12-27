@@ -352,7 +352,7 @@ test("CREATE GOAL: ACCEPT lets a ghost go, which builds the goal where it lands;
   launch(btn, 'fs_h', key, true, t0)
   const a = at({ ...none, faces: [face(goalsOf('fs_h', withTaken(new Set([key]), born as any)))] })
   const see = async (ms: number) => { const rs = await drawAt(a, t0 + ms); return { ghost: rs.findIndex((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === '#c8ff37')), goal: spans(rs).filter(x => x.k?.startsWith('hm-fs_h-4.')).length, box: rs.findIndex((r: any) => r.some((x: any) => x.k?.startsWith(btn))), text: flat(rs) } }
-  const one = await see(50), mid = await see(900), end = await see(9000)
+  const one = await see(50), mid = await see(900), end = await see(16000)
   expect([one.ghost, one.box, one.goal]).toEqual([row, row, 0])
   expect([mid.ghost < row && mid.ghost > 0, mid.box, mid.goal]).toEqual([true, row, 0])
   expect([end.ghost, end.box, end.goal > 0, end.text.includes('The garden')]).toEqual([-1, -1, true, true])

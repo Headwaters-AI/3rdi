@@ -150,7 +150,7 @@ export const alongAt = (way: readonly Spot[], t: number): number => {
 export const SPREAD_MS = 700
 
 // ---- a goal is made bite by bite: two cells at a time, each turned from cloud into what the goal has there
-export const BITE_MS = 36
+export const BITE_MS = 72
 export type Bite = Spot & { eats: Spot[] }
 /** bites in their order as places to be at, one after another; a gap between two is crossed, not jumped */
 export const stepsOf = (bites: readonly Spot[][], w: number): Bite[] => {
