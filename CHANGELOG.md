@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.19.1
+
+- A proposed goal stays open after you edit it with the pen.
+
 ## 0.19.0
 
 - A new way in, and it is free. Sign up, say who you are, connect one feed, and your agent finds your first goals and puts them on your map, one at a time.

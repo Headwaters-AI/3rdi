@@ -501,7 +501,7 @@ const grid = (cards: Row[][], C: number, lead = 1): Row[] => {
 }
 
 // ---- reading a state: its goals, each with the tree under it
-type Item = { type: string; key: string; number: string; parent: string | null; role: string | null; truth: string; status: string;
+type Item = { id?: string; type: string; key: string; number: string; parent: string | null; role: string | null; truth: string; status: string;
   op: string | null; purpose?: boolean; await: unknown; await_from?: string | null; tasked_to: unknown; children: string[]; value?: unknown; description?: string | null; refs?: unknown; written_by?: string | null; updated_at?: string | null }
 // a proposed goal's parts, by their parent links, each under what holds it
 const partsOf = (ps: Item[], root: string, depth = 0): { key: string; ask: boolean; depth: number }[] =>
@@ -559,7 +559,7 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
       state: stateId, key: top.key, number: top.number, premises: under.length - 1, tasks: tasked.length,
       waiting: under.filter(x => blockedOnYou(x) && x.truth !== 'proved').length, achieved: done, ...(top.purpose ? { purpose: mine.length, goals: byRecent(mine.map(infoOf)) } : {}),
       realized: leaves.length ? leaves.filter(x => x.truth === 'proved').length / leaves.length : 0,
-      description: typeof top.description === 'string' ? top.description : '', nodes, proposed: top.status === 'proposed',
+      description: typeof top.description === 'string' ? top.description : '', nodes, ...(typeof top.id === 'string' ? { id: top.id } : {}), proposed: top.status === 'proposed',
       updated: under.reduce((m, x) => (x.updated_at ?? '') > m ? x.updated_at ?? '' : m, ''),
       ...(top.status === 'proposed' ? { parts: partsOf(ps, top.key), by: top.written_by ?? null, refs: uris(top.refs) } : {}),
       active: tasked.map(t => ({ who: String((t.tasked_to as { author?: string } | string | null) && typeof t.tasked_to === 'object' ? (t.tasked_to as { author?: string }).author ?? 'an agent' : t.tasked_to), on: t.number, color: colorOf.get(t.number)! })),

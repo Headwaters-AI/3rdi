@@ -46,6 +46,15 @@ test('SKIP goes on to the next, in the agent\'s order, and round again; MORE ope
   expect(['You wrote about seeds three times.', 'CREATE GOAL', ' REJECT ', ' ᗣ CHAT ', ' ACCEPT '].every(t => open.includes(t)) && !open.includes(' MORE ') && !open.includes(' LESS ')).toBe(true)
   expect((await page(at({ homeOpen: 'prp:gone' }))).includes('Choose the oven')).toBe(true)      // what was open is gone: the next one
 })
+test('a proposed goal renamed with its pen stays open, and stays skipped', async () => {
+  const as = (key: string) => [face(goalsOf('fs_h', items.map((x: any) => x.key === 'The garden feeds us' ? { ...x, key, id: 'prem_garden' } : x.parent === 'The garden feeds us' ? { ...x, parent: key } : x)))]
+  for (const key of ['The garden feeds us', 'The garden feeds the street']) {
+    const open = await page({ ...at({ homeOpen: 'goal:prem_garden' }), faces: as(key) })
+    expect([key, 'You wrote about seeds three times.', ' ACCEPT '].every(t => open.includes(t)) && !open.includes(' MORE ')).toBe(true)
+    const past = await page({ ...at({ homeSkipped: ['step:the oven is chosen', 'goal:prem_garden'] }), faces: as(key) })
+    expect(past.includes(key)).toBe(false)
+  }
+})
 test('CLEAR on a step takes it off Home, for good unless the step changes; its goal keeps it', async () => {
   const { w, $ } = world(at({ homeOpen: 'step:the oven is chosen' })), kept: any = {}
   $.store = { set: async (k: string, v: any) => { kept[k] = v } }

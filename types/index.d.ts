@@ -51,6 +51,8 @@ export type Wait = { what: string; on: string; kind: 'you' | 'env' | 'test'; tes
   at?: string }
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
   realized: number; description: string; nodes: BlockNode[]
+  /** its lasting id, the same after a rename */
+  id?: string
   /** when it or any of its steps last changed (ISO): lists put the most recent first */
   updated?: string
   /** proposed by an agent from the feeds: nobody works on it until the person spawns it */
