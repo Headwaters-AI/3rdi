@@ -848,7 +848,6 @@ const TRUST_WORD: Record<string, string> = { none: 'NONE', some: 'SOME', full: '
 // trust as a sign: what it is of (a face lives: a heart; a feed or folder has settings: a cog), then how much
 const HEART = '♥', COG = '⚙︎'
 const TRUST_MARK: Record<string, string> = { none: '○', some: '◐', full: '●' }
-const SHARE = '↥'
 // how far agents may rely on a face (its own trust, on the server; a feed's still holds, the lower of the two)
 const FACE_TRUST: Record<string, string> = {
   none: 'Agents leave this face alone, and nothing is done for your goals at night. It learns only from what you compile.',
@@ -3692,7 +3691,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       await loadShare($, c, f.alias, f.stateId)
     }
     return [...(live ? [btn('face-trust', live, false, () => openBox('trust'), 'Live face', true)] : []),
-      ...(canShare ? [btn(`share-${f.alias}`, `${SHARE} Share`, false, share, 'Share', false, K.ink, K.share)] : [])]
+      ...(canShare ? [btn(`share-${f.alias}`, 'Share', false, share, 'Share', false, K.ink, K.share)] : [])]
   }
   // a card's last lines: ~alias, with a sign at the right of its row; a long alias goes on below, cut anywhere
   // and with no hyphen, on the line that is otherwise empty

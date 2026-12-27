@@ -23,7 +23,7 @@ test('the name and fidelity stand beside the card; trust and SHARE under them', 
   expect(at(p, 'Fidelity i') > at(p, 'Ada Lovelace')).toBe(true)
   expect(p.includes('73%')).toBe(false)                                 // the score is in the box the i opens
   expect(at(p, '█████████████████░░░░░░░')).toBe(at(p, 'Fidelity') + 1)
-  expect(at(p, ' ◐ LIVE   ↥ SHARE ') > at(p, 'Fidelity i')).toBe(true)
+  expect(at(p, ' ◐ LIVE   SHARE ') > at(p, 'Fidelity i')).toBe(true)
   expect(p.includes('SOME TRUST')).toBe(false)
   expect(at(p, 'LIVE FACE')).toBe(-1)
 })
@@ -55,7 +55,7 @@ test('in a narrow pane the name and fidelity stay beside the card, down to 52 co
     const p = await page(face({ trust: 'some', ...f }), cols)
     expect(at(p, 'Name')).toBe(at(p, '▙▖'))
     expect(at(p, f.tests ? '█' : 'NOT SCORED')).toBe(at(p, 'Fidelity i') + 1)
-    expect(at(p, '◐ LIVE') > at(p, 'Fidelity i') && at(p, '↥ SHARE') >= at(p, '◐ LIVE') && p.split('\n')[at(p, '◐ LIVE')]!.indexOf('◐ LIVE') > 30).toBe(true)
+    expect(at(p, '◐ LIVE') > at(p, 'Fidelity i') && at(p, ' SHARE ') >= at(p, '◐ LIVE') && p.split('\n')[at(p, '◐ LIVE')]!.indexOf('◐ LIVE') > 30).toBe(true)
     expect(Math.max(...p.split('\n').map(l => [...l].length)) <= cols).toBe(true)
   }
 })
@@ -87,7 +87,7 @@ test('in the list of faces a live face has a heart, one that is not has none, an
   expect(drawn.includes('"name":"Live face"')).toBe(false)                   // not a button
   const row = ls[at(p, '~me')]!
   expect(/[○◐●]/.test(row)).toBe(false)
-  expect(p.includes('↥')).toBe(false)
+  expect(p.includes('SHARE')).toBe(false)
   expect(row.split('♥').length - 1).toBe(2)                             // some and full; not none, nor the one not read yet
   expect(row.includes('~a-very-long-na') && !row.includes('face ') && ls[at(p, '~me') + 1]!.includes('-face')).toBe(true)
 })
