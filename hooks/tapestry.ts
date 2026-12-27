@@ -1,0 +1,84 @@
+// Home's map: every goal of a state on one canvas, each with its name written at its centre (#2840). The biggest
+// is in the middle and the others settle around it, as close as they fit. Pure: the same goals give the same map.
+import { draw, type BlockNode, type Seg } from './blocks'
+
+export type Patch = { key: string; nodes: BlockNode[] }
+export type Cell = Seg & { goal?: number }
+export type Placed = { x: number; y: number; w: number; h: number }
+export type Tapestry = { w: number; h: number; places: Placed[]; lines: Cell[][] }
+
+const GAP_X = 3, GAP_Y = 1
+
+/** the goal's name in at most three short lines, for the middle of its map */
+export const nameLines = (key: string, w = 16): string[] => {
+  const out: string[] = []
+  for (const word of key.trim().split(/\s+/)) {
+    const last = out[out.length - 1]
+    if (last !== undefined && last.length + 1 + word.length <= w) out[out.length - 1] = `${last} ${word}`
+    else out.push(word.length > w ? `${word.slice(0, w - 1)}…` : word)
+  }
+  if (out.length <= 3) return out
+  const third = out[2]!
+  return [out[0]!, out[1]!, third.length < w ? `${third}…` : `${third.slice(0, w - 1)}…`]
+}
+
+/** how much room a goal takes: more steps, more room, within what still reads as one shape */
+export const sizeOf = (p: Patch): { w: number; h: number } => {
+  const steps = Math.max(0, p.nodes.length - 1), h = Math.min(27, Math.round(13 + 2.2 * Math.sqrt(steps)))
+  return { w: Math.round(h * 2.15), h }
+}
+
+const hits = (a: Placed, b: Placed) => a.x < b.x + b.w + GAP_X && b.x < a.x + a.w + GAP_X && a.y < b.y + b.h + GAP_Y && b.y < a.y + a.h + GAP_Y
+
+/** where each goal goes, in the order given, moved so the whole starts at 0,0 */
+export const layout = (sizes: { w: number; h: number }[]): Placed[] => {
+  const order = sizes.map((_, i) => i).sort((p, q) => sizes[q]!.w * sizes[q]!.h - sizes[p]!.w * sizes[p]!.h || p - q)
+  const at: Placed[] = [], done: Placed[] = []
+  order.forEach((i, n) => {
+    const s = sizes[i]!, centred = (cx: number, cy: number): Placed => ({ x: Math.round(cx - s.w / 2), y: Math.round(cy - s.h / 2), w: s.w, h: s.h })
+    let best = centred(0, 0)
+    // out in rings from the middle, each goal starting on another side, to the first place it is clear of the rest
+    if (n) search: for (let r = 1; ; r++) for (let k = 0; k < 24; k++) {
+      const t = 2 * Math.PI * (k / 24 + n * 0.381966)
+      best = centred(Math.cos(t) * r * 2.15, Math.sin(t) * r)
+      if (!done.some(d => hits(d, best))) break search
+    }
+    at[i] = best; done.push(best)
+  })
+  const x0 = Math.min(...done.map(d => d.x)), y0 = Math.min(...done.map(d => d.y))
+  return at.map(p => ({ ...p, x: p.x - x0, y: p.y - y0 }))
+}
+
+/** `room`: the window it is seen through; a goal alone (a purpose, with all the others inside it) fills it */
+export function tapestry(goals: readonly Patch[], tick = 0, room?: { w: number; h: number }): Tapestry {
+  if (!goals.length) return { w: 0, h: 0, places: [], lines: [] }
+  const alone = room && goals.length === 1 ? { w: Math.min(room.w, Math.round(room.h * 2.4)), h: room.h } : null
+  // each goal drawn, then cut to what it fills, so they sit by their shapes and not by empty corners
+  const drawn = goals.map(g => {
+    const s = alone && alone.h > sizeOf(g).h ? alone : sizeOf(g)
+    const rows = draw(g.nodes, s.w, s.h, { label: nameLines(g.key), arms: true, tick }).lines
+      .map(l => l.flatMap(z => [...z.text].map((ch): Cell | null => ch !== ' ' || z.bg ? { ...z, text: ch } : null)))
+    const ys = rows.flatMap((r, y) => r.some(Boolean) ? [y] : []), xs = rows.flatMap(r => r.flatMap((z, x) => z ? [x] : []))
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+    return rows.slice(y0, y1 + 1).map(r => Array.from({ length: x1 - x0 + 1 }, (_, x) => r[x0 + x] ?? null))
+  })
+  const places = layout(drawn.map(r => ({ w: r[0]!.length, h: r.length })))
+  const w = Math.max(...places.map(p => p.x + p.w)), h = Math.max(...places.map(p => p.y + p.h))
+  const lines = Array.from({ length: h }, () => Array.from({ length: w }, (): Cell => ({ text: ' ' })))
+  drawn.forEach((rows, i) => rows.forEach((r, dy) => r.forEach((z, dx) => { if (z) lines[places[i]!.y + dy]![places[i]!.x + dx] = { ...z, goal: i } })))
+  return { w, h, places, lines }
+}
+
+export type View = { x: number; y: number }
+/** the part of the map a window of w by h shows, from `v`: a map smaller than the window sits in its middle */
+export const windowOf = (t: Tapestry, w: number, h: number, v: View): Cell[][] => {
+  const ox = t.w <= w ? -Math.floor((w - t.w) / 2) : v.x, oy = t.h <= h ? -Math.floor((h - t.h) / 2) : v.y
+  return Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => t.lines[y + oy]?.[x + ox] ?? { text: ' ' }))
+}
+export const clampView = (t: Tapestry, w: number, h: number, v: View): View =>
+  ({ x: Math.max(0, Math.min(t.w - w, v.x)), y: Math.max(0, Math.min(t.h - h, v.y)) })
+/** the view with goal `i` in its middle: where Home opens, and where it goes when a goal joins the map */
+export const viewOn = (t: Tapestry, w: number, h: number, i: number): View => {
+  const p = t.places[i]
+  return p ? clampView(t, w, h, { x: Math.round(p.x + p.w / 2 - w / 2), y: Math.round(p.y + p.h / 2 - h / 2) }) : { x: 0, y: 0 }
+}

@@ -5,6 +5,8 @@ import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks } from './blocks'
+import { eyebrowOf, hopper, type Entry, type Eyebrow, type Pick as Ranked } from './hopper'
+import { clampView, tapestry, viewOn, windowOf, type Cell, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
@@ -237,7 +239,6 @@ export const AGENT = 'ᗣ'
 export const agentBtn = (key: string, label: string, on: () => unknown): Row => btn(key, `${AGENT} ${label}`, false, on, label)
 // UNBLOCK drafts a message to the agent, so it has the ghost too, on the blocked yellow
 const unblockBtn = (key: string, on: () => unknown, name = 'Unblock'): Row => btn(key, `${AGENT} Unblock`, false, on, name, false, K.ink, K.wait)
-const agentHead = (t: string): Row => g(`${AGENT} ${t}`, K.text, true)
 const muted = (key: string, label: string, on: () => unknown): Row => [{ t: ` ${label.toUpperCase()} `, fg: K.dim, bg: K.field, b: true, k: key, on, name: label }]
 const link = (key: string, t: string, fg: string, on: () => unknown, b = false): Row => [{ t, fg, b, k: key, on, name: t.trim() }]
 // what a premise names: #things and @owner~faces, as the server reads them (utils/mentions.py)
@@ -539,7 +540,7 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
       active: tasked.map(t => ({ who: String((t.tasked_to as { author?: string } | string | null) && typeof t.tasked_to === 'object' ? (t.tasked_to as { author?: string }).author ?? 'an agent' : t.tasked_to), on: t.number, color: colorOf.get(t.number)! })),
       // what it waits on, in a word: a person who decides (you), the world outside, or a test
       // a step on a named account (@username) waits on you when it is you, and on them otherwise
-      waits: under.filter(x => blockedOnYou(x) && x.truth !== 'proved').map(waitOf),
+      waits: under.filter(x => blockedOnYou(x) && x.truth !== 'proved').map(x => ({ ...waitOf(x), ...(x.updated_at ? { at: x.updated_at } : {}) })),
       later: under.filter(x => x.await && !blockedOnYou(x) && x.truth !== 'proved').map(waitOf),
     }
   }
@@ -555,16 +556,19 @@ export const eachGoal = (gs: readonly GoalInfo[]): GoalInfo[] => gs.flatMap(x =>
 export async function openFaceAt($: Api, c: Ctx, alias: string | null) {
   // a face always opens on its GOALS tab. What the home list already holds of it is drawn at once; face:get
   // (loadAbout) then refreshes it
-  const known = alias ? (await read($, app)).faces.find(x => x.alias === alias) : undefined
+  const was = await read($, app), known = alias ? was.faces.find(x => x.alias === alias) : undefined
   if (known) for (const k of ['name', 'age', 'gender']) GEN.set(k, (GEN.get(k) ?? 0) + 1)
   await set($, { openFace: alias, open: null, selected: null, addFeed: false, addPick: null, addGoal: false, faceBox: null, ...(alias ? { faceTab: 'goals' } : {}),
     ...(alias ? { sources: [], feeds: [], feedsLoaded: false, face: null, stateId: null } : {}),
+    // closed: HOME's feeds line is ~me's, never the face's just left
+    ...(!alias && was.openFace && was.openFace !== 'me' ? { feeds: [], feedsLoaded: false } : {}),
     ...(known ? {
       face: { specialty: known.specialty, description: known.description ?? '', attributes: known.attributes ?? {}, locked: !!known.locked, ...FACE_KEPT.get(known.alias) },
       about: { name: known.name, age: known.attributes?.age ?? '', gender: known.attributes?.gender ?? '' },
       stateId: known.stateId } : {}) })
   void loadAbout($, c)
-  if (alias) { void loadSources($, c); void loadFeeds($, c) }
+  if (alias) void loadSources($, c)
+  void loadFeeds($, c)
   const sid = alias ? (await read($, app)).faces.find(x => x.alias === alias)?.stateId : null
   if (sid) void loadChanges($, sid)
 }
@@ -692,10 +696,11 @@ export async function loadFeeds($: Api, c: Ctx) {
     // the server says which feeds are connected: only a pull still running here, or a skip, outlives it
     const next = conn && !conn.disabled && conn.last_pull ? nextSync(nextAt(f.feed, conn)) : undefined
     const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'], goals: goalsOf(f.feed), next, goal: conn?.goal ?? null,
+      at: conn && !conn.disabled ? nextAt(f.feed, conn) : null,
       ...(typeof conn?.every_seconds === 'number' ? { every: conn.every_seconds } : {}) }
     if (old && (old.status === 'running' || old.status === 'skipped' || (old.status === 'paused' && conn))) return { ...old, ...m, problem: f.problem }
     return {
-      feed: f.feed, title: f.title, blurb: BLURB[f.feed] ?? f.from ?? '', problem: f.problem, ...m,
+      feed: f.feed, title: f.title.replace(/ connector$/i, ''), blurb: BLURB[f.feed] ?? f.from ?? '', problem: f.problem, ...m,
       status: conn ? (conn.disabled ? 'disabled' : conn.last_pull ? 'done' : 'connected') : 'new', phase: conn?.last_pull ? 3 : 0, pct: 0,
       // the last sync's summary stays; when it syncs next shows beside the buttons
       summary: old?.summary, hits: old?.found ?? old?.hits ?? conn?.counts?.evidence,
@@ -784,8 +789,9 @@ const GOALS_HINT: Record<string, string> = {
 // TRUST (#2578): one setting for a feed or folder, made of the mode and the goals setting, read as the lower of the two
 const TRUST = ['none', 'some', 'full'] as const
 const TRUST_WORD: Record<string, string> = { none: 'NONE', some: 'SOME', full: 'FULL' }
-// trust as a sign: the agent's ghost, and whether it has a heart (none, open, full)
-const TRUST_MARK: Record<string, string> = { none: '∅', some: '♡', full: '♥' }
+// trust as a sign: what it is of (a face lives: a heart; a feed or folder has settings: a cog), then how much
+const HEART = '♥', COG = '⚙︎'
+const TRUST_MARK: Record<string, string> = { none: '○', some: '◐', full: '●' }
 const SHARE = '↥'
 // how far agents may rely on a face (its own trust, on the server; a feed's still holds, the lower of the two)
 const FACE_TRUST: Record<string, string> = {
@@ -1335,16 +1341,16 @@ async function afterPulls($: Api, c: Ctx) {
   else await set($, { mappingId: sent.agentId ?? null })
   mapping = false
 }
-// SPAWN makes a proposal an ordinary goal; CLEAR deletes it. Then the goals are read again.
+// ACCEPT makes a proposal an ordinary goal; REJECT deletes it. Then the goals are read again.
 async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss') {
-  await set($, { busy: act === 'spawn' ? `Spawning ${y.key}…` : `Clearing ${y.key}…`, error: null })
+  await set($, { busy: act === 'spawn' ? `Adding ${y.key}…` : `Rejecting ${y.key}…`, error: null })
   const r = act === 'spawn'
     ? await hwaiPressed($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])  // spawning takes no --said (the server refuses one on a proposal)
     : await hwaiPressed($, ['state:delete', y.key, '--state-id', y.state])
   await set($, { busy: null, error: r.ok ? null : r.error })
   await reloadGoals($, c, y.state)
 }
-// SPAWN into one of the face's teams, through the server's held-for-a-target proposal (#2605): the goal
+// ACCEPT into one of the face's teams, through the server's held-for-a-target proposal (#2605): the goal
 // and its parts, as they stand, become one proposal held in the face's own state for the team's state, and
 // accepting it writes them there in one go, as you (a key the team already has is refused before anything
 // is written; a retry writes nothing twice). Only then is the old proposal cleared from the face. What it
@@ -1357,7 +1363,7 @@ export function spawnPlan(ops: SpawnOp[], team: { key: string; parent: string | 
   const have = new Map(team.map(x => [x.key, x]))
   const rootKey = String(ops[0]?.item.key ?? '')
   const root = have.get(rootKey)
-  const clash = (k: string) => ({ error: `"${k}" is already in ${where}, written there separately: rename it here, then SPAWN again.` })
+  const clash = (k: string) => ({ error: `"${k}" is already in ${where}, written there separately: rename it here, then ACCEPT again.` })
   if (!root) {
     const k = ops.find(o => have.has(String(o.item.key)))
     return k ? clash(String(k.item.key)) : { todo: ops }
@@ -1372,7 +1378,7 @@ export function spawnPlan(ops: SpawnOp[], team: { key: string; parent: string | 
 async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
   const t = ((await read($, app)).teams ?? []).find(x => x.id === teamId)
   const where = t?.name ?? 'the team'
-  await set($, { busy: `Spawning ${y.key} into ${where}…`, error: null })
+  await set($, { busy: `Adding ${y.key} to ${where}…`, error: null })
   const fail = async (e: string) => { await set($, { busy: null, error: e }) }
   const at = await stateFor($, `team:${teamId}`)
   if ('error' in at) return fail(at.error)
@@ -1396,7 +1402,7 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
     }
   }
   // a proposal holds at most 20 writes: a bigger goal goes in batches, the goal first, each part after
-  // what holds it. What this spawn already sent is left out, so SPAWN again after a failure sends the rest
+  // what holds it. What this spawn already sent is left out, so ACCEPT again after a failure sends the rest
   const there = await hwai($, ['state:get', '--state-id', at.sid])
   const has = itemsOf(there)
   if (!has) return fail(there.error || `Could not read ${where}.`)
@@ -1407,10 +1413,10 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
   for (let i = 0; i < todo.length; i += 20) {
     const batch = todo.slice(i, i + 20)
     const done = sent + i
-    if (todo.length > 20) await set($, { busy: `Spawning into ${where}: ${done} of ${ops.length} parts…` })
-    const part = done ? `${done} of ${ops.length} parts are in ${where}; SPAWN again to send the rest. ` : ''
+    if (todo.length > 20) await set($, { busy: `Adding to ${where}: ${done} of ${ops.length} parts…` })
+    const part = done ? `${done} of ${ops.length} parts are in ${where}; ACCEPT again to send the rest. ` : ''
     const p = await hwai($, ['state:propose', '--state-id', y.state, '--ops', '-', '--target', at.sid, '--why', `spawned into ${where}`], 60_000, JSON.stringify(batch))
-    if (!p.ok) return fail(/Nonexistent flag|--target/i.test(p.error ?? '') ? 'SPAWN into a team needs a newer hwai CLI: update it on your account page (your @name, top right).' : part + (p.error ?? `Could not put it into ${where}.`))
+    if (!p.ok) return fail(/Nonexistent flag|--target/i.test(p.error ?? '') ? 'Adding a goal to a team needs a newer hwai CLI: update it on your account page (your @name, top right).' : part + (p.error ?? `Could not put it into ${where}.`))
     const pid = String((p.data?.proposal as { id?: string } | undefined)?.id ?? '')
     const ok = await hwaiPressed($, ['state:proposals', '--state-id', y.state, '--accept', pid])
     if (!ok.ok) {
@@ -1419,8 +1425,8 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
     }
   }
   const d = await hwai($, ['state:delete', y.key, '--state-id', y.state])
-  // the goals and the team are read again while it still says Spawning, so the page shows it in one step
-  await set($, { busy: `Spawning into ${where}: showing it…` })
+  // the goals and the team are read again while it still says Adding, so the page shows it in one step
+  await set($, { busy: `Adding to ${where}: showing it…` })
   await reloadGoals($, c, y.state)
   await loadTeams($, c)
   await set($, { busy: null, spawnPick: null, error: d.ok ? null : `It is in ${where}, but the proposal could not be cleared here: ${d.error ?? ''}` })
@@ -1537,7 +1543,7 @@ function changeLabel(ch: Change): string {
 export async function loadChanges($: Api, sid: string) {
   const r = await hwai($, ['state:proposals', '--state-id', sid])
   if (!r.ok) return
-  type Op = { op?: string; key?: string; prompt?: string; item?: { key?: string; value?: unknown; refs?: unknown }; fields?: { status?: string; value?: unknown; key?: string; refs?: unknown } }
+  type Op = { op?: string; key?: string; prompt?: string; name?: string; text?: string; item?: { key?: string; kind?: string; value?: unknown; refs?: unknown }; fields?: { status?: string; value?: unknown; key?: string; refs?: unknown } }
   const what = (ops: Op[]): string => {
     if (ops.length !== 1) return `${ops.length} changes: ${ops.map(o => o.item?.key ?? o.key ?? '').filter(Boolean).slice(0, 3).join('; ')}`
     const o = ops[0]!
@@ -1558,14 +1564,16 @@ export async function loadChanges($: Api, sid: string) {
         applies: p.applies !== false, whyNot: (p.why_not as string | null) ?? null, target: (p.target_state as string | null) ?? null,
         broad: ops.length > 1 ? takesIn(ops as TreeOp[]) : null,
         says: Array.isArray(p.says) ? p.says as Said[] : ops.map(o => saysOf(o as Parameters<typeof saysOf>[0])),
-        ...(t ? { task: { key: String(t.key ?? ''), prompt: t.prompt ?? null } } : {}) }
+        ...(t ? { task: { key: String(t.key ?? ''), prompt: t.prompt ?? null } } : {}),
+        ...(ops.length === 1 && ops[0]!.op === 'offer' ? { offer: String(ops[0]!.name ?? ''), about: ops[0]!.text ?? '' } : {}),
+        ...(ops.some(o => o.op === 'add' && o.item?.kind === 'purpose') ? { purpose: true } : {}) }
     })
   const a = await read($, app)
   await set($, { changes: { ...(a.changes ?? {}), [sid]: list } })
 }
-// ACCEPT writes a proposed change; CLEAR closes it. Then the goals and the changes are read again.
+// ACCEPT writes a proposed change; REJECT closes it. Then the goals and the changes are read again.
 async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss') {
-  await set($, { busy: ch.task && act === 'accept' ? 'Starting…' : act === 'accept' ? 'Accepting…' : 'Clearing…', error: null })
+  await set($, { busy: ch.task && act === 'accept' ? 'Starting…' : act === 'accept' ? 'Accepting…' : 'Rejecting…', error: null })
   const r = await hwaiPressed($, ['state:proposals', act === 'accept' ? '--accept' : '--dismiss', ch.id, '--state-id', ch.state])
   await set($, { busy: null, error: r.ok ? null : r.error })
   // START: the task goes to the agent in this chat, as the TASK button on a premise sends it
@@ -1576,6 +1584,11 @@ async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss') 
     if (!f.isFilled) $.ui.toast('Could not reach the chat box')
   }
   if (r.ok && act === 'accept' && isTool(ch)) await buildTool($, ch)
+  // an offer taken: a feed is chosen in ADD FEED; a face or a team is made with the agent, who offered it
+  if (r.ok && act === 'accept' && ch.offer) {
+    const f = ch.kind === 'connect_feed' ? null : await fillChat($, { text: `I accepted your proposal: ${ch.offer}.${ch.about ? ` ${ch.about}` : ''}${ch.goal ? ` It is for the goal "${ch.goal}" (state ${ch.state}).` : ''} Do it with me.` })
+    if (!f) { await openFaceAt($, c, 'me'); await set($, { faceTab: 'feeds', addFeed: true }) } else if (!f.isFilled) $.ui.toast('Could not reach the chat box')
+  }
   await reloadGoals($, c, ch.state)
   void loadInbox($)
 }
@@ -1617,10 +1630,19 @@ export async function checkGoals($: Api, c: Ctx, stateId: string): Promise<Goals
   RESTS.set(stateId, Infinity)
   try { return await loadGoals($, c, stateId) } finally { RESTS.set(stateId, Date.now() + 2 * (Date.now() - t0)) }
 }
+// only an account that has never paid has `working_goal`: the goal it works on, or null before one is chosen
+async function keepWorking($: Api, sid: string, data: Record<string, unknown> | null) {
+  const one = data && 'working_goal' in data ? (data.working_goal as string | null) ?? null : undefined
+  if ((await read($, app)).working?.[sid] === one) return
+  await update($, app, x => {
+    const { [sid]: _, ...rest } = x.working ?? {}
+    return { ...x, working: one === undefined ? rest : { ...rest, [sid]: one } }
+  })
+}
 /** A state's goals, or null when they could not be read: the caller keeps what it shows. */
 export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals | null> {
   const n = ++READ_N
-  const items = itemsOf(await hwai($, ['state:get', '--state-id', stateId]))
+  const got = await hwai($, ['state:get', '--state-id', stateId]), items = itemsOf(got)
   const last = NEWEST.get(stateId)
   if (last && last.n > n) return last.v
   if (!items) return null
@@ -1628,6 +1650,7 @@ export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals 
   const asks = items.filter(x => (x as { await?: string | null }).await && x.status !== 'verified').length
   const v = { goals: goalsOf(stateId, items), done, asks }
   NEWEST.set(stateId, { n, v })
+  void keepWorking($, stateId, got.data).catch(() => undefined)
   await viewRead($, stateId, items, [...v.goals.filter(x => x.goals), ...eachGoal(v.goals)])
   void loadNext($, stateId, items, v.goals).catch(() => undefined)
   return v
@@ -1635,13 +1658,14 @@ export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals 
 // ---- what helps most now: the few steps worth asking the person for (#2825). An agent's choice is a premise in the
 // state, so every computer shows the same; without one, the order `hwai state:leverage` works out
 export const NEXT = 'what helps most now'
-type Chosen = { through?: string; base?: string; picks: Help[] }
+type Chosen = { through?: string; base?: string; picks: Help[]; order: Ranked[] }
 export const chosenOf = (items: readonly Item[]): Chosen | null => {
   const v = items.find(x => x.type === 'premise' && x.key === NEXT)?.value
   try {
     const c = (typeof v === 'string' ? JSON.parse(v) : v) as Partial<Chosen> | undefined
     if (!c || !Array.isArray(c.picks)) return null
-    return { ...c, picks: c.picks.filter(x => !!x && [x.key, x.do, x.frees].every(y => typeof y === 'string' && y.trim())) }
+    // the whole ranking, proposals and proposed goals too; picks: the steps of it, as NEXT STEPS shows them
+    return { ...c, order: (c.picks as Ranked[]).filter(x => !!x && [x.key, x.proposal, x.goal].some(y => typeof y === 'string')), picks: c.picks.filter(x => !!x && [x.key, x.do, x.frees].every(y => typeof y === 'string' && y.trim())) }
   } catch { return null }
 }
 const waitsOf = (gs: readonly GoalInfo[]) => new Set(gs.filter(x => !x.proposed).flatMap(x => x.waits.map(w => w.what)))
@@ -1651,18 +1675,31 @@ async function loadNext($: Api, sid: string, items: readonly Item[], goals: Goal
   const c = chosenOf(items), on = waitsOf(goals)
   await viewNext($, sid, helpsMost((await read($, app)).next?.[sid], goals))   // what is known, on the page at once
   // a choice stands while any of it is still to do, or when the choice was that nothing is worth asking for
-  if (c && (!c.picks.length || c.picks.some(x => on.has(x.key)))) return keepNext($, sid, goals, { picks: c.picks })
-  if (!on.size) return keepNext($, sid, goals, {})
+  if (c && (!c.picks.length || c.picks.some(x => on.has(x.key)))) return keepNext($, sid, goals, { picks: c.picks, order: c.order })
+  const order = c ? { order: c.order } : {}
+  if (!on.size) return keepNext($, sid, goals, order)
   const stamp = `${latest(goals)} ${on.size}`
   if (WEIGHED.get(sid) === stamp) return
   WEIGHED.set(sid, stamp)
   const l = await hwai($, ['state:leverage', '--state-id', sid, '--limit', '8'])
-  await keepNext($, sid, goals, l.ok && Array.isArray(l.data?.asks) ? { asks: l.data.asks as Ask[] } : {})
+  await keepNext($, sid, goals, l.ok && Array.isArray(l.data?.asks) ? { asks: l.data.asks as Ask[], ...order } : order)
 }
-async function keepNext($: Api, sid: string, goals: GoalInfo[], v: { picks?: Help[]; asks?: Ask[] }) {
+async function keepNext($: Api, sid: string, goals: GoalInfo[], v: { picks?: Help[]; asks?: Ask[]; order?: Ranked[] }) {
   if (JSON.stringify((await read($, app)).next?.[sid] ?? {}) === JSON.stringify(v)) return
   await update($, app, x => ({ ...x, next: { ...(x.next ?? {}), [sid]: v } }))
   await viewNext($, sid, helpsMost(v, goals))
+}
+// a tab whose N NEW is closed, in propsOpen
+const shutKey = (tab: string, alias: string) => `shut:${tab}:${alias}`
+// proposals about faces and teams, which wear the app's brown
+const FACE_KIND = new Set<Eyebrow>(['AWAKEN ~ME', 'UPDATE FACE', 'CREATE FACE', 'CREATE TEAM'])
+// CLEAR on a step takes it off Home, never out of its goal
+const clearKey = (sid: string, key: string) => `${sid} ${key}`
+const CLEARED = 'home.cleared'
+async function clearStep($: Api, sid: string, w: Wait) {
+  const homeCleared = { ...((await read($, app)).homeCleared ?? {}), [clearKey(sid, w.what)]: w.at ?? '' }
+  await set($, { homeCleared, homeOpen: null })
+  await $.store.set(CLEARED, homeCleared)
 }
 // what the calculation says of a step, in the words an agent's choice has
 const askWords = (x: Ask): Help => ({ key: x.key, do: x.key,
@@ -1671,9 +1708,11 @@ const askWords = (x: Ask): Help => ({ key: x.key, do: x.key,
     : x.closes.length ? `“${x.closes.at(-1)}” is then true.`
     : x.goals.length ? `Brings “${x.goals[0]!.key}” closer.` : 'Settles it for good.' })
 /** at most three, best first, each still blocked on the person; null when nothing is known yet */
-export const helpsMost = (n: { picks?: Help[]; asks?: Ask[] } | undefined, goals: readonly GoalInfo[]): Help[] | null => {
+export const helpsMost = (n: { picks?: Help[]; asks?: Ask[] } | undefined, goals: readonly GoalInfo[]): Help[] | null => stepsLeft(n, goals)?.slice(0, 3) ?? null
+/** all of them */
+const stepsLeft = (n: { picks?: Help[]; asks?: Ask[] } | undefined, goals: readonly GoalInfo[]): Help[] | null => {
   const on = waitsOf(goals), all = n?.picks ?? n?.asks?.map(askWords)
-  return all ? all.filter(x => on.has(x.key)).slice(0, 3) : null
+  return all ? all.filter(x => on.has(x.key)) : null
 }
 const KIND: Record<string, string> = { document: 'note', thread: 'thread' }
 // the media a document can be (hwai media:list), read once
@@ -1864,6 +1903,7 @@ export async function loadHome($: Api, c: Ctx) {
   try { await readHome($, c) } finally { HOME_BUSY = false; HOME_AT = Date.now() }
 }
 async function readHome($: Api, c: Ctx) {
+  if (!(await read($, app)).homeCleared) await set($, { homeCleared: ((await $.store.get(CLEARED)) as Record<string, string> | undefined) ?? {} })
   void checkUpdates($)
   let whole = true
   // tags come only when asked for
@@ -1896,6 +1936,7 @@ async function readHome($: Api, c: Ctx) {
     }
   }))
   await set($, { faces })
+  if (!(await read($, app)).openFace) void loadFeeds($, c)   // the feeds line on HOME is ~me's
   void loadTeams($, c, faces)
   // only a whole read says what is new: a face that failed to load would come back as news
   // what waits on the person comes from the inbox, one call; it says on its own what is new
@@ -2510,7 +2551,7 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds', 'goals', 'face']
 // set-up never goes back a step: a set-up page shows the step reached. Drawing only reads, so draw shows
 // that page and the next poll stores it (and loads what it needs)
 const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage >= STAGES ? 'home' : SETUP_PAGES[x.stage]!) : x.page
-export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number): Promise<Row[]> {
+export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40): Promise<Row[]> {
   TICK = tick
   EDITOR_ROWS = null
   const a0 = await read($, app)
@@ -2534,6 +2575,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     : btn('account', `@${who ?? '…'}`, false, async () => { await set($, { prev: a.page }); await go('account')() }, `Account @${who ?? ''}`, true)
   const setupDone = a.stage >= STAGES
   const atHome = a.page === 'home' && !a.open && !a.openFace && !a.newFace
+  // how many proposals wait for ~me, on yellow: opens them all on FACES. None, no number
+  const waitingNow = (): Row => {
+    const me = a.faces.find(f => f.alias === 'me')
+    const n = me ? me.goals.filter(y => y.proposed).length + (me.stateId ? a.changes?.[me.stateId] ?? [] : []).length : 0
+    return !n ? [] : [...btn('waiting', String(n), false, async () => {
+      await set($, { filter: 'faces', page: 'home', open: null, openFace: null, openSource: null, newPick: null, newFace: false, search: null, propsOpen: [...new Set([...(a.propsOpen ?? []), 'me'])] })
+    }, `${n} proposal${n === 1 ? '' : 's'} for ~me`, false, K.ink, K.wait), ...sp(1)]
+  }
   // the top row: in set-up only the account; after it, the filter at the left, then home and the account
   const top: Row = setupDone
     // home and its view are one button at the far left (∴, 3rdI's mark, the view, ▽): bright on home itself, dim once a face,
@@ -2542,12 +2591,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         // ' ∴ ' lights with whichever of FACES and TEAMS is under the pointer (FACES takes no space of its own before it)
         // both drawn dim; the one under the pointer and the ∴ light dark on bright. The terminal inverts the button
         // under the pointer, so its lit colours are given inverted (bright on dark) to show as dark on bright
-        ? [{ t: ' ∴ ', fg: K.dim, follow: ['hv-faces', 'hv-teams'], litBy: { 'hv-faces': { fg: K.bg, bg: K.bright }, 'hv-teams': { fg: K.bg, bg: K.bright } } },
-          ...(['faces', 'teams'] as const).flatMap(f => [
-          ...link(`f-${f}`, f === 'faces' ? 'FACES ' : ` ${f.toUpperCase()} `, K.dim, async () => { await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
+        ? [{ t: ' ∴ ', fg: K.dim, follow: ['hv-home', 'hv-faces', 'hv-teams'], litBy: { 'hv-home': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright }, 'hv-teams': { fg: K.bg, bg: K.bright } } },
+          ...(['home', 'faces', 'teams'] as const).flatMap(f => [
+          ...link(`f-${f}`, f === 'home' ? 'HOME ' : ` ${f.toUpperCase()} `, K.dim, async () => { if (f === 'home') void loadFeeds($, c); await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
             .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
         : link('top-filter', ` ∴ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
-      [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...btn('new', 'New', false, async () => { await set($, { newPick: a.newPick ? null : { kind: 'pick' }, newFace: false, page: 'home', open: null, openFace: null, error: null }) }, 'Make a face, a goal or a team', false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
+      [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...waitingNow(), ...btn('new', 'New', false, async () => { await set($, { newPick: a.newPick ? null : { kind: 'pick' }, newFace: false, page: 'home', open: null, openFace: null, error: null }) }, 'Make a face, a goal or a team', false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
     : right([], [...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
   // a newer CLI or 3rdI: a banner at the top of Home with UPDATE; Later puts it away until a newer one comes
@@ -2644,10 +2693,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   let errInBox = false
   const err = () => { if (errInBox) return; for (const r of errRows(C - 8)) out.push([...sp(3), ...r]) }
 
-  // TRUST, a line each: ● on the one chosen, what it lets agents do beside it
+  // TRUST, a line each: ✓ on the one chosen (●, ◐ and ○ say how much trust), what it lets agents do beside it
   const trustLines = (key: string, now: string, kind: 'send' | 'files' | 'read' | 'face' | 'other-face', inner: number, pick: (t: string) => unknown): Row[] =>
     TRUST.flatMap(t => {
-      const lead = `${t === now ? '●' : '○'} ${AGENT} ${TRUST_MARK[t]} ${TRUST_WORD[t]}: `
+      const lead = `${t === now ? '✓' : ' '} ${TRUST_MARK[t]} ${TRUST_WORD[t]}: `
       return ptext(trustHint(t, kind), inner - 3 - lead.length, K.dim).map((r, i) => i === 0
         ? [...sp(1), { t: lead, fg: K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
         : [...sp(1 + lead.length), ...r])
@@ -2705,7 +2754,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const bs = f.problem ? [...g(' not readable here ', K.dark), ...sp(2), ...btn(`setup-${f.feed}`, 'Set up', true, setup)] : choosing ? cancelTrust : adding ? [...muted(`unpick-${f.feed}`, 'Cancel', async () => { await set($, { addPick: null }) }), ...sp(2), ...conn] : [...btn(`skip-${f.feed}`, 'Skip', false, async () => { await setFeed($, f.feed, { status: 'skipped' }); void afterPulls($, c) }), ...sp(2), ...conn]
       const kind = (f.modes ?? []).length > 1 ? 'send' : 'read'
       const choose: Row[] = choosing && !f.problem
-        ? [[], [...sp(1), ...agentHead('TRUST LEVEL')], ...trustLines(`new-${f.feed}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) })] : []
+        ? [[], [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines(`new-${f.feed}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) })] : []
       return panel(C, 'screen', [pbtns(name, bs, inner), ...ptext(f.problem ?? f.blurb, inner, K.dim), ...choose], K.feedLine)
     }
     // a folder of the Files feed is a box of its own: its own name and settings, the feed's sync and summary
@@ -2737,11 +2786,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         : [...btn(`sync-${key}`, 'Sync', true, () => pull($, c, f.feed)), ...sp(2), ...talk]
     const busyNow = f.status === 'running' || f.status === 'paused'
     // ⚙︎ and what agents may do, in plain words
-    // open, it stays lit as under the pointer, its ⚙︎ a ✕ that closes it
+    // open, it stays lit as under the pointer, a ✕ that closes it in place of the trust
     const setOpen = a.modePick === key
     const trustNow = trustOf(goalsNow, modeNow, modesAll)
     const trustKind = fo || f.feed === 'files' ? 'files' : modesAll.length > 1 || MAIL.test(f.feed) ? 'send' : 'read'
-    const gearTxt = ` ${setOpen ? '✕' : AGENT} ${TRUST_MARK[trustNow]} `
+    const gearTxt = ` ${COG} ${setOpen ? '✕' : TRUST_MARK[trustNow]} `
     const gearGo = async () => { await set($, { modePick: setOpen ? null : key }) }
     const gear: Row = busyNow ? [] : [...sp(2), ...(setOpen
       ? [{ t: gearTxt, fg: K.bg, bg: K.text, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
@@ -2764,13 +2813,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const label = (t: string) => g(t.padEnd(10), K.dim, true)
     const choice = (k: string, words: Record<string, string>, opts: string[], now: string, pick: (v: string) => unknown): Row =>
       opts.flatMap(v => [...btn(`${k}-${v}`, `${v === now ? '●' : '○'} ${words[v] ?? v}`, false, async () => { if (v !== now) await pick(v) }, undefined, true), ...sp(1)])
-    // TRUST: a line each, ● on the one chosen; then how often it syncs
+    // TRUST: a line each, ✓ on the one chosen; then how often it syncs
     const trustRows = trustLines(key, trustNow, trustKind, inner, t => setTrust($, c, fo ? 'files' : f.feed, t, fo?.path))
     const everyNow = f.every ?? 0
     const everyRow: Row = fo ? [] : [...sp(1), ...label('SYNC EVERY'), ...sp(1),
       ...EVERY.flatMap(n => [...btn(`every-${key}-${n}`, `${n === everyNow ? '●' : '○'} ${everyWord(n)}`, false, async () => { if (n !== everyNow) await setEvery($, c, f.feed, n) }, undefined, true), ...sp(1)])]
     const modeRows: Row[] = a.modePick === key && !busyNow ? [[],
-      [...sp(1), ...agentHead('TRUST LEVEL')], ...trustRows,
+      [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustRows,
       ...(everyRow.length ? [[] as Row, everyRow] : []),
       ...(repo ? [[], [...sp(1), ...label('GOAL')], ...goalLines(key, f.goal ?? null, inner, x => setRepoGoal($, c, f.feed, x))] : []),
       [], [...sp(1), ...muted(`disc-${key}`, 'Disconnect', drop)], []] : []
@@ -2897,19 +2946,31 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...(face.stateId ? a.changes?.[face.stateId] ?? [] : []).map(ch => ({ change: ch, ...place(ch.author, ch.refs) }))]
   }
   // a proposed change: what kind, the goal it is in, what it says, why, where it was read; ✓ writes it, ✕ drops it
+  // how a proposal looks, by its kind: a task in the color it will have on the map, what is about faces in the
+  // app's brown, the rest yellow. `ink` is the kind's own word, `on` the text on its button
+  const lookOf = (e: Eyebrow, ch?: Change) => FACE_KIND.has(e) ? { line: K.face, ink: K.faceText, on: K.faceText }
+    : e === 'TASK' && ch ? { line: nextTaskColor(ch.state), ink: nextTaskColor(ch.state), on: K.ink } : { line: K.wait, ink: K.wait, on: K.ink }
+  // what taking it is called
+  const takeWord = (e: Eyebrow, ch: Change) => e === 'TASK' ? 'Spawn agent' : FACE_KIND.has(e) ? e : isTool(ch) ? 'Build' : 'Accept'
+  const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => changeAct($, c, ch, 'accept'), undefined, false, l.on, l.line) }
+  const talk = (key: string, text: string): Row => agentBtn(key, 'Chat', async () => {
+    const f = await fillChat($, { text, act: 'discuss' })
+    if (!f.isFilled) $.ui.toast('Could not reach the chat box')
+  })
   const changeBox = (ch: Change, w: number, from = ''): Row[] => {
-    const inner = w - 2
-    // CLEAR, then ACCEPT (or START) at the right edge
-    const bs: Row = [...muted(`dis-${ch.id}`, 'Clear', () => changeAct($, c, ch, 'dismiss')),
-      ...(ch.applies ? [...sp(1), ...link(`acc-${ch.id}`, ch.task ? ' START ' : isTool(ch) ? ' BUILD ' : ' ACCEPT ', K.wait, () => changeAct($, c, ch, 'accept'))] : [])]
+    const inner = w - 2, e = eyebrowOf(ch), look = lookOf(e, ch)
+    // REJECT, CHAT, then what takes it at the right edge
+    const bs: Row = [...muted(`dis-${ch.id}`, 'Reject', () => changeAct($, c, ch, 'dismiss')), ...sp(1),
+      ...talk(`chat-${ch.id}`, `I want to discuss a proposal before I take or reject it: ${e.toLowerCase()}, "${ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.what}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).`),
+      ...(ch.applies ? [...sp(1), ...takeBtn(`acc-${ch.id}`, e, ch)] : [])]
     // the kind on the buttons' line; where it was read on the line below, then a blank line
     // whose goals it changes: a team's when it is held for one, else the face whose state holds it
     const tgt = ch.target ? (a.teams ?? []).find(t => t.states.some(x => x.id === ch.target)) : undefined
     const holder = a.faces.find(f => f.stateId === ch.state)
     // a change to goals already there says whose they are; a new goal does not (that is chosen when it is taken)
-    const forWhom = ch.kind === 'new_goal' ? '' : ch.target ? `for ${tgt?.name ?? 'a team'}'s goals` : holder ? `for ~${holder.alias}'s goals` : ''
-    const whence = [from ? `from ${from}` : '', forWhom].filter(Boolean).join(' · ')
-    const rows: Row[] = [pbtns(g(` ${changeLabel(ch).toUpperCase()}`, K.dim, true), bs, inner), ...(whence ? ptext(whence, inner, K.dark) : [])]
+    const forWhom = ch.kind === 'new_goal' || ch.offer ? '' : ch.target ? `for ${tgt?.name ?? 'a team'}'s goals` : holder ? `for ~${holder.alias}'s goals` : ''
+    const whence = [e === 'UPDATE GOAL' ? changeLabel(ch).toLowerCase() : '', from ? `from ${from}` : '', forWhom].filter(Boolean).join(' · ')
+    const rows: Row[] = [pbtns(g(` ${e}`, look.ink, true), bs, inner), ...(whence ? ptext(whence, inner, K.dark) : [])]
     rows.push([])
     // a broader goal: its name, what it is about, then the tree it takes in: · is moved there, + is new
     const broad = ch.broad
@@ -2921,7 +2982,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       rows.push([])
     } else if (ch.goal && ch.kind !== 'new_goal') rows.push(...ptext(`in "${ch.goal}"`, inner, K.dim))
     // each premise it touches, then what it does to it, one line a change
-    if (!broad) for (const s of ch.says?.length ? ch.says : [{ key: ch.what, changes: [] }]) {
+    if (ch.offer) rows.push(...ptext(ch.offer, inner, K.bright, true), ...(ch.about ? ptext(ch.about, inner, K.text) : []))
+    else if (!broad) for (const s of ch.says?.length ? ch.says : [{ key: ch.what, changes: [] }]) {
       if (s.key) rows.push(...ptext(s.key, inner, K.bright, true))
       for (const x of s.changes ?? []) if (x.what !== 'add') rows.push(...ptext(`→ ${x.text}`, inner, K.text))
     }
@@ -2929,13 +2991,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (ch.note) rows.push(...ptext(`because: ${ch.note}`, inner, K.dim))
     if (ch.refs.length) rows.push(...ptext(ch.refs.map(u => refPath(u).split('/').pop() ?? u).join(', '), inner, K.dark))
     if (!ch.applies) rows.push(...ptext(`No longer fits the goals as they are${ch.whyNot ? `: ${ch.whyNot}` : ''}.`, inner, K.alert))
-    return box(rows, w, K.wait)
+    return box(rows, w, look.line)
   }
   // the tab's proposals first: N NEW − (open when the tab loads; + once closed), as on the goals home,
   // each box saying where it came from. A closed tab is kept as `shut:<tab>:<face>` in propsOpen
   const propsTop = (ps: Prop[], fromOf: (p: Prop) => string, tab: string) => {
     if (!ps.length) return
-    const sk = `shut:${tab}:${openF()?.alias ?? ''}`, shown = !(a.propsOpen ?? []).includes(sk)
+    const sk = shutKey(tab, openF()?.alias ?? ''), shown = !(a.propsOpen ?? []).includes(sk)
     out.push([], [...sp(3), ...btn(`props-${tab}`, `${ps.length} new ${shown ? '−' : '+'}`, false, async () => {
       const o = new Set((await read($, app)).propsOpen ?? []); if (shown) o.add(sk); else o.delete(sk); await set($, { propsOpen: [...o] })
     }, undefined, false, K.wait, K.btn)])
@@ -3027,6 +3089,92 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     })
     return rows
   }
+  // ---- HOME (#2840): ~me's feeds on one line, all its goals on one map, and at the bottom the one thing that waits
+  // for the person's word. It stays until they accept or clear it; SKIP puts it at the end of the line
+  const homeSect = () => {
+    const me = a.faces.find(f => f.alias === 'me')
+    if (!me) return
+    const sid = me.stateId, live = me.goals.filter(y => !y.proposed)
+    const toFeeds = (add: boolean) => async () => { await openFaceAt($, c, 'me'); const o = (await read($, app)).propsOpen ?? []; await set($, { faceTab: 'feeds', addFeed: add, propsOpen: [...new Set([...o, shutKey('feeds', 'me')])] }) }
+    // the feeds, as many as fit, then ALL; when the next one syncs; how many agents are at work
+    const on = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
+    const reading = on.filter(f => f.status === 'running'), ats = on.flatMap(f => f.at ? [f.at] : []), at = Math.min(...ats)
+    const left = Math.round((at - Date.now()) / 60_000)
+    const status = !a.feedsLoaded ? 'Loading your feeds…' : !on.length ? 'No feed yet' : reading.length ? `Reading ${reading[0]!.title}${reading.length > 1 ? ` and ${reading.length - 1} more` : ''}`
+      : !ats.length ? '' : left <= 0 ? 'sync due' : `sync in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
+    const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? g(`${AGENT} ${n} at work`, TASKS[0]) : []
+    const line: Row = [...sp(2), ...btn('home-add-feed', '+', false, toFeeds(true), 'Add a feed'), ...sp(1)]
+    const room = C - 4 - width(work) - len(status), names = on.map(f => f.title.toUpperCase())
+    const wide = (k: number) => width(line) + names.slice(0, k).reduce((s, t) => s + len(t) + 3, 0) + (k < names.length ? 6 : 0)
+    let k = names.length
+    while (k > 0 && wide(k) > room) k--
+    on.slice(0, k).forEach((f, i) => line.push(...btn(`home-feed-${f.feed}`, names[i]!, false, toFeeds(false), `${f.title}, on your FEEDS tab`), ...sp(1)))
+    if (k < on.length) line.push(...muted('home-feeds', 'All', toFeeds(false)), ...sp(1))
+    out.push([], right([...line, ...g(status, K.dim)], [...work, ...sp(2)], C), [...sp(2), ...g(rp('─', C - 4), K.line)])
+
+    // what waits: one entry, small or opened with MORE. A step cleared stays off until it changes
+    const put = a.homeSkipped ?? []
+    const all = hopper({ goals: me.goals, changes: sid ? a.changes?.[sid] ?? [] : [], steps: (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
+      working: sid ? a.working?.[sid] : undefined, open: a.homeOpen })
+    const e = a.homeOpen && all[0]?.id === a.homeOpen ? all[0] : all.find(x => !put.includes(x.id)) ?? [...all].sort((p, q) => put.indexOf(p.id) - put.indexOf(q.id))[0]
+    const low: Row[] = e ? entryBox(e, C - 2, all.length > 1).map(r => [...sp(1), ...r]) : []
+
+    // the map takes what is left. A name written on it is cut to three lines, so the goal under the pointer is
+    // said in full on the line above
+    const H = Math.max(12, paneRows - out.length - low.length - 3), W = C
+    const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
+    const map = tapestry(goals, tick, { w: W, h: H })
+    if (!goals.length) {
+      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : 'Your goals will appear here.'
+      for (let i = 0; i <= H; i++) out.push(i === Math.floor(H / 2) ? [...sp(Math.floor((C - len(say)) / 2)), ...g(say, K.dim)] : [])
+    } else {
+      const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
+      const v: View = a.homeAt ? clampView(map, W, H, a.homeAt) : viewOn(map, W, H, biggest)
+      const goalOf = (z: Cell): GoalInfo | undefined => {
+        const y = z.goal === undefined ? undefined : goals[z.goal]
+        return y?.goals ? y.goals.find(q => z.node !== undefined && (z.node === q.number || z.node.startsWith(`${q.number}.`))) : y
+      }
+      const shown = goals.flatMap(y => y.goals ?? [y])
+      out.push([{ t: '', reveals: shown.map(y => ({ scope: goalScope(y), w: W, rows: [((t: string) => [...sp(Math.floor((W - len(t)) / 2)), ...g(t, K.bright, true)])(clip(y.key, W - 4))] })) }])
+      const pans = map.w > W || map.h > H
+      const pan = (id: string, t: string, dx: number, dy: number): Row => btn(`home-${id}`, t, false, async () => { await set($, { homeAt: clampView(map, W, H, { x: v.x + dx, y: v.y + dy }) }) }, `Move the map ${id}`)
+      const dx = Math.ceil(W / 4), dy = Math.ceil(H / 4)
+      const keys: Row[] = !pans ? [] : [[...sp(4), ...pan('up', '↑', 0, -dy), ...sp(4)], [...sp(1), ...pan('left', '←', -dx, 0), ...sp(3), ...pan('right', '→', dx, 0), ...sp(1)], [...sp(4), ...pan('down', '↓', 0, dy), ...sp(4)]]
+      windowOf(map, W, H, v).forEach((cells, i) => {
+        const row: Row = []
+        for (let x = 0; x < cells.length;) {
+          const z = cells[x]!, y = goalOf(z)
+          let t = z.text, q = x + 1
+          for (; q < cells.length; q++) { const w = cells[q]!; if (w.color !== z.color || w.bg !== z.bg || !!w.bold !== !!z.bold || !!w.sprite !== !!z.sprite || goalOf(w) !== y || (w.text === ' ') !== (z.text === ' ')) break; t += w.text }
+          const cell: Sg = { t, fg: z.color, b: z.bold, ...(z.bg ? { bg: z.bg } : {}) }
+          row.push(y && t.trim() ? { ...cell, k: `hm-${y.state}-${y.number}-${i}-${x}`, name: y.key, on: showGoal(y), scope: goalScope(y), ...litCell({ text: t, sprite: z.sprite }, z.color, z.bg, HOVER_LIT) } : cell)
+          x = q
+        }
+        out.push(keys[i] ? [...pad(row, W - width(keys[i]!) - 1), ...keys[i]!, ...sp(1)] : row)
+      })
+    }
+    out.push([], ...low)
+  }
+  // a step blocked on the person, and the goal it is in
+  const waitAt = (key: string) => eachGoal(a.faces.flatMap(f => f.goals)).flatMap(y => y.waits.filter(q => q.what === key).map(q => ({ y, q })))[0]
+  // the entry at the bottom of Home: what it is and what it says, with SKIP and MORE; opened, its whole box,
+  // whose buttons end it (CLEAR, or what it asks for)
+  const entryBox = (e: Entry, w: number, others: boolean): Row[] => {
+    const { line, ink, on } = lookOf(e.eyebrow, e.change), now = e.change && (e.eyebrow === 'TASK' || FACE_KIND.has(e.eyebrow))
+    const inner = w - 2, wt = e.help ? waitAt(e.help.key) : undefined
+    if (a.homeOpen === e.id) {
+      if (e.goal) return proposalBox(e.goal, w, '', false)
+      if (e.change) return changeBox(e.change, w)
+      const h = e.help!, small = [h.minutes ? `${h.minutes} min` : '', h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
+      return box([pbtns(g(` ${e.eyebrow}`, ink, true), [...(wt ? muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)) : []), ...(wt ? [...sp(1), ...unblockBtn('home-unblock', () => unblockDraft($, wt.y, [wt.q]), `Unblock ${h.do}`)] : [])], inner), [],
+        ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(small ? ptext(small, inner, K.dim) : [])], w, line)
+    }
+    const more = async () => { await set($, { homeOpen: e.id, error: null }) }, about = `More about ${e.line}`
+    // a task, or something about a face, can be taken from here; the rest is read first
+    const bs: Row = now ? [...btn('home-more', 'More', false, more, about), ...sp(1), ...takeBtn('home-take', e.eyebrow, e.change!)] : [...(others ? [...muted('home-skip', 'Skip', async () => { await set($, { homeSkipped: [...(a.homeSkipped ?? []).filter(x => x !== e.id), e.id] }) }), ...sp(1)] : []),
+      ...btn('home-more', 'More', false, more, about, false, on, line)]
+    return box([g(` ${e.eyebrow}`, ink, true), pbtns(g(` ${clip(e.line, inner - width(bs) - 4)}`, K.white, true), bs, inner)], w, line)
+  }
   const goalsTab = (owner: string, all: GoalInfo[], states: (string | null)[], w: number, lead: number): Row[] => {
     const rows: Row[] = []
     const ff = a.faceFilter?.[owner] ?? 'all'
@@ -3078,7 +3226,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const back = () => a.busy ? Promise.resolve() : openGithub($)
       rows.push(...ptext(gh.pick, inner, K.bright, true), ...ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dim),
         [], [...sp(1), ...g('FOR THE GOAL', K.bright, true)], ...goalLines('new-github', gh.goal ?? null, inner, x => setGithub($, { goal: x })),
-        [], [...sp(1), ...agentHead('TRUST LEVEL')], ...trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }), [],
+        [], [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }), [],
         ...(a.busy ? ptext(`◷ ${a.busy}`, inner, K.dim) : [pbtns([], [...muted('repo-cancel', 'Cancel', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))], inner)]), [])
     } else {
       const q = (a.addFilter ?? '').trim(), on = new Set(a.feeds.filter(f => f.status !== 'new').map(f => f.feed.toLowerCase()))
@@ -3168,7 +3316,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const bs = [...muted('unfolder', 'Cancel', async () => { await set($, { folderPick: null, trustPick: null, addTrust: null }) }), ...sp(2),
         ...btn('connect-folder', 'Connect', true, () => connectFolder($, c))]
       out.push(...panel(C, 'screen', [pbtns(g(` ${folderName(a.folderPick)}`, K.bright, true), bs, inner), [],
-        [...sp(1), ...agentHead('TRUST LEVEL')],
+        [...sp(1), ...g('TRUST LEVEL', K.text, true)],
         ...trustLines('new-folder', a.addTrust ?? 'none', 'files', inner, async t => { await set($, { addTrust: t }) })], K.feedLine), [])
     }
     if (!paths.length && !busy) out.push([...sp(4), ...g('No folders yet. 3rdI reads the folders you add, and keeps up with what changes in them.', K.dark)])
@@ -3180,10 +3328,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // one box at a time opens under a face's card: SHARE, its trust, what fidelity is, or how its purpose is changed
   const openBox = async (b: NonNullable<App['faceBox']>) =>
     set($, { faceBox: a.faceBox === b ? null : b, ...(a.share ? { share: { ...a.share, open: false } } : {}) })
-  // trust as a sign: the ghost and its heart (nothing until it is known).
-  const trustSign = (t?: string) => t ? `${AGENT} ${TRUST_MARK[t] ?? TRUST_MARK.none}` : ''
-  // the same in words' place, not to press: the ghost in grey, a heart in white so it stands out (∅ stays grey)
-  const trustText = (t: string | undefined, fg: string): Row => t ? [...g(`${AGENT} `, fg), ...g(TRUST_MARK[t] ?? TRUST_MARK.none!, t === 'some' || t === 'full' ? K.white : fg), ...sp(1)] : []
+  // a face's trust as a sign: the heart and how much (nothing until it is known).
+  const trustSign = (t?: string) => t ? `${HEART} ${TRUST_MARK[t] ?? TRUST_MARK.none}` : ''
+  // the same in words' place, not to press: the heart in grey, how much in white so it stands out (○ stays grey)
+  const trustText = (t: string | undefined, fg: string): Row => t ? [...g(`${HEART} `, fg), ...g(TRUST_MARK[t] ?? TRUST_MARK.none!, t === 'some' || t === 'full' ? K.white : fg), ...sp(1)] : []
   // on an opened face, under its fidelity: trust and SHARE, each opening its box under the card
   const faceBtns = (f: FaceInfo, canShare: boolean): Row[] => {
     const trust = trustSign(a.face?.trust ?? f.trust)
@@ -3219,7 +3367,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const faceBoxSect = (alias: string) => {
     const inner = panelW(C, 'screen') - 2, x = (k: string) => xBtn(k, async () => { await set($, { faceBox: null }) })
     if (a.faceBox === 'trust' && a.face?.trust) out.push([], ...panel(C, 'screen',
-      [[], ...trustLines('face', a.face.trust, alias === 'me' ? 'face' : 'other-face', inner, t => setFaceTrust($, alias, t)), []], K.line, g(` ${AGENT} TRUST LEVEL `, K.text, true), x('close-face-trust')))
+      [[], ...trustLines('face', a.face.trust, alias === 'me' ? 'face' : 'other-face', inner, t => setFaceTrust($, alias, t)), []], K.line, g(` ${HEART} TRUST LEVEL `, K.text, true), x('close-face-trust')))
     const tests = Math.min(100, a.face?.tests ?? 0)
     if (a.faceBox === 'fidelity') out.push([], ...panel(C, 'screen',
       [[], typeof a.face?.fidelity === 'number' ? [...sp(1), ...g(`${Math.round(a.face.fidelity)}%`, K.bright, true)]
@@ -3293,13 +3441,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     for (const f of order) out.push(...feedBox(f))
     for (const f of fs.filter(x => x.status === 'skipped' && !x.problem)) out.push(...feedBox({ ...f, status: 'new' }, true))
   }
-  // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or CLEAR (it is deleted)
+  // a proposal: what the agent proposes and why, then ACCEPT (it becomes a goal) or REJECT (it is deleted)
   // what a box's action is doing, or why it failed: a line under its buttons, wrapped, never in a button
   const working = (inner: number): Row[] => a.busy ? [[], ...ptext(`◷ ${a.busy}`, inner, K.dim)]
     : a.error ? (errInBox = true, [[], ...errRows(inner - 3, 'clear-error-box').map(r => [...sp(1), ...r])]) : []
-  const proposalBox = (y: GoalInfo, w: number, from = ''): Row[] => {
+  const proposalBox = (y: GoalInfo, w: number, from = '', canMerge = true): Row[] => {
     const inner = w - 2
-    // the face it was proposed for, and the teams that face is on: where SPAWN can put it
+    // the face it was proposed for, and the teams that face is on: where ACCEPT can put it
     const homeFace = a.faces.find(f => f.stateId === y.state)
     const homeTeams = homeFace ? (a.teams ?? []).filter(t => !t.invite && t.faces.some(f => f.mine && f.alias === homeFace.alias)) : []
     // ✎ opens its name and description to edit, in place; SAVE writes them, CANCEL leaves them
@@ -3398,14 +3546,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           ...btn(`merge-here-${ek}`, 'Place it here', false, () => place(at.number), undefined, false, K.ink, K.wait)], inner), ...working(inner))
       return box(rows, w, K.wait)
     }
-    const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Clear', () => proposalAct($, c, y, 'dismiss')), ...sp(2),
-      ...muted(`merge-${y.state}-${y.key}`, 'Merge', async () => { DRAFT.delete('merge-q'); await set($, { merge: { ek, step: 'find' }, mergeQ: '' }); await c.focus(fkey('merge-q')).catch(() => undefined) }), ...sp(2),
-      // ▾: SPAWN opens a choice (the face or one of its teams); on no team it spawns at once
-      ...btn(`spawn-${y.state}-${y.key}`, homeTeams.length ? `SPAWN ${a.spawnPick?.ek === ek ? '▴' : '▾'}` : 'Spawn', false, async () => {
+    const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Reject', () => proposalAct($, c, y, 'dismiss')), ...sp(1),
+      ...talk(`chat-${ek}`, `I want to discuss the proposed goal "${y.key}" before I take or reject it (state ${y.state}).`), ...sp(1),
+      ...(canMerge ? muted(`merge-${y.state}-${y.key}`, 'Merge', async () => { DRAFT.delete('merge-q'); await set($, { merge: { ek, step: 'find' }, mergeQ: '' }); await c.focus(fkey('merge-q')).catch(() => undefined) }) : []), ...sp(canMerge ? 1 : 0),
+      // ▾: ACCEPT opens a choice (the face or one of its teams); on no team it spawns at once
+      ...btn(`spawn-${y.state}-${y.key}`, homeTeams.length ? `ACCEPT ${a.spawnPick?.ek === ek ? '▴' : '▾'}` : 'Accept', false, async () => {
         if (!homeTeams.length) return proposalAct($, c, y, 'spawn')
         await set($, { spawnPick: a.spawnPick?.ek === ek ? null : { ek, to: null } })
       }, undefined, false, K.ink, K.wait)]
-    // SPAWN's choice, in the proposal's own box: the heading and the goal stay, SPAWN stays where it was
+    // ACCEPT's choice, in the proposal's own box: the heading and the goal stay, ACCEPT stays where it was
     // as plain words, and under the goal the face and each team it is on; you choose, then CONFIRM
     const pick = a.spawnPick?.ek === ek ? a.spawnPick : null
     const pickRows: Row[] = []
@@ -3427,12 +3576,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       pr.push(...working(inner))
       pickRows.push(...pr)
     }
-    // SPAWN as words, the width its button had, so it does not move
-    const spawnWord = g(` SPAWN ${homeTeams.length ? '  ' : ''}`, K.wait, true)
+    // ACCEPT as words, the width its button had, so it does not move
+    const spawnWord = g(` ACCEPT ${homeTeams.length ? '  ' : ''}`, K.wait, true)
     // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
     const tl = wrap(y.key, Math.max(10, inner - 3))
-    // a new goal says only where it was read: where it goes is chosen at SPAWN
-    const rows: Row[] = [pbtns(g(' NEW GOAL', K.dim, true), pick ? spawnWord : bs, inner), ...(from ? ptext(`from ${from}`, inner, K.dark) : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
+    // a new goal says only where it was read: where it goes is chosen at ACCEPT
+    const rows: Row[] = [pbtns(g(' CREATE GOAL', K.wait, true), pick ? spawnWord : bs, inner), ...(from ? ptext(`from ${from}`, inner, K.dark) : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
     if (pick) return box([...rows, ...pickRows], w, K.wait)
     if (y.description) rows.push(...ptext(y.description, inner, K.dim))
     // its parts, waiting with it, each under what holds it: the goal's shape. Its questions are left out
@@ -4577,6 +4726,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     facesFilterSect()
     if (!a.faces.some(f => passes(f, a.facesFilter))) out.push([], [...sp(4), ...g('No face matches the filter.', K.dark)])
   }
+  if (view === 'home' && !focus && !np && !a.search && !a.newFace && a.faces.length) homeSect()
   for (const f of boards) {
     const x = openGoal()
     const isOpen = x && x.state === f.stateId
@@ -4928,8 +5078,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
 let LEAVE: (() => Promise<void>) | null = null
 // what each goals filter is called on screen: a goal that is true is done
 const FNAME = { all: 'all', blocked: 'blocked', open: 'open', achieved: 'done' } as const
-// home's view; an older saved one (goals, all, open, done) reads as faces
-const homeView = (a: App) => a.filter === 'teams' ? 'teams' : 'faces'
+// home's view; an older saved one (goals, all, open, done) reads as home, the map of ~me's goals
+const homeView = (a: App) => a.filter === 'teams' || a.filter === 'faces' ? a.filter : 'home'
 const DRAFT = new Map<string, string>()
 
 // ---- search

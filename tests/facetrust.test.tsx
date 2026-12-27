@@ -23,13 +23,13 @@ test('the name and fidelity stand beside the card; trust and SHARE under them', 
   expect(at(p, 'Fidelity i') > at(p, 'Ada Lovelace')).toBe(true)
   expect(p.includes('73%')).toBe(false)                                 // the score is in the box the i opens
   expect(at(p, '█████████████████░░░░░░░')).toBe(at(p, 'Fidelity') + 1)
-  expect(at(p, ' ᗣ ♡   ↥ SHARE ') > at(p, 'Fidelity i')).toBe(true)
+  expect(at(p, ' ♥ ◐   ↥ SHARE ') > at(p, 'Fidelity i')).toBe(true)
   expect(p.includes('SOME TRUST')).toBe(false)
   expect(at(p, 'TRUST LEVEL')).toBe(-1)
 })
 test('before a hundred tests the bar counts them; before the first it says NOT SCORED', async () => {
   const p = await page(face({ trust: 'none', fidelity: null, tests: 43 }))
-  expect(/Fidelity i[\s\S]*██████████░░░░░░░░░░░░░░/.test(p) && p.includes('ᗣ ∅')).toBe(true)
+  expect(/Fidelity i[\s\S]*██████████░░░░░░░░░░░░░░/.test(p) && p.includes('♥ ○')).toBe(true)
   expect(p.includes('43') || p.includes('NOT SCORED')).toBe(false)
   const none = await page(face({ trust: 'none', fidelity: null, tests: 0 }))
   expect(at(none, 'NOT SCORED')).toBe(at(none, 'Fidelity i') + 1)
@@ -39,8 +39,8 @@ test('before a hundred tests the bar counts them; before the first it says NOT S
 })
 test('each box opens under the card, above the tabs, and says whose face it is', async () => {
   const t = await page(face({ trust: 'full', fidelity: null, tests: 0 }, 'trust'))
-  expect(at(t, 'ᗣ TRUST LEVEL') > at(t, 'Ada Lovelace') && at(t, 'ᗣ TRUST LEVEL') < at(t, ' STATE ')).toBe(true)
-  expect(/○ ᗣ ∅ NONE:[\s\S]*○ ᗣ ♡ SOME:[\s\S]*● ᗣ ♥ FULL:/.test(t)).toBe(true)
+  expect(at(t, '♥ TRUST LEVEL') > at(t, 'Ada Lovelace') && at(t, '♥ TRUST LEVEL') < at(t, ' STATE ')).toBe(true)
+  expect(/  ○ NONE:[\s\S]*  ◐ SOME:[\s\S]*✓ ● FULL:/.test(t)).toBe(true)
   const mine = await page(face({ trust: 'some', fidelity: 72.6, tests: 100 }, 'fidelity'))
   const other = await page(face({ trust: 'some', fidelity: 72.6, tests: 100 }, 'fidelity', 'ada'))
   expect(mine.includes('chooses what you would')).toBe(true)
@@ -55,18 +55,18 @@ test('in a narrow pane the name and fidelity stay beside the card, down to 52 co
     const p = await page(face({ trust: 'some', ...f }), cols)
     expect(at(p, 'Name')).toBe(at(p, '▙▖'))
     expect(at(p, f.tests ? '█' : 'NOT SCORED')).toBe(at(p, 'Fidelity i') + 1)
-    expect(at(p, 'ᗣ ♡') > at(p, 'Fidelity i') && at(p, '↥ SHARE') >= at(p, 'ᗣ ♡') && p.split('\n')[at(p, 'ᗣ ♡')]!.indexOf('ᗣ') > 30).toBe(true)
+    expect(at(p, '♥ ◐') > at(p, 'Fidelity i') && at(p, '↥ SHARE') >= at(p, '♥ ◐') && p.split('\n')[at(p, '♥ ◐')]!.indexOf('♥') > 30).toBe(true)
     expect(Math.max(...p.split('\n').map(l => [...l].length)) <= cols).toBe(true)
   }
 })
 test('in the narrowest pane both go below the card, in the same order', async () => {
   const p = await page(face({ trust: 'some', fidelity: 72.6, tests: 100 }), 51)
-  const rows = ['Name', 'Ada Lovelace', 'Fidelity i', 'ᗣ ♡'].map(t => at(p, t))
+  const rows = ['Name', 'Ada Lovelace', 'Fidelity i', '♥ ◐'].map(t => at(p, t))
   expect(rows.every((r, i) => r >= 0 && (!i || r > rows[i - 1]!))).toBe(true)
 })
 test('nothing is claimed of a face not read yet', async () => {
   const p = await page(face({}))
-  expect(p.includes('ᗣ ') || p.includes('Fidelity')).toBe(false)
+  expect(p.includes('♥ ') || p.includes('Fidelity')).toBe(false)
   expect(at(p, 'Name')).toBe(at(p, '▙▖'))                               // where it stays once the rest is read
 })
 test('a long name shows two lines, the second ending in …; the whole name is there to edit', async () => {
@@ -86,8 +86,19 @@ test('in the list of faces each card says trust in plain grey and has no share; 
   const drawn = JSON.stringify(await draw({ state: { get: async () => ({ value: a, version: 1 }), set: async () => ({}) } } as any, {} as any, 120, 'ada', 0))
   expect(drawn.includes('"name":"Trust"')).toBe(false)                   // not a button
   const row = ls[at(p, '~me')]!
-  expect(row.includes('ᗣ ♥') && row.includes('ᗣ ∅') && row.includes('ᗣ ♡')).toBe(true)
+  expect(row.includes('♥ ●') && row.includes('♥ ○') && row.includes('♥ ◐')).toBe(true)
   expect(p.includes('↥')).toBe(false)
-  expect(row.split('ᗣ').length - 1).toBe(3)                             // the face not read yet has none
+  expect(row.split('♥').length - 1).toBe(3)                             // the face not read yet has none
   expect(row.includes('~a-very-long-nam') && !row.includes('face ') && ls[at(p, '~me') + 1]!.includes('-face')).toBe(true)
+})
+test("a feed's trust is a cog and how much, never the face's heart; its box ticks the level chosen", async () => {
+  const feed = { feed: 'connector:claude_ai_Gmail', title: 'Gmail', blurb: '', problem: null, status: 'done', phase: 3, pct: 0, note: '', goals: 'settle', mode: 'read', modes: ['read'] }
+  const a = { ...face({ trust: 'full', fidelity: null, tests: 0 }), faceTab: 'feeds', feedsLoaded: true, feeds: [feed] }
+  const p = await page(a, 100), row = p.split('\n').find(l => l.includes('GMAIL'))!
+  expect(/GMAIL\s+⚙︎ [○◐●] /.test(row) && !row.includes('♥') && !p.includes('CONNECTOR')).toBe(true)
+  const open = await page({ ...a, modePick: feed.feed }, 100)
+  expect(/GMAIL\s+⚙︎ ✕ /.test(open) && !open.includes('⚙︎ TRUST LEVEL') && open.split(/✓ [○◐●] (?:NONE|SOME|FULL):/).length === 2).toBe(true)
+  // what a level lets agents do lines up under itself as it wraps
+  const ls = open.split('\n'), i = ls.findIndex(l => l.includes('SOME:'))
+  expect(ls[i]!.indexOf('Agents')).toBe(ls[i + 1]!.search(/[a-z]/))
 })

@@ -24,7 +24,9 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
   /** the last sync's summary, kept while the next sync's time shows beside the buttons */
   summary?: string
   /** when it syncs next ("Next sync in 5h 59m."), or that it is due */
-  next?: string }
+  next?: string
+  /** that time, in ms */
+  at?: number | null }
 /** a folder the Files feed reads, with its own settings: what agents may do in it and to the goals from it */
 export type Folder = { path: string; mode: string; goals: string }
 /** a change proposed to a goal that exists (hwai state:proposals): accepted, it is written; dismissed, it is not */
@@ -37,10 +39,16 @@ export type Change = { state: string; id: string; kind: string; note: string | n
   /** for each op, the premise and what each change does in words (#2578) */
   says: { key: string | null; changes: { what: string; text: string }[] }[]
   /** a task proposal: the step to work on and what to do */
-  task?: { key: string; prompt: string | null } }
+  task?: { key: string; prompt: string | null }
+  /** it would give the state its purpose */
+  purpose?: boolean
+  /** an offer (a feed, face or team for a goal): what is offered, in a line, then more about it */
+  offer?: string; about?: string }
 /** a #thing a state's premises name: where it lives (a URL or a path on this machine) */
 export type Thing = { handle: string; uri: string | null; label: string | null; keys: string[] }
-export type Wait = { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string; who?: string; from?: string }
+export type Wait = { what: string; on: string; kind: 'you' | 'env' | 'test'; test?: string; who?: string; from?: string
+  /** when the step last changed (ISO) */
+  at?: string }
 export type GoalInfo = { state: string; key: string; number: string; premises: number; tasks: number; waiting: number; achieved: boolean
   realized: number; description: string; nodes: BlockNode[]
   /** when it or any of its steps last changed (ISO): lists put the most recent first */
@@ -112,10 +120,18 @@ export type App = {
   /** each state's #things: where each lives, and the premises that name it */
   things?: Record<string, Thing[]>
   /** for each state, what helps most now: an agent's choice (picks), or the calculated order (asks) */
-  next?: Record<string, { picks?: Help[]; asks?: Ask[] }>
+  next?: Record<string, { picks?: Help[]; asks?: Ask[]; order?: { key?: string; proposal?: string; goal?: string }[] }>
+  /** states whose account has never paid: the one goal it works on, null before it is chosen (#2840) */
+  working?: Record<string, string | null>
+  /** Home: where its map has been moved to (none: its biggest goal in the middle), the proposal opened with MORE,
+   *  and those put off with SKIP, which go to the end of the line */
+  homeAt?: { x: number; y: number } | null; homeOpen?: string | null; homeSkipped?: string[]
+  /** steps taken off Home with CLEAR (state and key), each with when the step had last changed: a later change
+   *  brings it back. Kept in the store, so a restart does not */
+  homeCleared?: Record<string, string>
   selected: string | null
   sources: Source[]
-  filter: 'goals' | 'faces' | 'teams' // home: the faces with goals as boards, every face as a card, or each team with its goals and faces
+  filter: 'goals' | 'home' | 'faces' | 'teams' // the map of ~me's goals (goals, an older saved value, reads as home), the faces, or the teams
   filterOpen?: boolean              // the goals tab's filter showing its three choices
   faceFilter?: Record<string, 'all' | 'blocked' | 'open' | 'achieved'>  // each face's own goals filter, on its GOALS tab
   topFilterOpen?: boolean           // the top row's filter showing its two choices
