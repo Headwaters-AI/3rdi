@@ -3,6 +3,7 @@
 // app's own (blocks.ts). Pure rows, as the app draws them.
 import { draw, type BlockNode, type Seg } from './blocks'
 import type { Entry } from './hopper'
+import { air, isAir } from './sky'
 import { AGENT, btn, g, K, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
 
 const sp = (n: number): Row => (n > 0 ? [{ t: ' '.repeat(n) }] : [])
@@ -44,7 +45,7 @@ const canvas = (tick: number): Cell[][] => {
       let x = cx - Math.floor(w / 2)
       const y = cy - Math.floor(h / 2) + j
       for (const z of l) for (const ch of z.text) {
-        if ((ch !== ' ' || z.bg || z.sprite || z.bold) && y >= 0 && y < H && x >= 0 && x < W && ![-1, 0, 1].some(d => all[y]![x + d])) mine.push([x, y, { ...z, text: ch }])
+        if (!isAir({ ...z, text: ch }) && y >= 0 && y < H && x >= 0 && x < W && ![-1, 0, 1].some(d => all[y]![x + d])) mine.push([x, y, { ...z, text: ch }])
         x++
       }
     })
@@ -53,6 +54,15 @@ const canvas = (tick: number): Cell[][] => {
   return all
 }
 let KEPT: { tick: number; map: Cell[][] } | null = null
+/** `n` cells of the clouds behind a map, from (x, y) on it */
+export const airRow = (x: number, y: number, n: number, quiet = false): Row => air(x, y, n, quiet).map(z => ({ t: z.text, fg: z.color }))
+/** the clouds with no map in them yet, and what is said in the middle of them */
+export const emptySky = (w: number, h: number, text = ''): Row[] => {
+  const rows = Array.from({ length: h }, (_, y) => airRow(0, y, w)), ls = text ? wrap(text, Math.min(72, w - 10)) : []
+  if (!ls.length) return rows
+  const bw = Math.max(...ls.map(l => [...l].length)) + 6, box = [sp(bw), ...ls.map(l => mid(g(l, K.bright), bw)), sp(bw)]
+  return over(rows, box, Math.floor((w - bw) / 2), Math.max(0, Math.floor((h - box.length) / 2)), w)
+}
 /** the part of it a pane of w by h shows, its middle in the middle of the first `seen` lines */
 export const grownMap = (w: number, h: number, tick = 0, seen = h): Row[] => {
   const t = Math.floor(tick / 2)
@@ -61,7 +71,9 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h): Row[] => {
   return Array.from({ length: h }, (_, y) => {
     const row: Row = []
     for (let x = 0; x < w; x++) {
-      const z = KEPT!.map[y + dy]?.[x + dx], s: Sg = z ? { t: z.text, fg: z.color, b: !!z.bold, ...(z.bg ? { bg: z.bg } : {}) } : { t: ' ' }
+      const here = (q: number) => KEPT!.map[y + dy]?.[q + dx], z = here(x)
+      if (!z) { let q = x + 1; while (q < w && !here(q)) q++; row.push(...airRow(x + dx, y + dy, q - x)); x = q - 1; continue }
+      const s: Sg = { t: z.text, fg: z.color, b: !!z.bold, ...(z.bg ? { bg: z.bg } : {}) }
       const last = row[row.length - 1]
       if (last && last.fg === s.fg && last.bg === s.bg && !!last.b === !!s.b) last.t += s.t
       else row.push(s)

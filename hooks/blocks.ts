@@ -18,21 +18,17 @@ export type BlockNode = {
   op?: 'and' | 'or' | null // how its parts combine: needs all, or any one
   value?: string
   color?: string // a premise under way: its task's color
-  goal?: boolean // a goal is a premise like any other, drawn in a Braille lattice so it reads as one: grey until proved, then green
+  goal?: boolean // the goal itself: the empty middle its steps grow out of
 }
 
-// full: a solid cell, both pixels; the only kind a hover may also paint the background of
-export type Seg = { text: string; color?: string; bg?: string; bold?: boolean; node?: string; full?: boolean; sprite?: boolean }
+// full: a solid cell, both pixels; the only kind a hover may also paint the background of. void: an empty cell inside
+// the goal's shape (its middle, its name's box, the seams), which stays empty whatever is behind the map
+export type Seg = { text: string; color?: string; bg?: string; bold?: boolean; node?: string; full?: boolean; sprite?: boolean; void?: boolean }
 
 export const TRUTH_COLOR: Record<BlockNode['truth'], string> = {
   // white proved · grey open · lime diamonds waiting (the app's waiting colour); a premise under way takes its task's color
   proved: '#f2f2f2', working: '#00e5ff', open: '#6b7780', predicted: '#e0b25c', waits: '#c8ff37', waiting: '#6b7780', refuted: '#ff3b3b',
 }
-// The goal's texture: a light Braille lattice, alternating so it weaves rather than stripes.
-export const GOAL_GLYPH = '⢕'
-export const goalGlyph = (x: number, r: number) => ((x + r) % 2 ? '⡪' : '⢕')
-export const GOAL_OPEN = '#8a949b'
-export const goalColor = (truth: BlockNode['truth']) => (truth === 'proved' ? TRUTH_COLOR.proved : GOAL_OPEN)
 export const CORE_ID = '#goal'
 export const DIMMED = '#2f353b' // the map outside a picked branch: darker than not proved
 
@@ -234,14 +230,13 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
     // A pick keeps its whole branch (the premise and every premise below it; the goal's is everything) in its
     // own colours and darkens the rest of the map.
     const inBranch = (v: string) => sel != null && (sel === CORE_ID || v === sel || v.startsWith(`${sel}.`))
-    if (me === CORE_ID && inBox(x, y)) return undefined
-    if (me === CORE_ID) return sel != null && sel !== CORE_ID ? DIMMED : goalColor(root.truth)
+    if (me === CORE_ID) return undefined // the goal itself is empty, or its name: its steps give it its shape
     const right = id[y]?.[x + 1], down = id[y + 1]?.[x]
     const other = (v: string | null | undefined) => v != null && v !== me && v !== CORE_ID
     if ((other(right) && me > right!) || (other(down) && me > down!)) return undefined // one-pixel gutter
     if (frac[y]![x]! > 0.9 && ring > 3) return undefined // gutter between rings
     const n = byNum.get(me)!
-    const c = sel != null && !inBranch(me) ? DIMMED : n.goal ? goalColor(n.truth) : n.truth === 'working' && n.color ? n.color : TRUTH_COLOR[n.truth]
+    const c = sel != null && !inBranch(me) ? DIMMED : n.truth === 'working' && n.color ? n.color : TRUTH_COLOR[n.truth]
     const edge = DIRS.some(([ax, ay]) => id[y + ay]?.[x + ax] !== me)
     if (edge) return c
     return c
@@ -313,20 +308,15 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
     for (let x = win.x0; x < Math.min(W, win.x0 + win.w); x++) {
       const o0 = overlay.get(`${r}:${x}`)
       const ch = lab.length && r >= lr && r < lr + lab.length ? (() => { const l = lab[r - lr]!, at = lx + Math.floor((lw - l.length) / 2); return x >= lx - 1 && x <= lx + lw ? l[x - at] ?? ' ' : undefined })() : undefined
-      const o = ch !== undefined ? { text: ch, color: '#eef1f2', bold: true } as Seg : o0
+      const o = ch !== undefined ? { text: ch, color: '#eef1f2', bold: true, void: true } as Seg : o0
       let seg: Seg
       if (o) seg = o
       else {
         const t = colorAt(x, 2 * r), b = colorAt(x, 2 * r + 1)
-        const isGoal = (v: string | null | undefined) => v === CORE_ID || (v != null && !!byNum.get(v)?.goal)
-        const tg = !!t && isGoal(id[2 * r]![x]), bg = !!b && isGoal(id[2 * r + 1]![x])
-        const goalCell = tg && bg
-        // A cell half goal, half something else: the goal keeps its lattice texture (half a lattice, in its own
-        // colour) where the other half is empty, and gives way where a block meets it, so no solid goal sliver shows.
         const tId = t ? id[2 * r]![x] ?? null : null, bId = b ? id[2 * r + 1]![x] ?? null : null
         // Every visible pixel in a cell belongs to the cell's own premise, so hovering a block lights all of it:
         // a cell never shows two premises. Where two meet in one cell, the top one keeps it and the other half
-        // stays empty (a half-pixel seam); where a goal meets empty space it keeps half its lattice texture.
+        // stays empty (a half-pixel seam).
         let owner: string | null
         // a waiting premise is filled with diamonds wherever it shows, even in half a cell: a hold, never a play arrow
         const waiting = (v: string | null) => { const w = v ? byNum.get(v)?.truth : undefined; return w === 'waits' || w === 'waiting' || w === 'predicted' }
@@ -338,14 +328,11 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
           // blocked (it needs the person now) is yellow; waiting (not yet, or on someone else) is the grey of open
           const dc = owner && byNum.get(owner)?.truth === 'waiting' ? TRUTH_COLOR.waiting : TRUTH_COLOR.waits
           seg = tc ? { text: '\u25c6', color: dc, bg: tc } : { text: '\u25c6', color: dc }
-        } else if (tg !== bg) {
-          if (tg) { if (b) { seg = { text: '▄', color: b }; owner = bId } else { seg = { text: (x + r) % 2 ? '⠊' : '⠑', color: t }; owner = tId } }
-          else { if (t) { seg = { text: '▀', color: t }; owner = tId } else { seg = { text: (x + r) % 2 ? '⡠' : '⢄', color: b }; owner = bId } }
-        } else if (!tId && !bId) { seg = { text: ' ' }; owner = null }
+        } else if (!tId && !bId) { seg = id[2 * r]![x] || id[2 * r + 1]![x] ? { text: ' ', void: true } : { text: ' ' }; owner = null }
         else if (tId && tId === bId) {
           // waiting: yellow waves, not a solid block
           const w = byNum.get(tId)?.truth
-          seg = goalCell ? { text: goalGlyph(x, r), color: t } : w === 'waits' || w === 'predicted' ? { text: r % 2 ? '\u25b2' : '\u25bc', color: t } : { text: '█', color: t, full: true }
+          seg = w === 'waits' || w === 'predicted' ? { text: r % 2 ? '\u25b2' : '\u25bc', color: t } : { text: '█', color: t, full: true }
           owner = tId
         }
         else if (tId) { seg = { text: '▀', color: t }; owner = tId }
@@ -355,7 +342,7 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
       const last = line[line.length - 1]
       // a cell with a ground of its own stays one cell: the terminal inverts the whole button under the pointer,
       // and a run of them would flip a whole row
-      if (last && !o && !seg.bg && !overlay.has(`${r}:${x - 1}`) && last.color === seg.color && last.bg === seg.bg && last.node === seg.node && !!last.full === !!seg.full) last.text += seg.text
+      if (last && !o && !seg.bg && !overlay.has(`${r}:${x - 1}`) && last.color === seg.color && last.bg === seg.bg && last.node === seg.node && !!last.void === !!seg.void && !!last.full === !!seg.full) last.text += seg.text
       else line.push(seg)
     }
     lines.push(line)

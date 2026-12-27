@@ -108,7 +108,7 @@ test("on FACES a purpose stands under the face's name, its goals answer the poin
   const rs = await drawn(home()), all = spansOf(rs), text = flat(rs).split('\n')
   const at = (t: string) => text.findIndex(l => l.includes(t))
   expect(text[at(TOP)]!.includes('│')).toBe(false)                                      // no card of its own
-  const map = text.findIndex(l => /[⢕⡪]/.test(l))
+  const map = text.findIndex(l => /[█▀▄]{3}/.test(l))
   expect(at('~me') < at(TOP) && at(TOP) < map && map < at('1 NEW +')).toBe(true)
   const rv = all.find(x => x.reveals)!.reveals
   expect(rv.map((x: any) => [x.scope, flat(x.rows).trim(), x.rows.length]).sort()).toEqual([['g-fs_x-1.2', 'the oven is hot', 2], ['g-fs_x-1.3', 'the shop is open', 2]])

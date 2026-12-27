@@ -6,12 +6,13 @@ import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks } from './blocks'
 import { eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked } from './hopper'
-import { clampView, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type View } from './tapestry'
+import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
 import type { BlockNode } from './blocks'
-import { askPage, homeNote, mid, noteLines } from './start'
+import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
+import { isAir } from './sky'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
 // unring: no button looks focused (after a box that held the focus closes, the ring lands on whatever is near)
@@ -469,7 +470,7 @@ const stepCell = (s: { text: string; bold?: boolean; sprite?: unknown }, o: { st
 const markOf = (n: BlockNode) => g('■ ', n.truth === 'proved' ? K.white : n.truth === 'waits' ? K.wait : n.color ?? K.dark)
 // what the marks on a map mean: squares sit mid-line like the diamond; it runs onto the next line when it does not fit
 const mapKey = (w: number): Row[] => {
-  const KEYS: [string, string[], string][] = [['⢕⡪', [K.dark], 'goal'], ['■', [K.white], 'done'], ['■', [K.dark], 'open'], ['◆', [K.wait], 'blocked'], ['◆', [K.dark], 'waiting'], ['■■■', TASKS.slice(0, 3), 'tasked']]
+  const KEYS: [string, string[], string][] = [['■', [K.white], 'done'], ['■', [K.dark], 'open'], ['◆', [K.wait], 'blocked'], ['◆', [K.dark], 'waiting'], ['■■■', TASKS.slice(0, 3), 'tasked']]
   const lines: Row[] = []
   for (const [glyph, cs, t] of KEYS) {
     const it = [...[...glyph].flatMap((ch, j) => g(ch, cs[j % cs.length]!)), ...g(` ${t}`, K.dim)], last = lines[lines.length - 1]
@@ -3410,8 +3411,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
         : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
       const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? found : ''
-      const lines = noteLines(say, C).map(r => r.map(x => x.fg ? { ...x, fg: K.bright } : x)), y = Math.floor((H - lines.length + 1) / 2)
-      out.push(...Array.from({ length: H + 1 }, (_, i) => lines[i - y] ?? []))
+      out.push(...emptySky(W, H + 1, say))
     } else {
       const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
       const v: View = a.homeAt ? clampView(map, W, H, a.homeAt) : viewOn(map, W, H, biggest)
@@ -3436,11 +3436,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         left: map.w > W && v.x > 0 && move(-dx, 0), up: map.h > H && v.y > 0 && move(0, -dy), down: map.h > H && v.y < map.h - H && move(0, dy), right: map.w > W && v.x < map.w - W && move(dx, 0) },
         [...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)]))
       const seen = new Map<string, { y: GoalInfo; n: string }>(), lights = new Map<GoalInfo, (n: string) => string>()
+      const corner = cornerOf(map, W, H, v)
       const drawn = windowOf(map, W, H, v).map((cells, i): Row => {
         const row: Row = []
         for (let x = 0; x < cells.length;) {
           const z = cells[x]!, y = goalOf(z)
           let t = z.text, q = x + 1
+          if (isAir(z)) { while (q < cells.length && isAir(cells[q]!)) q++; row.push(...airRow(corner.x + x, corner.y + i, q - x)); x = q; continue }
           for (; z.of && q < cells.length && cells[q]!.of === z.of; q++) t += cells[q]!.text
           // a step answers for itself; the middle of a goal, with its name, is only read, as on the goal's own page
           const n = y && t.trim() && z.node && !z.node.startsWith('#') ? z.node : undefined
@@ -3972,25 +3974,30 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // the map area keeps a minimum height, the drawing centred in it, so a small goal does not shrink it
     const MIN_H = 12
     const padTop = Math.max(0, Math.floor((MIN_H - shown.length) / 2))
-    // two more rows of room above and below the drawing
-    for (let i = 0; i < padTop + 2; i++) out.push([])
+    // the clouds fill the map's area, three columns in on each side, and two more rows above and below the drawing
+    let skyY = 0
+    const sky = (row: Row = []): Row => { const y = zm.y + skyY++, w0 = width(row); return [...sp(3), ...row, ...airRow(zm.x + w0, y, VW - 6 - w0, !!sel)] }
+    for (let i = 0; i < padTop + 2; i++) out.push(sky())
     // a selected premise that is not tasked shows in the colour a task on it would take,
     // so it stands out and never reads as done; its tasked parts and blocked diamonds keep theirs
     const tasked = new Set(x.nodes.filter(n => n.color).map(n => n.number))
     const pick = sel && !tasked.has(sel) ? nextTaskColor(x.state) : null
     for (const line of shown) {
-      out.push([...sp(3), ...line.map((s): Sg => {
+      let at = 0
+      out.push(sky(line.flatMap((s): Sg[] => {
+        const x0 = at; at += len(s.text)
+        if (isAir(s)) return airRow(zm.x + x0, zm.y + skyY, len(s.text), !!sel)
         const faded = !inSel(s.node)
         const fg = faded ? K.rule : pick && s.node && !tasked.has(s.node) && !/[◆ᗧᗣ]/.test(s.text) ? pick : s.color
         // a ground of its own (a blocked step's task colour behind its diamonds), faded like the ink
         const bg = s.bg && !faded ? s.bg : undefined
         // a premise is a button: pressing it selects it
-        if (!s.node || !s.text.trim() || s.node.startsWith('#')) return { t: s.text, fg, b: s.bold }
-        return stepCell(s, { state: x.state, n: s.node, k: `n-${s.node}-${out.length}-${s.text.length}`, name: `Premise ${s.node}`, on: async () => { await set($, { selected: s.node === sel ? null : s.node! }) }, fg, bg, light: light(s.node) })
-      })])
+        if (!s.node || !s.text.trim() || s.node.startsWith('#')) return [{ t: s.text, fg, b: s.bold }]
+        return [stepCell(s, { state: x.state, n: s.node, k: `n-${s.node}-${out.length}-${s.text.length}`, name: `Premise ${s.node}`, on: async () => { await set($, { selected: s.node === sel ? null : s.node! }) }, fg, bg, light: light(s.node) })]
+      })))
     }
-    for (let i = padTop + shown.length; i < MIN_H; i++) out.push([])
-    out.push([], [], [])
+    for (let i = padTop + shown.length; i < MIN_H + 2; i++) out.push(sky())
+    out.push([])
     out.push(...legend(VW, x.nodes.filter(n => n.number !== x.number).map(n => ({ scope: groupOf(n.number), mark: markOf(n), name: `${n.number} ${n.key}` }))))
     // what this goal's premises name: its #things, each opening where it lives, and its @faces
     const ths = (a.things?.[x.state] ?? []).filter(t => t.keys.some(k => x.nodes.some(n => n.key === k)))

@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.19.5
+
+- Every map lies in clouds, from the first screen on, and before there is anything on it. A goal is empty in the middle, or its name.
+
 ## 0.19.4
 
 - Home's proposal sits one row lower, and the map gets that row.
