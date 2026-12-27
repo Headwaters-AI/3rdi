@@ -450,7 +450,7 @@ export const register: Register = on => {
       const go1: Row = formReady(f) && doing !== 'create' ? wide('create', 'Create account', true, create)
         : btn('create', `  ${doing === 'create' ? 'Creating…' : 'Create account'}  `, false, () => undefined, 'Create account (fill in all three first)', false, AK.dark, AK.field)
       const line = (r: Row) => pad(r, 11 + FW)
-      return drawn('page-signup', askPage('3rdI reads the feeds you already have, maps what matters to you, and sends agents to move it forward.', [
+      return drawn('page-signup', askPage('3rdI reads the feeds you already have, maps what matters to you, and spawns specialized agents to move it forward.', [
         line(field('username', 'Username', 'my_handle')), [], line(field('email', 'Email', 'you@example.com')), [], line(field('password', 'Password', '\u2022'.repeat(8))), [],
         ...(err ? wrap(err, 50).map(t => g(t, AK.alert)) : [[]]), [], go1, [], [],
         [...g('Have an account? ', AK.dim), ...btn('to-login', doing === 'login' ? 'Waiting…' : 'Login', false, signIn)],
