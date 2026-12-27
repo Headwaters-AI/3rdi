@@ -196,7 +196,7 @@ test('the number is ~me\'s proposals, and opens them on FACES; at none there is 
 test('a step on the map lights with what is under it, says its number and words in place of the note, and opens; the arrows move the map', async () => {
   const { w, $ } = world(at()), all = spans(await draw($, {} as any, 70, 'ada', 0, 36))
   const says = all.find(x => x.reveals)!.reveals.map((x: any) => [x.scope, flat(x.rows).trim()])
-  expect(says).toContainEqual(['p-fs_h-1.2', '■ 1.2 the oven is chosen'])
+  expect(says).toContainEqual(['p-fs_h-1.2', '◆ 1.2 the oven is chosen'])
   expect(says.some((x: any) => x[0] === 'p-fs_h-1')).toBe(false)   // the goal's own name says nothing
   // the step itself is what answers, in the colour of what it waits on, and it follows its goal
   const step = all.find(x => x.scope === 'p-fs_h-1.2')!
@@ -270,4 +270,12 @@ test('back on Home, by any way, ADD FEED and ... are closed again', async () => 
   const { w, $ } = world(base); Object.assign($, run)
   await spans(await draw($, {} as any, 80, 'ada', 0, 48)).find(x => x.k === 'home-feeds')!.on()
   expect(w.a.homeFeeds).toBe(true)
+})
+test('a step that waits on someone else, or on a day to come, has only CHAT; one open, or waiting for a test, has TASK too', async () => {
+  const day = new Date(Date.now() + 9 * 864e5).toISOString()
+  for (const [o, task] of [[{ await: 'environment' }, false], [{ await: '@bo' }, false], [{ await: 'authority', await_from: day }, false], [{ await: 'the kitchen test passes' }, true], [{ await: null }, true]] as const) {
+    const xs = items.map((x: any) => x.key === 'the oven is chosen' ? { ...x, await_from: null, ...o } : x)
+    const ks = spans(await rowsOf(at({ faces: [face(goalsOf('fs_h', xs))], filter: 'faces', openFace: 'me', open: { state: 'fs_h', number: '1' }, selected: '1.2' }))).map(x => x.k)
+    expect([ks.includes('discuss-premise'), ks.includes('task-premise')]).toEqual([true, task])
+  }
 })

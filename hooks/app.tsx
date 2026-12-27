@@ -473,7 +473,8 @@ const lightsOf = (x: GoalInfo) => {
 }
 const stepCell = (s: { text: string; bold?: boolean; sprite?: unknown }, o: { state: string; n: string; k: string; name: string; on: () => unknown; fg: string | undefined; bg: string | undefined; light: string }): Sg =>
   ({ t: s.text, fg: o.fg, ...(o.bg ? { bg: o.bg } : {}), b: s.bold, k: o.k, name: o.name, on: o.on, scope: stepScope(o.state, o.n), follow: stepsAbove(o.state, o.n), ...litCell(s, o.fg, o.bg, o.light) })
-const markOf = (n: BlockNode) => g('■ ', n.truth === 'proved' ? K.white : n.truth === 'waits' ? K.wait : n.color ?? K.dark)
+// the mark its step has on the map, as the map's key gives it
+const markOf = (n: BlockNode) => g(n.truth === 'waits' || n.truth === 'waiting' ? '◆ ' : '■ ', n.truth === 'proved' ? K.white : n.truth === 'waits' ? K.wait : n.color ?? K.dark)
 // what the marks on a map mean: squares sit mid-line like the diamond; it runs onto the next line when it does not fit
 const mapKey = (w: number): Row[] => {
   const KEYS: [string, string[], string][] = [['■', [K.white], 'done'], ['■', [K.dark], 'open'], ['◆', [K.wait], 'blocked'], ['◆', [K.dark], 'waiting'], ['■■■', TASKS.slice(0, 3), 'tasked']]
@@ -4077,7 +4078,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           rows.push(right([], [...g(`Blocked on ${kind}  `, K.wait), ...unblockBtn('unblock-premise', discuss), ...sp(1)], VW - 4))  // the box's full inside: the button ends one cell from its line
         }
         else {
-          // Task hands an open premise that waits on nobody to the agent in this chat: the message names it,
+          // Task hands an open premise that waits on nobody (or on a test, which an agent can run) to the agent in this
+          // chat, never one that waits on someone else or on a day to come: the message names it,
           // and the agent claims it, does it, and gives it back for review. A tasked one shows who has it
           const held = x.active.find(t => t.on === p.number)
           const lt = x.later.find(w => w.on === p.number)
@@ -4094,7 +4096,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
             await set($, { busy: null })
             if (!r.ok) $.ui.toast(r.error)
           }
-          const acts: Row = p.truth === 'proved' ? []
+          const idle = p.truth === 'waiting' && !(lt?.test && !lt.from)
+          const acts: Row = p.truth === 'proved' || (idle && !held) ? []
             : held ? [...g(`Tasked to ${held.who}  `, held.color), ...btn('release-premise', 'Release', false, release), ...sp(2)]
             : [...btn('task-premise', `${AGENT} Task`, false, task, 'Task', false, K.ink, nextTaskColor(x.state)), ...sp(2)]
           rows.push(right([], [...acts, ...agentBtn('discuss-premise', 'Chat', () => talkStep(x, p)), ...sp(1)], VW - 4))
