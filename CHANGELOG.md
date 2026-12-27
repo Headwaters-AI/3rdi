@@ -6,6 +6,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 - A sync is seen on Home's map: each feed that syncs rains from its own button, the drops ripple the clouds, and the clouds they leave are others. Its button breathes meanwhile. It rains only while a feed is read, not while the goals are written. When a sync finds something for a goal, the last drops fall on it and it glows. Beside the feeds it says how many are syncing.
 - SPAWN AGENT lets its ghost go: it leaves the button, eats its way through the clouds and around the other goals, and its step takes its color where it lands. The work starts at the press. CREATE GOAL's ACCEPT does the same: its ghost builds the goal where it lands, and the goal is yours at the press.
+- The SYNC button of a feed or a folder is ↺ SYNC.
 - The first screen opens on empty clouds and rain; ghosts then go out and build the map, one goal at a time.
 - The map's own row stands above the feeds, and the line between the feeds and the map is gone.
 

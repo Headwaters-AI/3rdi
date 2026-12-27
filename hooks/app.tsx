@@ -3074,11 +3074,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : f.status === 'disabled'
         ? [...btn(`enable-${key}`, 'Enable', false, () => setEnabled($, c, f.feed, true)), ...sp(2), ...talk]
       : f.status === 'done' || f.status === 'connected'
-        ? [...nextTxt, ...btn(`sync-${key}`, 'Sync', false, () => pull($, c, f.feed)), ...sp(2), ...talk]
+        ? [...nextTxt, ...btn(`sync-${key}`, '↺ Sync', false, () => pull($, c, f.feed)), ...sp(2), ...talk]
         // an ended sign-in is mended by signing in again, not by syncing
         : /sign-in|feed:connect/i.test(f.note)
         ? [...btn(`signin-${key}`, 'Sign in', true, () => connect($, c, f.feed)), ...sp(2), ...talk]
-        : [...btn(`sync-${key}`, 'Sync', true, () => pull($, c, f.feed)), ...sp(2), ...talk]
+        : [...btn(`sync-${key}`, '↺ Sync', true, () => pull($, c, f.feed)), ...sp(2), ...talk]
     const busyNow = f.status === 'running' || f.status === 'paused'
     // ⚙︎ and what agents may do, in plain words
     // open, it stays lit as under the pointer, a ✕ that closes it in place of the trust

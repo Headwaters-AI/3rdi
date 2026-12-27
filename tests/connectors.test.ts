@@ -83,5 +83,5 @@ test('while goals are written, only the feeds that found something show it', asy
   const p = await page({ mapping: true, feeds: [f('alpha', { found: 2 }), f('bravo', { found: 0 }), f('carol', { hits: 0 }), f('delta', { hits: 3 }), f('echo', {})] })
   const row = (n: string) => p.t.split('\n').find(l => l.includes(` ${n} `))!
   expect(['ALPHA', 'BRAVO', 'CAROL', 'DELTA', 'ECHO'].map(n => row(n).includes('GOALS'))).toEqual([true, false, false, true, true])
-  expect(row('BRAVO').includes('SYNC')).toBe(true)
+  expect(row('BRAVO').includes('↺ SYNC')).toBe(true)
 })
