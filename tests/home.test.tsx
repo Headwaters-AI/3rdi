@@ -328,3 +328,13 @@ test('what a sync finds for a goal makes it glow; the same proposals seen again 
   let lit = 0; for (let k = 1; k < 45; k++) if (open(await drawAt(a, t0 + 100 + k * 100)) !== before) lit++
   expect([lit > 5, open(await drawAt(a, t0 + 9000)) === before, had.length > 0]).toEqual([true, true, true])
 })
+test('the button of a feed that syncs breathes, or ... when it is behind it; the others stay quiet', async () => {
+  clearWeather()
+  const names = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma', 'Outlook', 'Messages', 'Notes', 'Linear', 'Drive', 'GitHub Issues', 'Discord'], t0 = Math.ceil((Date.now() + 5e7) / 1800) * 1800
+  for (const [who, lit, rest] of [['Gmail', 'home-feed-gmail', 'home-feed-signal'], ['Discord', 'home-feeds', 'home-feed-gmail']] as const) {
+    const a = at({ feeds: names.map(n => feed(n, n === who ? { status: 'running' } : {})) }), bg = async (k: string, ms: number) => spans(await drawAt(a, t0 + ms)).find(x => x.k === k)!.bg
+    expect(await bg(lit, 0) === await bg(lit, 900)).toBe(false)
+    expect(await bg(rest, 0)).toBe(await bg(rest, 900))
+    await drawAt(at(), t0 + 1000)
+  }
+})

@@ -14,7 +14,8 @@ const rnd = (s: string, k: number): number => {
 }
 
 // ---- rain
-const EVERY = 95, ROW_MS = 48, RIPPLE = 1100, REACH = 5, WET = '#e4eef1'
+export const WET = '#e4eef1'
+const EVERY = 110, ROW_MS = 62, RIPPLE = 1100, REACH = 5
 /** a feed that rains: the columns of its button, since when, and until when once it has stopped */
 type Cloud = { x: number; w: number; from: number; to: number | null }
 /** one drop: where it leaves, where it lands, and when it left */
@@ -48,6 +49,8 @@ export const glowOf = (goal: string, now: number): number => {
   const t = GLOW.get(goal)
   return t === undefined || now < t || now > t + GLOW_MS ? 0 : Math.sin(Math.PI * Math.min(1, (now - t) / GLOW_MS))
 }
+/** how lit the button of a feed that syncs is now, 0 to 1: it breathes */
+export const breath = (now: number): number => (1 - Math.cos((now % 1800) / 1800 * 2 * Math.PI)) / 2
 /** the drops in the air or rippling now, over a map w by h */
 export function dropsAt(now: number, w: number, h: number): Drop[] {
   const out: Drop[] = [], life = h * ROW_MS + RIPPLE

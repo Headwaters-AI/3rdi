@@ -13,7 +13,7 @@ import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_H
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
 import { isAir } from './sky'
-import { alongAt, flightMs, glowOf, landOn, mix, rainFrom, raining, SPREAD_MS, wayTo, wetAir, wetCells, type Spot } from './weather'
+import { alongAt, breath, flightMs, glowOf, landOn, mix, rainFrom, raining, SPREAD_MS, wayTo, wetAir, wetCells, WET, type Spot } from './weather'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
 // unring: no button looks focused (after a box that held the focus closes, the ring lands on whatever is near)
@@ -3433,7 +3433,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // a feed is as quiet as what stands beside it: ADD FEED, and ... or LESS
     const quiet = (k: string, label: string, name: string, on: () => unknown): Row => muted(k, label, on).map(x => ({ ...x, name }))
     const adds = live.length || !on.length ? [quiet('home-add-feed', 'Add feed', 'Add a feed', add)] : []
-    const feeds = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), free ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
+    // one that syncs breathes in the colour of its rain; so does ... for one behind it
+    const wetBtn = (r: Row): Row => { const k = breath(now); return r.map(x => ({ ...x, fg: mix(K.text, '#ffffff', k), bg: mix(K.field, WET, 0.12 + 0.3 * k) })) }
+    const raw = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), free ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
+    const feeds = raw.map((r, i) => making && SYNCING.has(on[i]!.feed) ? wetBtn(r) : r)
     const flip = (label: string, name: string) => quiet('home-feeds', label, name, async () => { await set($, { homeFeeds: !a.homeFeeds }) })
     // as many as fit on one row, a short status beside them; the rest is behind ..., which shows them all on as many
     // rows as they need, and is then LESS, after the last one
@@ -3441,7 +3444,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     let k = on.length
     while (k > 0 && wide([...adds, ...feeds.slice(0, k), ...(k < on.length ? [flip('...', '')] : [])]) > room - beside) k--
     const more = k < on.length, rows: Row[] = [[...sp(2)]], places = new Map<string, { x: number; w: number }>()
-    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds')] : [...adds, ...feeds.slice(0, k), ...(more ? [flip('...', 'All feeds')] : [])]) {
+    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds')] : [...adds, ...feeds.slice(0, k), ...(more ? [making && on.slice(k).some(f => SYNCING.has(f.feed)) ? wetBtn(flip('...', 'All feeds')) : flip('...', 'All feeds')] : [])]) {
       const last = rows[rows.length - 1]!
       if (width(last) > 2 && width(last) + 1 + width(b) > C - 2) rows.push([...sp(2), ...b]); else last.push(...(width(last) > 2 ? sp(1) : []), ...b)
       places.set(b.find(x => x.k)?.k ?? '', { x: width(rows[rows.length - 1]!) - width(b), w: width(b) })
