@@ -113,7 +113,7 @@ export type App = {
   join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null } | null
   /** proposed goals rejected in this session; states where an agent has finished a task; ~me's own offer turned down */
   rejected?: number; begun?: string[]; awakenNo?: boolean
-  /** when an agent was sent to look for the first move on ~me's map */
+  /** when an agent was sent to look for the first move on ~me's map; 1 once that is over, found or not */
   moved?: number
   /** signing in: the account is asked which set-up step it is on, and no step is drawn until it answers */
   entering?: boolean

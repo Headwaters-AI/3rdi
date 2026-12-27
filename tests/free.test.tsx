@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, draw, firstMove, goalsOf, toAwaken } from '../hooks/app'
+import { APP0, draw, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const goal = (n: number, key: string, part: string, o: any = {}) => [P(`${n}`, key, { role: 'goal', op: 'and', children: [part] }), P(`${n}.1`, part, { parent: key, ...o })]
@@ -83,4 +83,25 @@ test('before joining, a feed opens its own box on Home, above the line', async (
   const x = await see(at()); await x.s.find(y => y.k === 'home-feed-gmail')!.on()
   const s = spans(await draw(x.$, {} as any, 108, 'ada', 0, 48))
   expect([x.w.a.openFace, s.some(y => y.k === 'sync-gmail'), s.some(y => y.k === 'feed-set-gmail')]).toEqual([null, true, true])
+})
+
+test('after the first goals, no UNBLOCK shows while the first task is looked for; one does once that ends with none', async () => {
+  const next = { fs_h: { picks: [{ key: 'the oven is chosen', do: 'Choose the oven', why: '' }], order: [] } }, none = { fs_h: null }
+  const has = async (o: any) => { const t = (await see(at({ working: none, next, ...o }))).s.map(x => x.t ?? '').join(''); return [t.includes('UNBLOCK'), t.includes('Your agent is looking'), t.includes('SPAWN AGENT')] }
+  NEWEST.set('fs_h', 1 as any)      // the goals were read
+  expect(await has({})).toEqual([false, true, false])                       // about to be looked for
+  expect(await has({ moved: Date.now() })).toEqual([false, true, false])    // being looked for
+  expect(await has({ moved: Date.now(), changes: { fs_h: [task('The bakery is thriving')] } })).toEqual([false, false, true])
+  expect(await has({ moved: 1 })).toEqual([true, false, false])             // over, with nothing found
+  // over when its agent is, not before; and for good
+  const x = world(at({ working: none, next, moved: Date.now() })), d = 'Find the first move on your map', sets: any[] = []
+  let list: any[] = [{ id: 'a', description: d, status: 'running' }]
+  Object.assign(x.$, { agent: { list: async () => list }, process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) } })
+  ;(x.$ as any).store = { get: async () => undefined, set: async (k: string, v: any) => { sets.push([k, v]); return { isSet: true } } }
+  await moveOver(x.$ as any, {} as any)
+  expect([x.w.a.moved === 1, sets.length]).toEqual([false, 0])
+  list = [{ id: 'a', description: d, status: 'completed' }]
+  await moveOver(x.$ as any, {} as any)
+  expect([x.w.a.moved, sets.some(([k, v]) => k === 'first-move:fs_h' && v === 1)]).toEqual([1, true])
+  NEWEST.delete('fs_h')
 })
