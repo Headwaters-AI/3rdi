@@ -3362,17 +3362,20 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const wide = (k: number) => width(line) + names.slice(0, k).reduce((s, t) => s + len(t) + 3, 0) + (k < names.length ? 6 : 0)
     let k = names.length
     while (k > 0 && wide(k) > room) k--
-    const feedOf = (f: FeedRow): Row => btn(`home-feed-${f.feed}`, f.title.toUpperCase(), false, toFeed(f.feed), free ? f.title : `${f.title}, on your FEEDS tab`)
+    // a feed is quiet, like ... beside it: ADD FEED is the one that asks to be pressed
+    const feedOf = (f: FeedRow): Row => muted(`home-feed-${f.feed}`, f.title.toUpperCase(), toFeed(f.feed)).map(x => ({ ...x, name: free ? f.title : `${f.title}, on your FEEDS tab` }))
+    const flip = (label: string, name: string): Row => muted('home-feeds', label, async () => { await set($, { homeFeeds: !a.homeFeeds }) }).map(x => ({ ...x, name }))
     for (const f of on.slice(0, k)) line.push(...feedOf(f), ...sp(1))
-    if (k < on.length) line.push(...muted('home-feeds', '...', async () => { await set($, { homeFeeds: !a.homeFeeds }) }).map(x => ({ ...x, name: a.homeFeeds ? 'Fewer feeds' : 'All feeds' })), ...sp(1))
+    if (k < on.length && !a.homeFeeds) line.push(...flip('...', 'All feeds'), ...sp(1))
     const S = Math.max(2, Math.min(12, Math.floor((room - width(line) - 6) / 4) - 1))
     const bar: Row = first && making ? [...[0, 1, 2, 3].flatMap(i => [...progress(S, ph > i ? 1 : ph === i ? (now?.pct ?? 0) : 0, tick, ph === i), ...sp(1)]), ...sp(1)] : []
     out.push([], right([...line, ...bar, ...g(clip(status, Math.max(8, room - width(line) - width(bar) + len(status))), first && broke && !making ? K.alert : K.dim)], [...work, ...sp(2)], C))
     // what was opened from it: with ... the feeds that did not fit, on as many rows as they need; ADD FEED, or a feed's
     // box. It sits above the line, and pushes the map and all below it down
     const rest: Row[] = []
-    if (a.homeFeeds) for (const f of on.slice(k)) {
-      const b = feedOf(f), last = rest[rest.length - 1]
+    // with all of them shown, ... has become LESS, after the last one
+    if (a.homeFeeds && k < on.length) for (const b of [...on.slice(k).map(feedOf), flip('LESS', 'Fewer feeds')]) {
+      const last = rest[rest.length - 1]
       if (last && width(last) + 1 + width(b) <= C - 2) last.push(...sp(1), ...b); else rest.push([...sp(2), ...b])
     }
     const drop = a.addFeed ? [[], ...noteLines(a.addPick ? 'Each feed has its own trust. Your comfort level matters to us.' : 'Add as many feeds as you like. Each one brings more of your world onto the map.', C), [], ...chooser(), []]

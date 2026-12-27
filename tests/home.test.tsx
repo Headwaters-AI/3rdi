@@ -165,6 +165,12 @@ test('feeds that do not fit are behind ..., which shows them all above the line 
   expect(names.every(n => { const i = t.indexOf(` ${n.toUpperCase()} `); return i > 0 && i < line })).toBe(true)
   expect(Math.max(...t.split('\n').map(l => [...l].length))).toBeLessThanOrEqual(80)
   expect(open.length).toBeGreaterThan(shut.length)      // the map keeps its size: it moves down
+  // ... has become LESS, after the last feed; every feed is as quiet as it is, and ADD FEED is not
+  expect([t.includes(' ... '), t.indexOf(' LESS ') > t.indexOf(' DRIVE ') && t.indexOf(' LESS ') < line]).toEqual([false, true])
+  const look = (ls: any, k: string) => { const x = spans(ls).find(y => y.k === k)!; return [x.fg, x.bg] }
+  expect(look(shut, 'home-feed-gmail')).toEqual(look(shut, 'home-feeds'))
+  expect(look(open, 'home-feed-drive')).toEqual(look(open, 'home-feeds'))
+  expect(look(shut, 'home-add-feed')).not.toEqual(look(shut, 'home-feeds'))
   await spans(open).find(x => x.k === 'home-feeds')!.on()
   expect(flat(await see())).toBe(p)
 })

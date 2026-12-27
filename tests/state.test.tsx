@@ -3,14 +3,14 @@ import { grownMap, exampleLine, homeNote, type Now } from '../hooks/start'
 import type { Entry } from '../hooks/hopper'
 
 const words = (rows: readonly (readonly { t?: string }[])[]) => rows.map(r => r.map(x => x.t ?? '').join(''))
-test('the first screen: a grown map fills its room, and its line keeps ALL when the feeds do not fit', () => {
+test('the first screen: a grown map fills its room, and its line keeps ... when the feeds do not fit', () => {
   for (const [w, h] of [[60, 24], [90, 36], [140, 50]] as const) {
     const m = words(grownMap(w, h, 0))
     expect(m.length).toBe(h)
     expect(m.every(l => [...l].length <= w)).toBe(true)
     expect(m.join('').trim().length > 40).toBe(true)
   }
-  expect(words(exampleLine(70))[0]!.includes('ALL')).toBe(true)
+  expect(words(exampleLine(70))[0]!.includes(' ... ')).toBe(true)
 })
 test("Home's one line follows what happened, and is quiet once the map has grown", () => {
   const n: Now = { live: 0, found: 0, rejected: 0, failed: null, reading: null, from: 'Gmail', work: 0, looking: true, begun: false, compiling: false, working: null }

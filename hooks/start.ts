@@ -90,8 +90,8 @@ export const exampleLine = (w: number): Row[] => {
   const end = g(`${AGENT} ${WORKING} at work`, TASKS[0]), tail = g(' sync in 4m', K.dim)
   const row: Row = [...sp(2), ...g('∴ 3rdI', K.bright, true), ...sp(2)]
   const room = w - 3 - width(end) - width(tail) - 6
-  for (const f of SHOWN) { if (width(row) + f.length + 3 > room) break; row.push(...g(` ${f} `, K.bright, true, K.btn), ...sp(1)) }
-  row.push(...g(' ALL ', K.dim, true, K.field), ...tail)
+  for (const f of SHOWN) { if (width(row) + f.length + 3 > room) break; row.push(...g(` ${f} `, K.dim, true, K.field), ...sp(1)) }
+  row.push(...g(' ... ', K.dim, true, K.field), ...tail)
   return [pad([...pad(row, w - 2 - width(end)), ...end], w), [...sp(2), ...g('─'.repeat(Math.max(0, w - 4)), K.line)]]
 }
 /** `box` laid over `rows`, its top left corner at (x, y). What is under it is a picture: nothing there is pressed */
