@@ -55,7 +55,7 @@ const canvas = (tick: number): Cell[][] => {
 let KEPT: { tick: number; map: Cell[][] } | null = null
 /** the part of it a pane of w by h shows, its middle in the middle of the first `seen` lines */
 export const grownMap = (w: number, h: number, tick = 0, seen = h): Row[] => {
-  const t = Math.floor(tick / 2) % 2
+  const t = Math.floor(tick / 2)
   if (KEPT?.tick !== t) KEPT = { tick: t, map: canvas(t * 2) }
   const dx = Math.floor((W - w) / 2), dy = seen >= H ? Math.floor((H - seen) / 2) : Math.max(0, Math.min(H - seen, 21 - Math.floor(seen / 2)))
   return Array.from({ length: h }, (_, y) => {
