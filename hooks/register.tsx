@@ -455,7 +455,7 @@ export const register: Register = on => {
         ...(err ? wrap(err, 50).map(t => g(t, AK.alert)) : [[]]), [], go1, [], [],
         [...g('Have an account? ', AK.dim), ...btn('to-login', doing === 'login' ? 'Waiting…' : 'Login', false, signIn)],
         // back to the first screen, what was typed dropped; not while the account is being made
-      ], cols, rows, doing === 'create' ? [] : xBtn('close-signup', go('login'))))
+      ], cols, rows, doing === 'create' ? [] : xBtn('close-signup', go('login'), AK.ink, AK.wait)))
     }
 
     // the app: about you, the first feed, then Home and all the rest
