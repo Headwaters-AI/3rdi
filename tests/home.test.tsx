@@ -114,6 +114,21 @@ test('the first sync: the center says what was found, while reading and while th
   // read by an agent, which only counts what it found
   expect((await page(at({ ...none, mapping: true, feeds: gm({ status: 'done', phase: 3, hits: 4 }) }))).includes('Found so far: 4 things that bear on your plans')).toBe(true)
 })
+test('editing a proposal: Return keeps what was typed; in the goal it goes on to the description, there it saves', async () => {
+  const key = 'The garden feeds us', focused: string[] = [], ran: string[][] = []
+  const { w, $ } = world(at({ homeOpen: `goal:${key}`, editing: `prop-fs_h-${key}` }))
+  Object.assign($, { clock: { sleep: async () => undefined }, process: { run: async (argv: string[]) => { ran.push(argv); return { exitCode: 1, stdout: '', stderr: 'no network' } } } })
+  const inputs = async () => spans(await draw($ as any, { focus: async (k: string) => { focused.push(k) } } as any, 108, 'ada', 0, 48)).filter(x => x.input).map(x => x.input)
+  const [name] = await inputs()
+  await name.submit('The garden feeds all of us')
+  const [name2, about] = await inputs()
+  expect([name2.value, name2.key !== name.key, focused.at(-1) === about.key]).toEqual(['The garden feeds all of us', true, true])
+  // it could not be saved: both stay as typed
+  await about.submit('Seeds, three times.')
+  expect(ran.some(r => r.includes('state:edit') && r.includes('The garden feeds all of us') && r.includes('Seeds, three times.'))).toBe(true)
+  const [name3, about2] = await inputs()
+  expect([name3.value, about2.value, about2.key !== about.key, !!w.a.editing]).toEqual(['The garden feeds all of us', 'Seeds, three times.', true, true])
+})
 test('the first goals: all of them at once, each whole, under one line, until each is answered', async () => {
   const NAMES = ['The bakery on Elm Street is thriving', 'I am strong and rested', 'The garden feeds us']
   const first = (accepted: number, stateId: string | null = null) => at({ next: {}, changes: {}, feeds: [feed('Gmail')], faces: [{ ...face([]), stateId, goals: goalsOf('fs_h', NAMES.map((k, i) =>

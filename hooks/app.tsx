@@ -3629,20 +3629,21 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const cancel = async () => { DRAFT.delete(ek); DRAFT.delete(dk); await set($, { editing: null }) }
       const save = async () => {
         const nk = (DRAFT.get(ek) ?? y.key).replace(/\s+/g, ' ').trim(), nd = (DRAFT.get(dk) ?? y.description).trim()
-        if (!nk) { await set($, { error: 'A goal needs a name.' }); return }
+        if (!nk) { await set($, { error: 'A goal needs a name.' }); return false }
         const args = ['state:edit', y.key, '--state-id', y.state, ...(nk !== y.key ? ['--key', nk] : []), ...(nd !== y.description ? ['--description', nd] : [])]
         if (args.length > 4) {
           await set($, { busy: 'Saving…', error: null })
           const r = await hwai($, args)
           await set($, { busy: null, error: r.ok ? null : r.error })
-          if (!r.ok) return
+          if (!r.ok) return false
           await reloadGoals($, c, y.state)
         }
         await cancel()
+        return true
       }
       const W = inner - 2
-      const rows: Row[] = [[...sp(1), ...g('Goal', K.dim)], [...sp(1), ...field(ek, y.key, W, async v => { DRAFT.set(ek, v); await c.focus(fkey(dk)).catch(() => undefined); return false }, 'the goal', true, undefined, 200)], [],
-        [...sp(1), ...g('Description', K.dim)], [...sp(1), ...field(dk, y.description, W, async v => { DRAFT.set(dk, v); return false }, 'why, from what was found', true, undefined, 2000)], [],
+      const rows: Row[] = [[...sp(1), ...g('Goal', K.dim)], [...sp(1), ...field(ek, y.key, W, async v => { await keepTyped(ek, v); await c.focus(fkey(dk)).catch(() => undefined); return false }, 'the goal', true, undefined, 200)], [],
+        [...sp(1), ...g('Description', K.dim)], [...sp(1), ...field(dk, y.description, W, async v => { DRAFT.set(dk, v); return save() }, 'why, from what was found', true, undefined, 2000)], [],
         pbtns([], [...muted(`cancel-${ek}`, 'Cancel', cancel), ...sp(2), ...btn(`save-${ek}`, 'Save', false, save, undefined, false, K.ink, K.wait)], inner), ...working(inner)]
       return box(rows, w, K.wait)
     }
@@ -4045,7 +4046,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (o && !o.new && k === `source-${o.id}` && (v !== o.text) !== !!a.sourceDirty) void $.clock.sleep(250).then(() => set($, { sourceDirty: v !== o.text }))
       if (multi && !fixed && linesOf(v, w) + 1 > Math.max(GROWN.get(k) ?? 0, linesOf(value, w) + 1)) { GROWN.set(k, linesOf(v, w) + 1); void set($, { editGen: Date.now() }) }
     },
-    submit: async (v: string) => { if (await save(v)) { GROWN.clear(); await set($, { editing: null, editRows: null }) } } } }]
+    // Enter empties the field on the screen. One that stays open is drawn again under a new key with what was typed
+    submit: async (v: string) => {
+      const gen = EDGEN.get(k) ?? 0, was = a.editing
+      if (await save(v)) { GROWN.clear(); await set($, { editing: null, editRows: null }); return }
+      if ((EDGEN.get(k) ?? 0) !== gen || (await read($, app)).editing !== was) return
+      await keepTyped(k, v); await c.focus(fkey(k)).catch(() => undefined)
+    } } }]
+  const keepTyped = async (k: string, v: string) => { DRAFT.set(k, v); EDGEN.set(k, (EDGEN.get(k) ?? 0) + 1); await set($, { editGen: Date.now() }) }
   const saveFace = async (args: string[]) => {
     await set($, { busy: 'Saving…', error: null })
     const r = await hwai($, ['face:edit', a.openFace ?? 'me', ...args])
