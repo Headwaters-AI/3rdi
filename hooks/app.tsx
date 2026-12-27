@@ -1342,7 +1342,7 @@ async function afterPulls($: Api, c: Ctx) {
   else await set($, { mappingId: sent.agentId ?? null })
   mapping = false
 }
-// SPAWN makes a proposal an ordinary goal; CLEAR deletes it. Then the goals are read again.
+// ACCEPT makes a proposal an ordinary goal; REJECT deletes it. Then the goals are read again.
 async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss') {
   await set($, { busy: act === 'spawn' ? `Adding ${y.key}…` : `Rejecting ${y.key}…`, error: null })
   const r = act === 'spawn'
@@ -1351,7 +1351,7 @@ async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss'
   await set($, { busy: null, error: r.ok ? null : r.error })
   await reloadGoals($, c, y.state)
 }
-// SPAWN into one of the face's teams, through the server's held-for-a-target proposal (#2605): the goal
+// ACCEPT into one of the face's teams, through the server's held-for-a-target proposal (#2605): the goal
 // and its parts, as they stand, become one proposal held in the face's own state for the team's state, and
 // accepting it writes them there in one go, as you (a key the team already has is refused before anything
 // is written; a retry writes nothing twice). Only then is the old proposal cleared from the face. What it
@@ -1364,7 +1364,7 @@ export function spawnPlan(ops: SpawnOp[], team: { key: string; parent: string | 
   const have = new Map(team.map(x => [x.key, x]))
   const rootKey = String(ops[0]?.item.key ?? '')
   const root = have.get(rootKey)
-  const clash = (k: string) => ({ error: `"${k}" is already in ${where}, written there separately: rename it here, then SPAWN again.` })
+  const clash = (k: string) => ({ error: `"${k}" is already in ${where}, written there separately: rename it here, then ACCEPT again.` })
   if (!root) {
     const k = ops.find(o => have.has(String(o.item.key)))
     return k ? clash(String(k.item.key)) : { todo: ops }
@@ -1403,7 +1403,7 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
     }
   }
   // a proposal holds at most 20 writes: a bigger goal goes in batches, the goal first, each part after
-  // what holds it. What this spawn already sent is left out, so SPAWN again after a failure sends the rest
+  // what holds it. What this spawn already sent is left out, so ACCEPT again after a failure sends the rest
   const there = await hwai($, ['state:get', '--state-id', at.sid])
   const has = itemsOf(there)
   if (!has) return fail(there.error || `Could not read ${where}.`)
@@ -1415,9 +1415,9 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
     const batch = todo.slice(i, i + 20)
     const done = sent + i
     if (todo.length > 20) await set($, { busy: `Adding to ${where}: ${done} of ${ops.length} parts…` })
-    const part = done ? `${done} of ${ops.length} parts are in ${where}; SPAWN again to send the rest. ` : ''
+    const part = done ? `${done} of ${ops.length} parts are in ${where}; ACCEPT again to send the rest. ` : ''
     const p = await hwai($, ['state:propose', '--state-id', y.state, '--ops', '-', '--target', at.sid, '--why', `spawned into ${where}`], 60_000, JSON.stringify(batch))
-    if (!p.ok) return fail(/Nonexistent flag|--target/i.test(p.error ?? '') ? 'SPAWN into a team needs a newer hwai CLI: update it on your account page (your @name, top right).' : part + (p.error ?? `Could not put it into ${where}.`))
+    if (!p.ok) return fail(/Nonexistent flag|--target/i.test(p.error ?? '') ? 'Adding a goal to a team needs a newer hwai CLI: update it on your account page (your @name, top right).' : part + (p.error ?? `Could not put it into ${where}.`))
     const pid = String((p.data?.proposal as { id?: string } | undefined)?.id ?? '')
     const ok = await hwaiPressed($, ['state:proposals', '--state-id', y.state, '--accept', pid])
     if (!ok.ok) {
@@ -1572,7 +1572,7 @@ export async function loadChanges($: Api, sid: string) {
   const a = await read($, app)
   await set($, { changes: { ...(a.changes ?? {}), [sid]: list } })
 }
-// ACCEPT writes a proposed change; CLEAR closes it. Then the goals and the changes are read again.
+// ACCEPT writes a proposed change; REJECT closes it. Then the goals and the changes are read again.
 async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss') {
   await set($, { busy: ch.task && act === 'accept' ? 'Starting…' : act === 'accept' ? 'Accepting…' : 'Rejecting…', error: null })
   const r = await hwaiPressed($, ['state:proposals', act === 'accept' ? '--accept' : '--dismiss', ch.id, '--state-id', ch.state])
@@ -3442,7 +3442,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     for (const f of order) out.push(...feedBox(f))
     for (const f of fs.filter(x => x.status === 'skipped' && !x.problem)) out.push(...feedBox({ ...f, status: 'new' }, true))
   }
-  // a proposal: what the agent proposes and why, then SPAWN (it becomes a goal) or CLEAR (it is deleted)
+  // a proposal: what the agent proposes and why, then ACCEPT (it becomes a goal) or REJECT (it is deleted)
   // what a box's action is doing, or why it failed: a line under its buttons, wrapped, never in a button
   const working = (inner: number): Row[] => a.busy ? [[], ...ptext(`◷ ${a.busy}`, inner, K.dim)]
     : a.error ? (errInBox = true, [[], ...errRows(inner - 3, 'clear-error-box').map(r => [...sp(1), ...r])]) : []
