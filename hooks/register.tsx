@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 import type { App, Field, Screen, SignupForm } from '../types'
 
-import { ACTIVATION, APP0 } from './app'
+import { APP0 } from './app'
 import { background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive } from './app'
 import { checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
@@ -445,8 +445,6 @@ export const register: Register = on => {
         const res = noCli ? { ok: false, error: noCli } : await hwai($, ['account:register', '--username', typed.username, '--email', typed.email, '--password', typed.password])
         if (!res.ok) { await update($, busy, () => null); await update($, serverError, () => res.error); return }
         const name = typed.username.replace(/^@/, '')
-        const url = 'data' in res ? res.data?.checkout_url : undefined
-        if (typeof url === 'string') await $.store.set(ACTIVATION, { user: name, url, at: Date.now() }).catch(() => undefined)   // only a spare: signing in goes on
         setMeName(name); await update($, me, () => name)
         void enter().then(() => { typed = { username: '', email: '', password: '' } })
       }

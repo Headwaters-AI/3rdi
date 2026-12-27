@@ -5,6 +5,8 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.19.4
 
 - Home's proposal sits one row lower, and the map gets that row.
+- JOIN offers Connect and Pro, side by side. Without a plan you are on Direct already: add a card and $5 on your account page, and the free limits are gone.
+- A card added in the browser shows on your account page by itself.
 - Your account page shows what your plan gives in full, on two lines when one is too short.
 
 ## 0.19.3

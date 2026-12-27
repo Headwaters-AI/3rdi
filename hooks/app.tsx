@@ -87,8 +87,22 @@ async function setupStage($: Api, c: Ctx): Promise<number | null> {
 let FREE_AT = 0
 async function loadFree($: Api) {
   FREE_AT = Date.now()
-  const r = await hwai($, ['account:balance'])
-  if (r.ok && typeof r.data?.is_active === 'boolean') await set($, { free: !r.data.is_active })
+  await paidOr($, await hwai($, ['account:balance']))
+}
+// paid, by a plan or a first top-up: nothing is held to one goal any more
+async function paidOr($: Api, bal: Awaited<ReturnType<typeof hwai>>) {
+  if (bal.ok && typeof bal.data?.is_active === 'boolean') await set($, bal.data.is_active ? { free: false, working: {} } : { free: true })
+}
+/** a card being added in the browser: once it is there the page shows it, with the amounts to add for an account's first */
+export async function checkCard($: Api, c: Ctx) {
+  const at = async () => (await read($, app)).account as { cardUrl?: string } | null
+  if (!(await at())?.cardUrl) return
+  const r = await hwai($, ['account:cards']), cards = r.data as unknown
+  const n = (Array.isArray(cards) ? cards : (r.data?.data ?? r.data?.cards ?? []) as unknown[]).length
+  if (!r.ok || !n || !(await at())?.cardUrl) return
+  await loadAccount($, c)
+  const a = await read($, app)
+  if (isFree(a) && a.account) await set($, { account: { ...a.account, topup: true } })
 }
 /** has the account never paid? the server's own word on a state (its working goal) counts before the balance's */
 export const isFree = (a: App): boolean => a.free === true || Object.keys(a.working ?? {}).length > 0
@@ -98,18 +112,13 @@ async function goJoin($: Api) {
   const a = await read($, app)
   await set($, { page: 'join', prev: a.page === 'join' || a.page === 'account' ? a.prev : a.page, join: { step: 'plans' }, error: null, topFilterOpen: false })
 }
-/** the $5 payment page made at sign-up: { user, url, at } */
-export const ACTIVATION = 'account.activation'
 /** a plan chosen: its payment page, then the poll watches for the payment */
 async function startPay($: Api, plan: PlanId) {
   await set($, { join: { step: 'pay', plan, url: null }, error: null })
   const r = await hwai($, ['account:activate', '--plan', plan], 60_000)
   if ((await read($, app)).join?.plan !== plan) return   // gone BACK meanwhile
   if (!r.ok) {
-    // a hwai from before 0.3.32 has no page for the $5: the one signing up made lasts a day
-    const old = plan === 'direct' && /--plan/.test(r.error ?? ''), kept = old ? await $.store.get(ACTIVATION) as { user: string; url: string; at: number } | undefined : undefined
-    const mine = kept && Date.now() - kept.at < 23 * 3600_000 && (await hwai($, ['account:whoami'])).data?.username === kept.user
-    await set($, mine ? { join: { step: 'pay', plan, url: kept.url } } : { join: { step: 'plans' }, error: old ? 'Direct needs a newer hwai, which is on its way. Connect and Pro work now.' : r.error })
+    await set($, { join: { step: 'plans' }, error: r.error })
     return
   }
   await set($, { join: { step: 'pay', plan, url: typeof r.data?.checkout_url === 'string' ? r.data.checkout_url : null } })
@@ -117,11 +126,10 @@ async function startPay($: Api, plan: PlanId) {
 async function checkPaid($: Api, c: Ctx) {
   const j = (await read($, app)).join
   if (j?.step !== 'pay' || !j.plan) return
-  const r = await hwai($, [j.plan === 'direct' ? 'account:balance' : 'account:show'])
-  if (!r.ok || !r.data || !(j.plan === 'direct' ? r.data.is_active === true : r.data.plan === j.plan && r.data.subscription_status === 'active')) return
-  const link = j.plan !== 'direct'
-  await set($, { free: false, working: {}, join: link ? { step: 'link', plan: j.plan } : null, ...(link ? {} : { page: 'home' }) })
-  if (link) void linkChatGPT($, c)
+  const r = await hwai($, ['account:show'])
+  if (!r.ok || r.data?.plan !== j.plan || r.data.subscription_status !== 'active') return
+  await set($, { free: false, working: {}, join: { step: 'link', plan: j.plan } })
+  void linkChatGPT($, c)
   void loadHome($, c)
 }
 async function leaveJoin($: Api, c: Ctx) {
@@ -2584,6 +2592,7 @@ export async function loadAccount($: Api, c: Ctx) {
   const list = (r: typeof conn) => (Array.isArray(r.data) ? r.data : (r.data?.data ?? r.data?.cards ?? [])) as Record<string, unknown>[]
   await set($, { account: { sub: sub.data, bal: bal.data, conn: list(conn), cards: list(cards), usage: usage.data, from: from.toISOString().slice(0, 10),
     ...(prefs.ok ? { prefs: prefs.data } : {}) } })
+  await paidOr($, bal)
 }
 // how often a newly connected feed syncs: the account's choice, kept on the server so every app agrees
 async function setSyncDefault($: Api, c: Ctx, n: number) {
@@ -2664,6 +2673,7 @@ async function look($: Api, c: Ctx) {
     // paid elsewhere, or first asked here
     if (Date.now() - FREE_AT > 10 * 60_000) void loadFree($)
     if (x.page === 'join') { await checkPaid($, c); return }
+    if (x.page === 'account') await checkCard($, c)
     if (x.page === 'home' && !x.openFace) void firstMove($).then(() => moveOver($, c)).catch(() => undefined)
   }
   // a face left open while a newer 3rdI loaded was read without its trust: read it again, once
@@ -2742,11 +2752,11 @@ const NOTE_W = 88
 const GEN = new Map<string, number>()
 const SENT = new Map<string, number>()
 
-// the plans, as the website gives them: for JOIN and for the account page
+// the monthly plans, as the website gives them: for JOIN and for the account page. An account without one is on
+// DIRECT already: a card and its first $5, on the account page, lift what is free
 const PLANS: { id: PlanId; price: string; per: string; maestro: string; compile: string; rpm: number; gpt: string }[] = [
   { id: 'connect', price: '$17', per: 'a month', maestro: '25M', compile: '500k', rpm: 60, gpt: 'link your plan' },
   { id: 'pro', price: '$49', per: 'a month', maestro: '75M', compile: '1.5M', rpm: 120, gpt: 'link your plan' },
-  { id: 'direct', price: '$5', per: 'to start', maestro: '', compile: '', rpm: 30, gpt: 'not included' },
 ]
 const planOf = (id: unknown) => PLANS.find(p => p.id === id)
 // what joining gives, beside what is free
@@ -4639,16 +4649,17 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     for (const l of wrap('Your map, your feeds and one working goal are free, and stay free. Joining gives you:', C - 6)) out.push([...sp(3), ...g(l, K.text)])
     for (const [t, about] of GIVES) wrap(about, Math.max(20, C - 34)).forEach((l, i) => out.push(...(i ? [] : [[] as Row]), [...sp(5), ...g((i ? '' : t).padEnd(28), K.bright, true), ...g(l, K.dim)]))
     sect('CHOOSE A PLAN')
-    // the three side by side, or one under another in a narrow pane
-    const across = C >= 90, cw = across ? Math.floor((C - 4 - 4) / 3) : C - 4
+    // the two side by side, near square; one under the other where they do not fit
+    const across = C >= 70, cw = Math.min(36, across ? Math.floor((C - 6) / 2) : C - 4)
     const cards = PLANS.map((q, i): Row[] => {
       const w = cw - 2, line = (k: string, v: string): Row => right(g(` ${k}`, K.dim), g(`${v} `, K.text), w), b = btn(`plan-${q.id}`, 'Select', false, () => startPay($, q.id), `Select ${q.id}`, false, i ? K.bright : K.ink, i ? K.btn : K.wait)
       return box([[], right(g(` ${q.id.toUpperCase()}`, K.bright, true), [...g(q.price, K.bright, true), ...g(` ${q.per} `, K.dim)], w), [],
-        line('Maestro', q.maestro ? `${q.maestro} tokens` : 'pay as you go'), line('Compile', q.compile ? `${q.compile} source tokens` : 'pay as you go'), line('Requests', `${q.rpm} a minute`), line('ChatGPT', q.gpt), [],
+        line('Maestro', `${q.maestro} tokens`), line('Compile', `${q.compile} source tokens`), line('Requests', `${q.rpm} a minute`), line('ChatGPT', q.gpt), [],
         [...sp(Math.floor((w - width(b)) / 2)), ...b], []], cw, K.line)
     })
     if (across) for (let i = 0; i < cards[0]!.length; i++) out.push([...sp(2), ...cards.flatMap((k, n) => [...(n ? sp(2) : []), ...pad(k[i]!, cw)])])
     else for (const k of cards) out.push(...k.map(x => [...sp(2), ...x]), [])
+    if (free) { if (across) out.push([]); for (const l of wrap('Or stay on DIRECT and pay as you go: add a card and $5 on your account page.', C - 6)) out.push([...sp(3), ...g(l, K.dim)]) }
     err()
     sect('BEYOND YOUR PLAN')
     for (const [t, about] of PRICES) out.push([...sp(5), ...g(t.padEnd(25), K.dim), ...g(about, K.text)])
@@ -4714,7 +4725,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} of ${tok(x.limit)} ${unit}${x.resets_at ? ` · resets ${k === 'upstream_5h' ? new Date(x.resets_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : day(x.resets_at)}` : ' · rolling'}   `, K.dim), C), bar(x.used, x.limit), [])
     }
     if (direct) for (const t of ['Inference', 'Compile']) out.push(right([...sp(3), ...g(t, K.text)], g('pay as you go   ', K.dim), C))
-    if (plan ?? direct) out.push(right([...sp(3), ...g('Requests', K.text)], g(`up to ${(plan ?? planOf('direct')!).rpm} a minute   `, K.dim), C))
+    if (plan || direct) out.push(right([...sp(3), ...g('Requests', K.text)], g(`up to ${plan?.rpm ?? 30} a minute   `, K.dim), C))
     if (!direct) out.push([], [...sp(3), ...g('* choices/decisions only', K.dark)])
     // credits: the balance, top up from the default card, cards
     const bal = Number(d.bal?.balance_usd ?? 0)
@@ -4753,7 +4764,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           // the link is shown with Copy and Open browser, as in set-up: the person picks the browser
           if (url) await set($, { account: { ...(await read($, app)).account as object, cardUrl: url } })
         }), ...sp(3)], C))
-    if (d.topup && card) out.push([], [...sp(3), ...g('Add  ', K.dim), ...[10, 25, 50, 100].flatMap(n => [...btn(`topup-${n}`, `$${n}`, false, () => accountAct($, c, ['account:topup', '--amount', String(n), '--yes'], `Charging $${n}…`)), ...sp(2)]), ...g(`to your balance, from ${String(card.brand ?? 'your card')} ·· ${String(card.last4 ?? '')}`, K.dark)])
+    if (d.topup && card) out.push([], [...sp(3), ...g('Add  ', K.dim), ...(free ? [5, 10, 25, 50] : [10, 25, 50, 100]).flatMap(n => [...btn(`topup-${n}`, `$${n}`, false, () => accountAct($, c, ['account:topup', '--amount', String(n), '--yes'], `Charging $${n}…`)), ...sp(2)]), ...g(`to your balance, from ${String(card.brand ?? 'your card')} ·· ${String(card.last4 ?? '')}`, K.dark)])
     if (d.cardUrl) {
       const url = d.cardUrl, lw = Math.max(20, C - 6)
       out.push([], [...sp(3), ...g('Add your card on this secure page, in any browser:', K.dim)])

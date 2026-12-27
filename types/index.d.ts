@@ -254,7 +254,7 @@ export type App = {
   /** system notifications and a chime, off until the person turns them on */
   alerts?: Alerts
 }
-export type PlanId = 'connect' | 'pro' | 'direct'
+export type PlanId = 'connect' | 'pro'
 export type Screen = 'login' | 'signup' | 'app'
 export type Field = 'username' | 'email' | 'password'
 export type SignupForm = { username: string; email: string; password: string }
