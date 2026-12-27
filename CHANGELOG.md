@@ -2,6 +2,17 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.18.0
+
+- 3rdI opens on HOME: every goal of ~me on one map, with its name in the middle. Move around it with the arrows, hover a goal for its full name, press it to open it.
+- At the bottom of HOME, one thing at a time: a proposal or a next step, in the order your agent ranked them. SKIP brings it back later, MORE opens it.
+- At the top, your feeds, when the next one syncs and how many agents are at work. Press a feed to open it, or + to add one. The yellow number beside NEW opens every proposal for ~me.
+- The menu is HOME, FACES and TEAMS.
+- Proposals say what they do: CREATE GOAL, UPDATE GOAL, EXPAND GOAL, TASK. Opened, each has REJECT, CHAT and ACCEPT. A task has the color it will get on your map, and SPAWN AGENT starts it.
+- CLEAR on an UNBLOCK takes it off HOME and leaves the step in your goal.
+- Trust has simpler signs: a heart for a face, a cog for a feed's settings, then ○ for none, ◐ for some, ● for full.
+- Feeds go by their plain names, such as GMAIL and NOTION.
+
 ## 0.17.0
 
 - A face can have a purpose: the one statement all its goals serve. It is the line on the face's card, and what others see when you share it.
