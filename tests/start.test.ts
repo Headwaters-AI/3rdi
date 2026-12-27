@@ -36,7 +36,7 @@ test('the first screen opens on empty clouds and rain; ghosts then build the goa
   const box = text(askPage('Who', [[]], 110, 50))
   expect(box.some(l => l.includes('The river'))).toBe(false)
   const all = see(7000, 32000)
-  expect([all.some(l => l.includes('The river')), all[1]!.includes('sync in 4m'), playing(t0 + 32000)]).toEqual([true, true, false])
+  expect([all.some(l => l.includes('The river')), all[1]!.includes(' in 4m'), playing(t0 + 32000)]).toEqual([true, true, false])
   // from here on it is the map it always was
   const bare = (ls: string[]) => ls.map(l => l.replace(/[\u2800-\u28ff]/g, ' ')), full = bare(text(welcomePage(110, 50, 0, L, L, null)))
   expect(bare(all)).toEqual(full)

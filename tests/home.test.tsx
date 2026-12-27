@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
-import { launch, lively, withTaken, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
+import { launch, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -30,7 +30,7 @@ test('Home is where the app opens: the feeds, every goal on one map with its nam
   for (const filter of ['home', 'goals', 'all']) {
     const p = await page(at({ filter })), i = (t: string) => p.indexOf(t)
     expect(p.includes('∴ HOME ▽')).toBe(true)
-    const order = ['ᗧ 1  ', ' ◔ VIEW ', ' ADD FEED ', ' GMAIL ', ' SIGNAL ', 'sync in 4h32m', 'The bakery on', ' UNBLOCK', ' CLEAR ', ' ᗣ UNBLOCK ', 'Choose the oven', 'Your agent can order it.'].map(i)
+    const order = ['ᗧ 1  ', ' ◔ VIEW ', ' ADD FEED ', ' GMAIL ', ' SIGNAL ', ' in 4h32m', 'The bakery on', ' UNBLOCK', ' CLEAR ', ' ᗣ UNBLOCK ', 'Choose the oven', 'Your agent can order it.'].map(i)
     expect(order.every((x, n) => x > (order[n - 1] ?? -1))).toBe(true)
     expect(p.includes('The garden feeds us') || p.includes('a walk every evening')).toBe(false)   // one at a time
   }
@@ -362,5 +362,30 @@ test('it rains while a feed is read, not while the goals are written', async () 
   const t0 = Date.now() + 8e7, a = at({ mapping: true, mappingId: 'x', changes: { fs_h: [] } })
   for (let k = 0; k < 20; k++) await drawAt(a, t0 + k * 100)
   const p = flat(await drawAt(a, t0 + 2000))
-  expect([lively(t0 + 2000), p.includes('syncing'), p.includes('sync in')]).toEqual([false, false, true])
+  expect([lively(t0 + 2000), p.includes('syncing'), p.includes(' in 4h32m')]).toEqual([false, false, true])
+})
+test('a sync by hand leaves the next one where it was, even when it runs past it', () => {
+  const HOUR = 3600, mark = onTheClock(Date.now(), HOUR), read_ = (ms: number) => nextAt('held', { last_pull: new Date(ms).toISOString(), every_seconds: HOUR })
+  expect(read_(mark - 20 * 60_000)).toBe(mark)
+  holdTime('held', mark, mark - 60_000)
+  expect([read_(mark - 30_000), read_(mark + 90_000)]).toEqual([mark, mark])     // read a minute before, or done after it: still due then
+  expect(nextAt('free', { last_pull: new Date(mark + 90_000).toISOString(), every_seconds: HOUR })).toBe(mark + HOUR * 1000)
+  holdTime('late', mark, mark + 1)                                               // one already due is what the sync by hand does
+  expect(nextAt('late', { last_pull: new Date(mark + 5000).toISOString(), every_seconds: HOUR })).toBe(mark + HOUR * 1000)
+})
+test('↺ stands last beside the feeds and syncs every one that can be', async () => {
+  clearWeather()
+  const names = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma', 'Outlook', 'Messages', 'Notes', 'Linear', 'Drive']
+  for (const [cols, homeFeeds, before] of [[80, false, ' ... '], [80, true, ' LESS '], [52, false, ' ... ']] as const) {
+    const p = await page(at({ feeds: names.map(t => feed(t)), homeFeeds }), cols)
+    expect(p.indexOf(' ↺ ') > p.indexOf(before) && p.indexOf(' ↺ ') < mapAt(p)).toBe(true)
+    expect(Math.max(...p.split('\n').map(l => [...l].length))).toBeLessThanOrEqual(cols)
+  }
+  const { w, $ } = world(at({ feeds: [feed('Gmail'), feed('Signal', { status: 'disabled' }), feed('Notion', { note: 'Its sign-in has ended.', status: 'error' }), feed('Stripe')] }))
+  void Promise.resolve(spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === 'home-sync-all')!.on()).catch(() => undefined)
+  const seen = new Set<string>()
+  for (let i = 0; i < 40; i++) { await Promise.resolve(); for (const f of w.a.feeds) if (f.status === 'running') seen.add(f.title) }
+  expect([...seen].sort()).toEqual(['Gmail', 'Stripe'])
+  const busy = await rowsOf(at({ feeds: [feed('Gmail', { status: 'running' })] }))
+  expect([flat(busy).includes(' ↺ '), spans(busy).some(x => x.k === 'home-sync-all')]).toEqual([true, false])
 })

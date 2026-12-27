@@ -757,11 +757,15 @@ async function setEnabled($: Api, c: Ctx, feed: string, on: boolean) {
 const CHECKED = new Map<string, number>()
 // a feed's next sync: its last read (the state's, or a later one here) plus its interval. A feed with no interval
 // (a CLI from before #2578) goes by its premise's expiry
-const nextAt = (feed: string, c: { last_pull?: string | null; every_seconds?: number | null; verified_until?: string | null; status?: string }): number | null => {
+// a sync by hand changes nothing about when the next one is due: the time it had is kept, and still holds when the
+// read by hand runs past it. The sync that was due then, or a new interval, ends it
+const HELD = new Map<string, number>()
+export const holdTime = (feed: string, at: number | null | undefined, now = Date.now()) => { if (at && at > now) HELD.set(feed, at) }
+export const nextAt = (feed: string, c: { last_pull?: string | null; every_seconds?: number | null; verified_until?: string | null; status?: string }): number | null => {
   // a feed from before #2578 keeps its interval as its TTL: the default 4 hours from its last read
   const every = typeof c.every_seconds === 'number' && c.every_seconds > 0 ? c.every_seconds : 4 * 3600
   const last = Math.max(c.last_pull ? Date.parse(c.last_pull) || 0 : 0, CHECKED.get(feed) ?? 0)
-  return last ? onTheClock(last, every) : null
+  return last ? Math.min(onTheClock(last, every), HELD.get(feed) ?? Infinity) : null
 }
 // the first mark of the local clock after a read, for its interval: 5m at :00 :05 :10, 1h on the hour, 4h at
 // 0:00 4:00 8:00, 1d at midnight. Feeds whose marks meet (every one on the hour) are read together, and one goal
@@ -967,6 +971,7 @@ async function setTrust($: Api, c: Ctx, feed: string, t: string, path?: string) 
 const EVERY = [300, 1800, 3600, 4 * 3600, 12 * 3600, 86400]
 const everyWord = (n: number) => n % 86400 === 0 ? `${n / 86400}d` : n % 3600 === 0 ? `${n / 3600}h` : `${Math.round(n / 60)}m`
 async function setEvery($: Api, c: Ctx, feed: string, n: number) {
+  HELD.delete(feed)
   await set($, { busy: 'Saving…', error: null })
   const r = await hwai($, ['feed:every', feed, String(n), '--face', await who($)])
   await set($, { busy: null, error: r.ok ? null : /command feed:every not found/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to choose this.' : r.error })
@@ -2568,8 +2573,17 @@ async function repoAnswer($: Api, c: Ctx, yes: boolean) {
   await set($, { page: 'home', faceTab: 'feeds' })
   await openGithub($, r.slug.split('/').slice(1).join('/'))
 }
+// SYNC, by hand: now, whatever is due when. One that fails does not hold back the next one that is due
+async function syncNow($: Api, c: Ctx, feed: string) {
+  if (running.has(feed)) return
+  holdTime(feed, (await read($, app)).feeds.find(f => f.feed === feed)?.at)
+  const had = FAILED_AT.get(feed)
+  try { await pull($, c, feed) } finally { if (had === undefined) FAILED_AT.delete(feed); else FAILED_AT.set(feed, had) }
+}
+// what ↺ on Home syncs: every connected feed, but one being read, one switched off, and one whose sign-in has ended
+const canSync = (f: FeedRow) => ['done', 'connected', 'error', 'paused'].includes(f.status) && !/sign-in|feed:connect/i.test(f.note)
 async function pullDue($: Api, c: Ctx) {
-  for (const f of (await read($, app)).feeds) if (f.due && (f.status === 'done' || f.status === 'connected') && !running.has(f.feed) && Date.now() - (FAILED_AT.get(f.feed) ?? 0) > 3600_000) void pull($, c, f.feed)
+  for (const f of (await read($, app)).feeds) if (f.due && (f.status === 'done' || f.status === 'connected') && !running.has(f.feed) && Date.now() - (FAILED_AT.get(f.feed) ?? 0) > 3600_000) { HELD.delete(f.feed); void pull($, c, f.feed) }
 }
 export async function background($: Api, c: Ctx, paneShown: boolean) {
   const a = await read($, app)
@@ -3074,11 +3088,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : f.status === 'disabled'
         ? [...btn(`enable-${key}`, 'Enable', false, () => setEnabled($, c, f.feed, true)), ...sp(2), ...talk]
       : f.status === 'done' || f.status === 'connected'
-        ? [...nextTxt, ...btn(`sync-${key}`, '↺ Sync', false, () => pull($, c, f.feed)), ...sp(2), ...talk]
+        ? [...nextTxt, ...btn(`sync-${key}`, '↺ Sync', false, () => syncNow($, c, f.feed)), ...sp(2), ...talk]
         // an ended sign-in is mended by signing in again, not by syncing
         : /sign-in|feed:connect/i.test(f.note)
         ? [...btn(`signin-${key}`, 'Sign in', true, () => connect($, c, f.feed)), ...sp(2), ...talk]
-        : [...btn(`sync-${key}`, '↺ Sync', true, () => pull($, c, f.feed)), ...sp(2), ...talk]
+        : [...btn(`sync-${key}`, '↺ Sync', true, () => syncNow($, c, f.feed)), ...sp(2), ...talk]
     const busyNow = f.status === 'running' || f.status === 'paused'
     // ⚙︎ and what agents may do, in plain words
     // open, it stays lit as under the pointer, a ✕ that closes it in place of the trust
@@ -3451,7 +3465,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : syncs.size ? `syncing ${syncs.size}` : first && making ? 'Finding your goals'
       : first && broke ? `${broke.title}: ${broke.note}`
       : first && on.some(f => f.summary) ? `Synced just now. ${on.find(f => f.summary)!.summary}`
-      : !ats.length ? '' : left <= 0 ? 'sync due' : `sync in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
+      : !ats.length ? '' : left <= 0 ? 'sync due' : `in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
     const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? [...atWork(n, tick), ...sp(2)] : []
     // ADD FEED waits for the first goal on the map; with no feed at all it is the only way to one
     // a feed is as quiet as what stands beside it: ADD FEED, and ... or LESS
@@ -3462,13 +3476,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const raw = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), free ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
     const feeds = raw.map((r, i) => syncs.has(on[i]!.feed) ? wetBtn(r) : r)
     const flip = (label: string, name: string) => quiet('home-feeds', label, name, async () => { await set($, { homeFeeds: !a.homeFeeds }) })
+    // ↺ syncs them all now; it rests while each is being read
+    const able = a.feeds.filter(canSync), again: Row[] = !live.length || !on.length ? [] : [able.length ? quiet('home-sync-all', '↺', 'Sync all feeds now', async () => { await Promise.all(able.map(f => syncNow($, c, f.feed).catch(() => undefined))) }) : g(' ↺ ', K.dark, true, K.field)]
     // as many as fit on one row, a short status beside them; the rest is behind ..., which shows them all on as many
     // rows as they need, and is then LESS, after the last one
     const room = C - 4, wide = (xs: Row[]) => xs.reduce((w, x) => w + width(x) + 1, -1), beside = len(status) && len(status) <= 28 ? len(status) + 2 : 0
     let k = on.length
-    while (k > 0 && wide([...adds, ...feeds.slice(0, k), ...(k < on.length ? [flip('...', '')] : [])]) > room - beside) k--
+    while (k > 0 && wide([...adds, ...feeds.slice(0, k), ...(k < on.length ? [flip('...', '')] : []), ...again]) > room - beside) k--
     const more = k < on.length, rows: Row[] = [[...sp(2)]], places = new Map<string, { x: number; w: number }>()
-    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds')] : [...adds, ...feeds.slice(0, k), ...(more ? [on.slice(k).some(f => syncs.has(f.feed)) ? wetBtn(flip('...', 'All feeds')) : flip('...', 'All feeds')] : [])]) {
+    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds'), ...again] : [...adds, ...feeds.slice(0, k), ...(more ? [on.slice(k).some(f => syncs.has(f.feed)) ? wetBtn(flip('...', 'All feeds')) : flip('...', 'All feeds')] : []), ...again]) {
       const last = rows[rows.length - 1]!
       if (width(last) > 2 && width(last) + 1 + width(b) > C - 2) rows.push([...sp(2), ...b]); else last.push(...(width(last) > 2 ? sp(1) : []), ...b)
       places.set(b.find(x => x.k)?.k ?? '', { x: width(rows[rows.length - 1]!) - width(b), w: width(b) })

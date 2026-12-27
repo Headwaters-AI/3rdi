@@ -120,9 +120,9 @@ export const exampleLine = (w: number, tick = 0, at = Infinity, now?: number, h 
   // the agents of the goals that stand, and the ghosts on their way to build one
   const work = GOALS.reduce((n, x, i) => n + (at === Infinity || at >= landing(i, w, h) ? agentsOf(x) : at >= FIRST + i * NEXT && wayOf(i, w, h) ? 1 : 0), 0)
   const wets = at < END - 3000 ? [0, 3, 5].map(k => k + 2 * Math.floor(at / 2100)) : []
-  const end = [...g(at < END - 3000 ? 'syncing 3' : 'sync in 4m', K.dim), ...sp(3), ...(work ? atWork(work, tick) : sp(3))]
+  const end = [...g(at < END - 3000 ? 'syncing 3' : 'in 4m', K.dim), ...sp(3), ...(work ? atWork(work, tick) : sp(3))]
   const row: Row = [...sp(2), ...g('∴ 3rdI', K.bright, true), ...sp(2)]
-  const room = w - 3 - width(end) - 6, places: { id: string; x: number; w: number }[] = []
+  const room = w - 3 - width(end) - 10, places: { id: string; x: number; w: number }[] = []
   for (const f of SHOWN) { if (width(row) + f.length + 3 > room) break; places.push({ id: `open:${f}`, x: width(row), w: f.length + 2 }); row.push(...g(` ${f} `, K.dim, true, K.field), ...sp(1)) }
   // three at a time rain, each lit as a feed that syncs is
   const from = places.length ? places.filter((_, i) => wets.some(k => k % places.length === i)) : []
@@ -131,7 +131,7 @@ export const exampleLine = (w: number, tick = 0, at = Infinity, now?: number, h 
     const k = breath(now)
     for (const p of from) for (const s of row) if (s.t === ` ${p.id.slice(5)} `) { s.fg = mix(K.text, '#ffffff', k); s.bg = mix(K.field, WET, 0.12 + 0.3 * k) }
   }
-  row.push(...g(' ... ', K.dim, true, K.field))
+  row.push(...g(' ... ', K.dim, true, K.field), ...sp(1), ...g(' ↺ ', K.dim, true, K.field))
   return [[], pad([...pad(row, w - 2 - width(end)), ...end], w)]
 }
 /** `box` laid over `rows`, its top left corner at (x, y). What is under it is a picture: nothing there is pressed */
