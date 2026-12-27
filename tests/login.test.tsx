@@ -36,9 +36,12 @@ test('sign up: the form asks for a username, an email and a password, and back r
   let browsed = false
   const ran = (exitCode: number, stdout: string, stderr = '') => ({ value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } })
   const out = (o: unknown) => ran(0, JSON.stringify(o))
-  on('process.run', (_, e) => {
+  let slow: Promise<void> | null = null, answer = () => {}, asked = () => {}
+  const made = new Promise<void>(r => { asked = r })
+  on('process.run', async (_, e) => {
     const argv = [...(e as unknown as { argv: readonly string[] }).argv]
     calls.push(argv)
+    if (argv[1] === 'face:get' && slow) { asked(); await slow }
     if (argv[0] === 'open') { browsed = true; return ran(0, '') }
     // the CLI is installed (3rdI installs it only when it is missing)
     if (argv[0] === 'sh' && String(argv[2] ?? '').includes('command -v hwai')) return ran(0, '/usr/local/bin/hwai\n')
@@ -81,10 +84,17 @@ test('sign up: the form asks for a username, an email and a password, and back r
   await ui.press({ key: 'create' })
   expect(await ui.find({ type: 'Text', text: /That username is taken/ })).toBeTruthy()
   await ui.input({ key: 'username.3', text: 'ada' })
+  slow = new Promise<void>(r => { answer = r })
   await ui.press({ key: 'create' })
   expect(calls.some(c => c[1] === 'account:register' && c.includes('ada') && c.includes('ada@example.com'))).toBe(true)
-  // straight on to who you are, over the same map: no plan is asked for
+  // straight on to who you are, over the same map: no plan is asked for, and no other page shows on the way
   const until = async (t: RegExp) => { for (let i = 0; i < 40 && !await ui.find({ type: 'Text', text: t }); i++) await Promise.resolve(); return ui.find({ type: 'Text', text: t }) }
+  // (the account is slow to say which page is next: the box waits, saying so)
+  await made
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+  expect(await ui.find({ type: 'Text', text: /3rdI reads the feeds/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Loading|HOME/ })).toBeFalsy()
+  answer()
   expect(await until(/Tell them who/)).toBeTruthy()
   expect(calls.some(c => c[1] === 'account:activate')).toBe(false)
   // NEXT is dim and cannot be pressed until every answer is in

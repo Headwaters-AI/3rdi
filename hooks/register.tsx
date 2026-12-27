@@ -348,11 +348,14 @@ export const register: Register = on => {
       if (to === 'signup') await $.ui.open({ id: PANE, title: '3rdI', focus: true, backgroundColor: GROUND })
     }
     // into the app: it says Loading until the account has said where it is, never a page it then leaves
+    // the page they are on stays, its button saying so, until the account has said which page is next: no page
+    // that only says it is loading comes between
     const enter = async () => {
-      await update($, appAtom, (x: App): App => ({ ...x, entering: true }))
-      await update($, screen, () => 'app' as Screen)
       void loadMe($)
-      void enterApp($, ctxOf())
+      try { await enterApp($, ctxOf()) } finally {
+        await update($, screen, () => 'app' as Screen)
+        await update($, busy, () => null)
+      }
     }
     // LOGIN: if hwai is signed in already, go on; if not, sign in in the browser (hwai account:login, which
     // asks headwaters.ai to approve this computer and comes back with the full account), then go on
@@ -364,14 +367,13 @@ export const register: Register = on => {
       // a first run with no CLI: 3rdI installs it, then signs in
       const noCli = await ensureCli($)
       if (noCli) return fail(noCli)
-      if ((await hwai($, ['account:show'])).ok) { await update($, busy, () => null); return enter() }
+      if ((await hwai($, ['account:show'])).ok) { void enter(); return }
       $.ui.toast('Approve the sign-in in the browser page that opened')
       // the approval can take minutes: the press answers now and the sign-in runs on
       void (async () => {
         const r = await hwai($, ['account:login'], 600_000)
         const w = r.ok ? await hwai($, ['account:show']) : r
         if (!w.ok) return fail(`Could not sign in: ${w.error || 'the browser sign-in did not finish'}`)
-        await update($, busy, () => null)
         await enter()
       })().catch(() => update($, busy, () => null))
     }
@@ -437,14 +439,12 @@ export const register: Register = on => {
         await update($, busy, () => 'create')
         const noCli = await ensureCli($)
         const res = noCli ? { ok: false, error: noCli } : await hwai($, ['account:register', '--username', typed.username, '--email', typed.email, '--password', typed.password])
-        await update($, busy, () => null)
-        if (!res.ok) { await update($, serverError, () => res.error); return }
+        if (!res.ok) { await update($, busy, () => null); await update($, serverError, () => res.error); return }
         const name = typed.username.replace(/^@/, '')
         const url = 'data' in res ? res.data?.checkout_url : undefined
         if (typeof url === 'string') await $.store.set(ACTIVATION, { user: name, url, at: Date.now() }).catch(() => undefined)   // only a spare: signing in goes on
-        typed = { username: '', email: '', password: '' }
         setMeName(name); await update($, me, () => name)
-        await enter()
+        void enter().then(() => { typed = { username: '', email: '', password: '' } })
       }
       // dim, and does nothing, until all three are right
       const go1: Row = formReady(f) && doing !== 'create' ? wide('create', 'Create account', true, create)
