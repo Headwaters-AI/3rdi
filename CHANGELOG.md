@@ -8,6 +8,8 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - Creating an account can be left with the ✕ at the top right.
 - The goals behind the sign-up box stay where the first screen has them.
 - Creating an account goes straight to the next box, with no page flashing between.
+- Choosing your first feed has BACK beside HOME instead of an ✕, and JOIN waits until your first goal is on the map.
+- Closing the plans, opened from the account page, no longer leaves that page stuck open.
 - The first sync no longer proposes the same goal twice in other words: two agents could start on the same findings.
 
 ## 0.19.0

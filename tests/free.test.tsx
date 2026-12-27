@@ -19,6 +19,9 @@ test('before joining: HOME has no menu, JOIN is there, and a task on the working
   expect(t.includes('∴ HOME') && !t.includes('HOME ▽')).toBe(true)
   expect(s.some(x => x.k === 'join')).toBe(true)
   expect(s.some(x => x.k === 'home-take')).toBe(true)
+  // no JOIN while every goal is still only proposed
+  const early = await see(at({ faces: [{ ...face(), goals: face().goals.map((y: any) => ({ ...y, proposed: true })) }] }))
+  expect(early.s.some(x => x.k === 'join')).toBe(false)
   const paid = await see(at({ free: false, working: {} }))
   expect(paid.s.some(x => x.k === 'join')).toBe(false)
   expect(paid.s.map(x => x.t ?? '').join('').includes('HOME ▽')).toBe(true)

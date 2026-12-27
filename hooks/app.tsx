@@ -93,9 +93,10 @@ async function loadFree($: Api) {
 /** has the account never paid? the server's own word on a state (its working goal) counts before the balance's */
 export const isFree = (a: App): boolean => a.free === true || Object.keys(a.working ?? {}).length > 0
 const workingOf = (a: App, state: string | null | undefined): string | null | undefined => !isFree(a) ? undefined : (state ? a.working?.[state] : null) ?? null
+// opened from the account page, closing it goes back to where the account page was opened
 async function goJoin($: Api) {
   const a = await read($, app)
-  await set($, { page: 'join', prev: a.page === 'join' ? a.prev : a.page, join: { step: 'plans' }, error: null, topFilterOpen: false })
+  await set($, { page: 'join', prev: a.page === 'join' || a.page === 'account' ? a.prev : a.page, join: { step: 'plans' }, error: null, topFilterOpen: false })
 }
 /** the $5 payment page made at sign-up: { user, url, at } */
 export const ACTIVATION = 'account.activation'
@@ -2692,6 +2693,16 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const setupDone = a.stage >= STAGES, free = isFree(a)
   const joinBtn: Row = a.page === 'join' ? xBtn('close-join', () => leaveJoin($, c), K.faceText, K.face).map(x => ({ ...x, t: ' JOIN ✕ ', name: 'Close, and carry on for free' }))
     : btn('join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)
+  // JOIN waits for the first goal on the map: until then there is nothing yet to join for
+  const begunMap = a.page === 'join' || !!a.faces.find(f => f.alias === 'me')?.goals.some(y => !y.proposed)
+  // choosing the first feed, BACK beside HOME is the one way back: from a feed to the list, from the list to who you are
+  const firstBack: Row = setupDone || a.page !== 'feeds' ? [] : [...sp(1), ...muted('first-back', '← Back', async () => {
+    if (a.busy) return
+    if (a.github?.pick) return openGithub($)
+    if (a.github?.open) { await setGithub($, { open: false, pick: null }); return set($, { addFilter: '', addTrust: null }) }
+    if (a.addPick) return set($, { addPick: null, addTrust: null })
+    await go('about', { stage: 0, addFilter: '' })()
+  })]
   const atHome = a.page === 'home' && !a.open && !a.openFace && !a.newFace
   // how many proposals wait for ~me, on yellow: opens them all on FACES. None, no number
   const waitingNow = (): Row => {
@@ -2703,8 +2714,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   }
   const top: Row = free || !setupDone
     // before joining there is one place to be: HOME is its name, and the way back to it
-    ? right([...sp(1), ...(atHome || !setupDone ? g(' ∴ HOME', K.bright, true) : link('back-home', ' ∴ HOME ', K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true))],
-      [...(free ? [...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
+    ? right([...sp(1), ...(atHome || !setupDone ? g(' ∴ HOME', K.bright, true) : link('back-home', ' ∴ HOME ', K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)), ...firstBack],
+      [...(free && begunMap ? [...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
     // after it, the filter at the left, then home and the account
     // home and its view are one button at the far left (∴, 3rdI's mark, the view, ▽): bright on home itself, dim once a face,
     // a goal or the account is open. It opens to ∴ FACES TEAMS; picking one goes to that home
@@ -3372,7 +3383,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       rows.push(...ptext(gh.pick, inner, K.bright, true), ...ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dim),
         [], [...sp(1), ...g('FOR THE GOAL', K.bright, true)], ...goalLines('new-github', gh.goal ?? null, inner, x => setGithub($, { goal: x })),
         [], [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }), [],
-        ...(a.busy ? ptext(`◷ ${a.busy}`, inner, K.dim) : [pbtns([], [...muted('repo-cancel', 'Cancel', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))], inner)]), [])
+        ...(a.busy ? ptext(`◷ ${a.busy}`, inner, K.dim) : [pbtns([], [...(setupDone ? [...muted('repo-cancel', 'Cancel', back), ...sp(2)] : []), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))], inner)]), [])
     } else {
       const q = (a.addFilter ?? '').trim(), on = new Set(a.feeds.filter(f => f.status !== 'new').map(f => f.feed.toLowerCase()))
       const found = (gh.repos ?? []).filter(r => !on.has(`github:${r.repo}`.toLowerCase()) && r.repo.toLowerCase().includes(q.toLowerCase()))
@@ -3388,14 +3399,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (found.length > 12) rows.push([...sp(2), ...g(`${found.length - 12} more: type to find one.`, K.dark)])
       rows.push([])
     }
-    return panel(C, 'content', rows, K.line, g(' ADD GITHUB ISSUES ', K.bright, true), xBtn('repo-close', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFeed: false, addFilter: '', addTrust: null }) }))
+    return panel(C, 'content', rows, K.line, g(' ADD GITHUB ISSUES ', K.bright, true), !setupDone ? undefined : xBtn('repo-close', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFeed: false, addFilter: '', addTrust: null }) }))
   }
   // choosing a feed, the same on the way in, over Home's map and on a face's FEEDS: every feed there is, each with
   // what to press; then, for the one chosen, how far agents may go with it
   const chooser = (): Row[] => {
     if (a.github?.open) return githubBox(a.github)
     const w = panelW(C, 'content'), inner = w - 2, first = !setupDone
-    const shut = xBtn('add-close', async () => { await set($, { addFeed: false, addFilter: '', addPick: null, addTrust: null, ...(first ? { page: 'home', filter: 'home', stage: STAGES } : {}) }) })
+    const shut = first ? undefined : xBtn('add-close', async () => { await set($, { addFeed: false, addFilter: '', addPick: null, addTrust: null }) })
     const con = (a.connectors ?? []).find(x => `connector:${x.server}` === a.addPick), own = con ? undefined : a.feeds.find(f => f.feed === a.addPick)
     if (con || own) {
       const id = a.addPick!, ours = con && a.feeds.find(f => f.feed === TAKES_OVER[con.server] && f.status !== 'new' && f.status !== 'skipped')
@@ -3404,8 +3415,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       return panel(C, 'content', [[], [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)],
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : []), [],
         ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), [],
-        pbtns([], [...muted('feed-back', 'Back', back), ...sp(2), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
-        K.wait, g(' TRUST LEVEL ', K.bright, true), shut)
+        pbtns([], [...(first ? [] : [...muted('feed-back', 'Back', back), ...sp(2)]), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
+        K.line, g(' TRUST LEVEL ', K.bright, true), shut)
     }
     const q = (a.addFilter ?? '').trim().toLowerCase(), hit = (t: string) => !q || t.toLowerCase().includes(q)
     // a row: ✓ on one already connected, the name, what it reads, and what to press at the right
@@ -3430,7 +3441,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       ...(theirs.length ? [] : [none(q ? 'None match.' : 'None in this session yet.')]),
       ...head('FIND MORE'), ...ptext('Add any connector or plugin to Claude Code and it shows up in the list above.', inner, K.dim), [],
       [...sp(1), ...btn('browse-connectors', 'Browse connectors', false, () => openUrl($, 'https://claude.ai/settings/connectors')), ...sp(2), ...btn('browse-plugins', 'Browse plugins', false, async () => { await $.command.run({ command: 'plugin' }) })], []],
-      first ? K.wait : K.line, g(first ? ' CHOOSE YOUR FIRST FEED ' : ' ADD FEED ', K.bright, true), shut)
+      K.line, g(first ? ' CHOOSE YOUR FIRST FEED ' : ' ADD FEED ', K.bright, true), shut)
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {

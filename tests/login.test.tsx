@@ -117,9 +117,24 @@ test('sign up: the form asks for a username, an email and a password, and back r
   expect(await until(/BUILT BY HEADWATERS/)).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'use-imessage' } as never)).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'setup-sessions' } as never)).toBeTruthy()
-  // JOIN, at any time: the plans, the payment page, and the account knows by itself once it is paid
-  await until(/JOIN/)
-  await ui.press({ key: 'join' })
+  // no ✕: BACK, beside HOME, goes from a feed to the list, and from the list to who you are
+  const has = async (key: string) => !!await ui.find({ type: 'Button', key } as never)
+  expect([await has('add-close'), await has('first-back')]).toEqual([false, true])
+  await ui.press({ key: 'use-imessage' })
+  expect(await ui.find({ type: 'Text', text: /only as far as you let/ })).toBeTruthy()
+  expect([await has('add-close'), await has('feed-back')]).toEqual([false, false])
+  await ui.press({ key: 'first-back' })
+  expect(await ui.find({ type: 'Text', text: /BUILT BY HEADWATERS/ })).toBeTruthy()
+  await ui.press({ key: 'first-back' })
+  expect(await ui.find({ type: 'Text', text: /Tell them who/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Input', key: await keyOf('name'), text: 'Ada Ruiz' } as never)).toBeTruthy()
+  await ui.press({ key: 'about-continue' })
+  expect(await until(/BUILT BY HEADWATERS/)).toBeTruthy()
+  // no JOIN before the first goal is on the map
+  expect(await has('join')).toBe(false)
+  // the plans are on the account page all along: the payment page, and the account knows by itself once it is paid
+  await ui.press({ key: 'account' })
+  await ui.press({ key: 'change-plan' })
   expect(await ui.find({ type: 'Text', text: /JOIN HEADWATERS/ })).toBeTruthy()
   await ui.press({ key: 'plan-pro' })
   expect(calls.some(c => c[1] === 'account:activate' && c.includes('pro'))).toBe(true)
