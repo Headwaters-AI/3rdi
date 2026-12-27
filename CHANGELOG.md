@@ -2,6 +2,15 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.19.4
+
+- Home's proposal sits one row lower, and the map gets that row.
+- With nothing to say under Home's map, the line says what the map's marks mean.
+- A goal's name on Home's map is only read: its steps answer the pointer, the name does not.
+- JOIN offers Connect and Pro, side by side. Without a plan you are on Direct already: add a card and $5 on your account page, and the free limits are gone.
+- A card added in the browser shows on your account page by itself.
+- Your account page shows what your plan gives in full, on two lines when one is too short.
+
 ## 0.19.3
 
 - SPAWN AGENT shows at once: the step takes its color, its ghost appears and the note says your agent is on it, from the press on.

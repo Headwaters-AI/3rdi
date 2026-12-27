@@ -87,8 +87,22 @@ async function setupStage($: Api, c: Ctx): Promise<number | null> {
 let FREE_AT = 0
 async function loadFree($: Api) {
   FREE_AT = Date.now()
-  const r = await hwai($, ['account:balance'])
-  if (r.ok && typeof r.data?.is_active === 'boolean') await set($, { free: !r.data.is_active })
+  await paidOr($, await hwai($, ['account:balance']))
+}
+// paid, by a plan or a first top-up: nothing is held to one goal any more
+async function paidOr($: Api, bal: Awaited<ReturnType<typeof hwai>>) {
+  if (bal.ok && typeof bal.data?.is_active === 'boolean') await set($, bal.data.is_active ? { free: false, working: {} } : { free: true })
+}
+/** a card being added in the browser: once it is there the page shows it, with the amounts to add for an account's first */
+export async function checkCard($: Api, c: Ctx) {
+  const at = async () => (await read($, app)).account as { cardUrl?: string } | null
+  if (!(await at())?.cardUrl) return
+  const r = await hwai($, ['account:cards']), cards = r.data as unknown
+  const n = (Array.isArray(cards) ? cards : (r.data?.data ?? r.data?.cards ?? []) as unknown[]).length
+  if (!r.ok || !n || !(await at())?.cardUrl) return
+  await loadAccount($, c)
+  const a = await read($, app)
+  if (isFree(a) && a.account) await set($, { account: { ...a.account, topup: true } })
 }
 /** has the account never paid? the server's own word on a state (its working goal) counts before the balance's */
 export const isFree = (a: App): boolean => a.free === true || Object.keys(a.working ?? {}).length > 0
@@ -98,18 +112,13 @@ async function goJoin($: Api) {
   const a = await read($, app)
   await set($, { page: 'join', prev: a.page === 'join' || a.page === 'account' ? a.prev : a.page, join: { step: 'plans' }, error: null, topFilterOpen: false })
 }
-/** the $5 payment page made at sign-up: { user, url, at } */
-export const ACTIVATION = 'account.activation'
 /** a plan chosen: its payment page, then the poll watches for the payment */
 async function startPay($: Api, plan: PlanId) {
   await set($, { join: { step: 'pay', plan, url: null }, error: null })
   const r = await hwai($, ['account:activate', '--plan', plan], 60_000)
   if ((await read($, app)).join?.plan !== plan) return   // gone BACK meanwhile
   if (!r.ok) {
-    // a hwai from before 0.3.32 has no page for the $5: the one signing up made lasts a day
-    const old = plan === 'direct' && /--plan/.test(r.error ?? ''), kept = old ? await $.store.get(ACTIVATION) as { user: string; url: string; at: number } | undefined : undefined
-    const mine = kept && Date.now() - kept.at < 23 * 3600_000 && (await hwai($, ['account:whoami'])).data?.username === kept.user
-    await set($, mine ? { join: { step: 'pay', plan, url: kept.url } } : { join: { step: 'plans' }, error: old ? 'Direct needs a newer hwai, which is on its way. Connect and Pro work now.' : r.error })
+    await set($, { join: { step: 'plans' }, error: r.error })
     return
   }
   await set($, { join: { step: 'pay', plan, url: typeof r.data?.checkout_url === 'string' ? r.data.checkout_url : null } })
@@ -117,11 +126,10 @@ async function startPay($: Api, plan: PlanId) {
 async function checkPaid($: Api, c: Ctx) {
   const j = (await read($, app)).join
   if (j?.step !== 'pay' || !j.plan) return
-  const r = await hwai($, [j.plan === 'direct' ? 'account:balance' : 'account:show'])
-  if (!r.ok || !r.data || !(j.plan === 'direct' ? r.data.is_active === true : r.data.plan === j.plan && r.data.subscription_status === 'active')) return
-  const link = j.plan !== 'direct'
-  await set($, { free: false, working: {}, join: link ? { step: 'link', plan: j.plan } : null, ...(link ? {} : { page: 'home' }) })
-  if (link) void linkChatGPT($, c)
+  const r = await hwai($, ['account:show'])
+  if (!r.ok || r.data?.plan !== j.plan || r.data.subscription_status !== 'active') return
+  await set($, { free: false, working: {}, join: { step: 'link', plan: j.plan } })
+  void linkChatGPT($, c)
   void loadHome($, c)
 }
 async function leaveJoin($: Api, c: Ctx) {
@@ -459,19 +467,20 @@ const lightsOf = (x: GoalInfo) => {
 const stepCell = (s: { text: string; bold?: boolean; sprite?: unknown }, o: { state: string; n: string; k: string; name: string; on: () => unknown; fg: string | undefined; bg: string | undefined; light: string }): Sg =>
   ({ t: s.text, fg: o.fg, ...(o.bg ? { bg: o.bg } : {}), b: s.bold, k: o.k, name: o.name, on: o.on, scope: stepScope(o.state, o.n), follow: stepsAbove(o.state, o.n), ...litCell(s, o.fg, o.bg, o.light) })
 const markOf = (n: BlockNode) => g('■ ', n.truth === 'proved' ? K.white : n.truth === 'waits' ? K.wait : n.color ?? K.dark)
-// the legend under a map: squares sit mid-line like the diamond; it runs onto the next line when it does not fit.
-// Under the pointer, the name of what is there takes the legend's place, on as many lines as it has
-// (a name may run onto the line below the legend, over the blank line that follows it)
-const legend = (w: number, names: { scope: string; mark: Row; name: string }[]): Row[] => {
+// what the marks on a map mean: squares sit mid-line like the diamond; it runs onto the next line when it does not fit
+const mapKey = (w: number): Row[] => {
   const KEYS: [string, string[], string][] = [['⢕⡪', [K.dark], 'goal'], ['■', [K.white], 'done'], ['■', [K.dark], 'open'], ['◆', [K.wait], 'blocked'], ['◆', [K.dark], 'waiting'], ['■■■', TASKS.slice(0, 3), 'tasked']]
-  const items = KEYS.map(([glyph, cs, t]) => [...[...glyph].flatMap((ch, j) => g(ch, cs[j % cs.length]!)), ...g(` ${t}`, K.dim)])
   const lines: Row[] = []
-  let line: Row = []
-  for (const it of items) {
-    if (line.length && width(line) + 3 + width(it) > w - 6) { lines.push([...sp(3), ...line]); line = [] }
-    line = line.length ? [...line, ...sp(3), ...it] : it
+  for (const [glyph, cs, t] of KEYS) {
+    const it = [...[...glyph].flatMap((ch, j) => g(ch, cs[j % cs.length]!)), ...g(` ${t}`, K.dim)], last = lines[lines.length - 1]
+    if (last && width(last) + 3 + width(it) <= w - 6) last.push(...sp(3), ...it); else lines.push([...it])
   }
-  if (line.length) lines.push([...sp(3), ...line])
+  return lines
+}
+// the legend under a goal's map. Under the pointer, the name of what is there takes its place, on as many lines
+// as it has (a name may run onto the line below the legend, over the blank line that follows it)
+const legend = (w: number, names: { scope: string; mark: Row; name: string }[]): Row[] => {
+  const lines = mapKey(w).map((l): Row => [...sp(3), ...l])
   const H = Math.max(2, lines.length)
   const rows = (n: { mark: Row; name: string }): Row[] => wrap(n.name, w - 10).slice(0, H).map((l, i) => [...sp(3), ...(i ? sp(2) : n.mark), ...g(l, K.bright, true)])
   // at the start of the legend's own line (inside any border drawn around it later), as wide as that line
@@ -2584,6 +2593,7 @@ export async function loadAccount($: Api, c: Ctx) {
   const list = (r: typeof conn) => (Array.isArray(r.data) ? r.data : (r.data?.data ?? r.data?.cards ?? [])) as Record<string, unknown>[]
   await set($, { account: { sub: sub.data, bal: bal.data, conn: list(conn), cards: list(cards), usage: usage.data, from: from.toISOString().slice(0, 10),
     ...(prefs.ok ? { prefs: prefs.data } : {}) } })
+  await paidOr($, bal)
 }
 // how often a newly connected feed syncs: the account's choice, kept on the server so every app agrees
 async function setSyncDefault($: Api, c: Ctx, n: number) {
@@ -2664,6 +2674,7 @@ async function look($: Api, c: Ctx) {
     // paid elsewhere, or first asked here
     if (Date.now() - FREE_AT > 10 * 60_000) void loadFree($)
     if (x.page === 'join') { await checkPaid($, c); return }
+    if (x.page === 'account') await checkCard($, c)
     if (x.page === 'home' && !x.openFace) void firstMove($).then(() => moveOver($, c)).catch(() => undefined)
   }
   // a face left open while a newer 3rdI loaded was read without its trust: read it again, once
@@ -2742,11 +2753,11 @@ const NOTE_W = 88
 const GEN = new Map<string, number>()
 const SENT = new Map<string, number>()
 
-// the plans, as the website gives them: for JOIN and for the account page
+// the monthly plans, as the website gives them: for JOIN and for the account page. An account without one is on
+// DIRECT already: a card and its first $5, on the account page, lift what is free
 const PLANS: { id: PlanId; price: string; per: string; maestro: string; compile: string; rpm: number; gpt: string }[] = [
   { id: 'connect', price: '$17', per: 'a month', maestro: '25M', compile: '500k', rpm: 60, gpt: 'link your plan' },
   { id: 'pro', price: '$49', per: 'a month', maestro: '75M', compile: '1.5M', rpm: 120, gpt: 'link your plan' },
-  { id: 'direct', price: '$5', per: 'to start', maestro: '', compile: '', rpm: 30, gpt: 'not included' },
 ]
 const planOf = (id: unknown) => PLANS.find(p => p.id === id)
 // what joining gives, beside what is free
@@ -3384,13 +3395,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(note, C) : []
     const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
-    // the line under the map: the note, and in its place what is under the pointer on the map, with its number
-    const slot: Row[] = said.length || !live.length ? said : [[]]
+    // the line under the map: the note, or with nothing to say what the map's marks mean; and in its place what is under the pointer on the map, with its number
+    const slot: Row[] = said.length || !live.length ? said : mapKey(C).map(l => mid(l, C))
     const low: Row[] = [...slot, ...(slot.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
 
     // the map takes what is left
     // (with no goal there is no map: the first goals need only the room they take)
-    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - (live.length ? 4 : 3)), W = C
+    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - (live.length ? 3 : 2)), W = C
     const goals = [...live].sort((p, q) => p.key.localeCompare(q.key))
     const z0 = a.homeZoom ?? 1, map = tapestry(goals, tick, { w: W, h: H }, z0)
     if (!goals.length) {
@@ -3431,8 +3442,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           const z = cells[x]!, y = goalOf(z)
           let t = z.text, q = x + 1
           for (; z.of && q < cells.length && cells[q]!.of === z.of; q++) t += cells[q]!.text
-          // a step answers for itself, the middle of a goal (its name) for the whole goal
-          const n = y && t.trim() ? (z.node && !z.node.startsWith('#') ? z.node : y.number) : undefined
+          // a step answers for itself; the middle of a goal, with its name, is only read, as on the goal's own page
+          const n = y && t.trim() && z.node && !z.node.startsWith('#') ? z.node : undefined
           if (!y || !n) row.push({ t, fg: z.color, b: z.bold, ...(z.bg ? { bg: z.bg } : {}) })
           else {
             if (!lights.has(y)) lights.set(y, lightsOf(y))
@@ -4639,16 +4650,17 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     for (const l of wrap('Your map, your feeds and one working goal are free, and stay free. Joining gives you:', C - 6)) out.push([...sp(3), ...g(l, K.text)])
     for (const [t, about] of GIVES) wrap(about, Math.max(20, C - 34)).forEach((l, i) => out.push(...(i ? [] : [[] as Row]), [...sp(5), ...g((i ? '' : t).padEnd(28), K.bright, true), ...g(l, K.dim)]))
     sect('CHOOSE A PLAN')
-    // the three side by side, or one under another in a narrow pane
-    const across = C >= 90, cw = across ? Math.floor((C - 4 - 4) / 3) : C - 4
+    // the two side by side, near square; one under the other where they do not fit
+    const across = C >= 70, cw = Math.min(36, across ? Math.floor((C - 6) / 2) : C - 4)
     const cards = PLANS.map((q, i): Row[] => {
       const w = cw - 2, line = (k: string, v: string): Row => right(g(` ${k}`, K.dim), g(`${v} `, K.text), w), b = btn(`plan-${q.id}`, 'Select', false, () => startPay($, q.id), `Select ${q.id}`, false, i ? K.bright : K.ink, i ? K.btn : K.wait)
       return box([[], right(g(` ${q.id.toUpperCase()}`, K.bright, true), [...g(q.price, K.bright, true), ...g(` ${q.per} `, K.dim)], w), [],
-        line('Maestro', q.maestro ? `${q.maestro} tokens` : 'pay as you go'), line('Compile', q.compile ? `${q.compile} source tokens` : 'pay as you go'), line('Requests', `${q.rpm} a minute`), line('ChatGPT', q.gpt), [],
+        line('Maestro', `${q.maestro} tokens`), line('Compile', `${q.compile} source tokens`), line('Requests', `${q.rpm} a minute`), line('ChatGPT', q.gpt), [],
         [...sp(Math.floor((w - width(b)) / 2)), ...b], []], cw, K.line)
     })
     if (across) for (let i = 0; i < cards[0]!.length; i++) out.push([...sp(2), ...cards.flatMap((k, n) => [...(n ? sp(2) : []), ...pad(k[i]!, cw)])])
     else for (const k of cards) out.push(...k.map(x => [...sp(2), ...x]), [])
+    if (free) { if (across) out.push([]); for (const l of wrap('Or stay on DIRECT and pay as you go: add a card and $5 on your account page.', C - 6)) out.push([...sp(3), ...g(l, K.dim)]) }
     err()
     sect('BEYOND YOUR PLAN')
     for (const [t, about] of PRICES) out.push([...sp(5), ...g(t.padEnd(25), K.dim), ...g(about, K.text)])
@@ -4682,14 +4694,19 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const chatgpt = (d.conn ?? []).find(x => x.provider === 'openai')
     // the plan's box takes the full width, as the other double-line boxes on a page do
     const PW = panelW(C, 'screen') - 2
+    // what the plan gives, on as many lines as it needs, its button at the end of the last one
+    const gives = (text: string, b: Row): Row[] => {
+      const ls = wrap(text, Math.max(20, PW - width(b) - 4))
+      return ls.map((l, i) => i < ls.length - 1 ? g(` ${l}`, K.dim) : pbtns(g(` ${l}`, K.dim), b, PW))
+    }
     const pr: Row[] = direct ? [
       g(' DIRECT', K.bright, true).concat(g('   pay as you go from your API credits', K.dim)),
-      pbtns(free ? g(` ${clip('1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.', PW - 18)}`, K.dim) : g(' No monthly plan. Link ChatGPT with Connect or Pro.', K.dim), btn('change-plan', 'Change plan', false, () => goJoin($)), PW),
+      ...gives(free ? '1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.' : 'No monthly plan. Link ChatGPT with Connect or Pro.', btn('change-plan', 'Change plan', false, () => goJoin($))),
     ] : [
       right([...g(` ${String(sub.plan ?? '').toUpperCase()}`, K.bright, true), ...g(`   ${plan ? `${plan.price} / month · ` : ''}${sub.cancel_at_period_end ? 'ends' : String(sub.status ?? '')}`, K.dim)],
         g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), PW),
-      right(g(` ${chatgpt ? `Qualifying OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run qualifying OpenAI decoders on your own plan'}`, K.dim),
-        [...btn('change-plan', d.picking ? 'Close' : 'Change plan', false, async () => { await set($, { account: { ...d, picking: !d.picking } }) }), ...sp(1)], PW),
+      ...gives(chatgpt ? `Qualifying OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run qualifying OpenAI decoders on your own plan',
+        btn('change-plan', d.picking ? 'Close' : 'Change plan', false, async () => { await set($, { account: { ...d, picking: !d.picking } }) })),
     ]
     if (d.picking) {
       pr.push([])
@@ -4709,7 +4726,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} of ${tok(x.limit)} ${unit}${x.resets_at ? ` · resets ${k === 'upstream_5h' ? new Date(x.resets_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : day(x.resets_at)}` : ' · rolling'}   `, K.dim), C), bar(x.used, x.limit), [])
     }
     if (direct) for (const t of ['Inference', 'Compile']) out.push(right([...sp(3), ...g(t, K.text)], g('pay as you go   ', K.dim), C))
-    if (plan ?? direct) out.push(right([...sp(3), ...g('Requests', K.text)], g(`up to ${(plan ?? planOf('direct')!).rpm} a minute   `, K.dim), C))
+    if (plan || direct) out.push(right([...sp(3), ...g('Requests', K.text)], g(`up to ${plan?.rpm ?? 30} a minute   `, K.dim), C))
     if (!direct) out.push([], [...sp(3), ...g('* choices/decisions only', K.dark)])
     // credits: the balance, top up from the default card, cards
     const bal = Number(d.bal?.balance_usd ?? 0)
@@ -4748,7 +4765,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           // the link is shown with Copy and Open browser, as in set-up: the person picks the browser
           if (url) await set($, { account: { ...(await read($, app)).account as object, cardUrl: url } })
         }), ...sp(3)], C))
-    if (d.topup && card) out.push([], [...sp(3), ...g('Add  ', K.dim), ...[10, 25, 50, 100].flatMap(n => [...btn(`topup-${n}`, `$${n}`, false, () => accountAct($, c, ['account:topup', '--amount', String(n), '--yes'], `Charging $${n}…`)), ...sp(2)]), ...g(`to your balance, from ${String(card.brand ?? 'your card')} ·· ${String(card.last4 ?? '')}`, K.dark)])
+    if (d.topup && card) out.push([], [...sp(3), ...g('Add  ', K.dim), ...(free ? [5, 10, 25, 50] : [10, 25, 50, 100]).flatMap(n => [...btn(`topup-${n}`, `$${n}`, false, () => accountAct($, c, ['account:topup', '--amount', String(n), '--yes'], `Charging $${n}…`)), ...sp(2)]), ...g(`to your balance, from ${String(card.brand ?? 'your card')} ·· ${String(card.last4 ?? '')}`, K.dark)])
     if (d.cardUrl) {
       const url = d.cardUrl, lw = Math.max(20, C - 6)
       out.push([], [...sp(3), ...g('Add your card on this secure page, in any browser:', K.dim)])

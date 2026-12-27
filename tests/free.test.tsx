@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, draw, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
+import { APP0, checkCard, draw, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const goal = (n: number, key: string, part: string, o: any = {}) => [P(`${n}`, key, { role: 'goal', op: 'and', children: [part] }), P(`${n}.1`, part, { parent: key, ...o })]
@@ -32,7 +32,7 @@ test('work on a second goal opens JOIN and changes nothing; closing JOIN finds t
   await s.find(x => x.k === 'acc-prp_t')!.on()
   expect([w.a.page, w.a.join.step, w.a.changes.fs_h.length]).toEqual(['join', 'plans', 1])
   const j = spans(await draw($, {} as any, 108, 'ada', 0, 48))
-  expect(['plan-connect', 'plan-pro', 'plan-direct'].every(k => j.some(x => x.k === k))).toBe(true)
+  expect(j.map(x => x.k).filter(k => k?.startsWith('plan-'))).toEqual(['plan-connect', 'plan-pro'])
   await j.find(x => x.k === 'close-join')!.on()
   expect([w.a.page, w.a.join]).toEqual(['home', null])
 })
@@ -67,11 +67,11 @@ test('before joining, a press on the map puts in the chat what CHAT on its page 
     return { got: got.join(''), a: x.w.a }
   }
   const on = (scope: string) => (x: any) => x.scope === scope && !!x.on
-  const step = await said({}, on('p-fs_h-2.1')), goal = await said({}, on('p-fs_h-2')), blocked = await said({}, on('p-fs_h-1.1'))
+  const step = await said({}, on('p-fs_h-2.1')), blocked = await said({}, on('p-fs_h-1.1'))
   expect(step.got.includes('I want to discuss premise 2.1 "I sleep eight hours" (open) of the goal "I am strong and rested" (state fs_h).')).toBe(true)
-  expect(goal.got.includes('I want to discuss the goal "I am strong and rested" (state fs_h).')).toBe(true)
+  expect((await see(at({}))).s.some(on('p-fs_h-2'))).toBe(false)   // the goal's own name is only read
   expect(blocked.got.includes('help me unblock it')).toBe(true)
-  for (const r of [step, goal, blocked]) expect([r.a.open, r.a.openFace, r.a.page]).toEqual([null, null, 'home'])
+  for (const r of [step, blocked]) expect([r.a.open, r.a.openFace, r.a.page]).toEqual([null, null, 'home'])
   // the same words as the page's own CHAT
   const page = await said({ free: false, working: {}, open: { state: 'fs_h', number: '2', key: 'I am strong and rested' }, selected: '2.1' }, x => x.k === 'discuss-premise')
   expect(page.got).toBe(step.got)
@@ -103,5 +103,52 @@ test('after the first goals, no UNBLOCK shows while the first task is looked for
   list = [{ id: 'a', description: d, status: 'completed' }]
   await moveOver(x.$ as any, {} as any)
   expect([x.w.a.moved, sets.some(([k, v]) => k === 'first-move:fs_h' && v === 1)]).toEqual([1, true])
+  NEWEST.delete('fs_h')
+})
+test('the account page says what the plan gives in full, however narrow; the box grows and its button stays', async () => {
+  const words = '1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.'
+  for (const w of [108, 88, 60]) {
+    const x = world(at({ page: 'account', account: { sub: { plan: 'free' }, conn: [] } }))
+    const rows = await draw(x.$, {} as any, w, 'ada', 0, 48), t = rows.map((r: any) => spans([r]).map(z => z.t ?? '').join(''))
+    const i = t.findIndex((l: string) => l.includes('1 face')), j = t.findIndex((l: string) => l.includes('a plan.') || l.includes('CHANGE PLAN'))
+    expect([i > 0, t.slice(i, j + 1).join(' ').replace(/CHANGE PLAN|[║│]/g, ' ').replace(/\s+/g, ' ').includes(words), t.join('').includes('CHANGE PLAN')]).toEqual([true, true, true])
+  }
+})
+test('JOIN: the two plans are boxes side by side, near square; one under the other in a narrow pane', async () => {
+  for (const [w, both] of [[120, true], [88, true], [72, true], [60, false]] as const) {
+    const rows = await draw(world(at({ page: 'join', join: { step: 'plans' } })).$, {} as any, w, 'ada', 0, 48), t = rows.map((r: any) => spans([r]).map(z => z.t ?? '').join(''))
+    const tops = t.filter((l: string) => l.includes('╔')), box = tops.find((l: string) => /╔═+╗/.test(l))!.match(/╔═+╗/)![0].length
+    expect([tops.some((l: string) => l.split('╔').length === 3), t.some((l: string) => l.includes('CONNECT') && l.includes('PRO')), box <= 36]).toEqual([both, both, true])
+    expect(Math.max(...t.map((l: string) => [...l].length))).toBeLessThanOrEqual(w)
+    expect(t.join(' ').includes('1.5M source tokens') && t.join(' ').replace(/\s+/g, ' ').includes('add a card and $5 on your account page')).toBe(true)
+  }
+})
+test('a card added in the browser shows by itself with $5 to add, and paying lifts the free limits at once', async () => {
+  let card = false, active = false
+  const x = world(at({ page: 'account', account: { sub: { plan: 'free' }, conn: [], cards: [], cardUrl: 'https://pay.example' } }))
+  ;(x.$ as any).process = { run: async (argv: string[]) => { const l = argv.join(' ')
+    return { exitCode: 0, stderr: '', stdout: JSON.stringify(l.includes('account:cards') ? { data: card ? [{ brand: 'visa', last4: '4242' }] : [] } : l.includes('account:balance') ? { is_active: active, balance_usd: active ? 5 : 0 } : l.includes('account:subscription') ? { plan: 'free' } : {}) } } }
+  Object.assign(x.$, { env: { get: async () => undefined } })
+  await checkCard(x.$ as any, {} as any)
+  expect(x.w.a.account.cardUrl).toBe('https://pay.example')
+  card = true
+  await checkCard(x.$ as any, {} as any)
+  const s = spans(await draw(x.$, {} as any, 108, 'ada', 0, 48))
+  expect([x.w.a.account.cardUrl, s.some(z => z.k === 'topup-5'), x.w.a.free]).toEqual([undefined, true, true])
+  active = true
+  await s.find(z => z.k === 'topup-5')!.on()
+  expect([x.w.a.free, x.w.a.working]).toEqual([false, {}])
+})
+test('with nothing to say, the line under Home\'s map is the map\'s legend; a note takes its place, and with no map there is neither', async () => {
+  const words = async (o: any, w = 108) => (await draw(world(at(o)).$, {} as any, w, 'ada', 0, 48)).map((r: any) => spans([r]).map(z => z.t ?? '').join(''))
+  const quiet = { free: false, working: {}, begun: ['fs_h'], changes: {} }
+  const all = ['goal', 'done', 'open', 'blocked', 'waiting', 'tasked']
+  NEWEST.set('fs_h', 1 as any)      // the goals were read
+  const wide = (await words(quiet)).filter((l: string) => l.includes('◆ blocked'))
+  expect([wide.length, all.every(k => wide[0]!.includes(k))]).toEqual([1, true])
+  const narrow = (await words(quiet, 44)).join('\n')
+  expect(all.every(k => narrow.includes(` ${k}`))).toBe(true)
+  expect((await words({ changes: { fs_h: [task('The bakery is thriving')] } })).join('').includes('◆ blocked')).toBe(false)
+  expect((await words({ ...quiet, faces: [{ ...face(), goals: [] }] })).join('').includes('◆ blocked')).toBe(false)
   NEWEST.delete('fs_h')
 })
