@@ -239,7 +239,6 @@ export const AGENT = 'ᗣ'
 export const agentBtn = (key: string, label: string, on: () => unknown): Row => btn(key, `${AGENT} ${label}`, false, on, label)
 // UNBLOCK drafts a message to the agent, so it has the ghost too, on the blocked yellow
 const unblockBtn = (key: string, on: () => unknown, name = 'Unblock'): Row => btn(key, `${AGENT} Unblock`, false, on, name, false, K.ink, K.wait)
-const cogHead = (t: string): Row => g(`${COG} ${t}`, K.text, true)
 const muted = (key: string, label: string, on: () => unknown): Row => [{ t: ` ${label.toUpperCase()} `, fg: K.dim, bg: K.field, b: true, k: key, on, name: label }]
 const link = (key: string, t: string, fg: string, on: () => unknown, b = false): Row => [{ t, fg, b, k: key, on, name: t.trim() }]
 // what a premise names: #things and @owner~faces, as the server reads them (utils/mentions.py)
@@ -2697,7 +2696,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // TRUST, a line each: ✓ on the one chosen (●, ◐ and ○ say how much trust), what it lets agents do beside it
   const trustLines = (key: string, now: string, kind: 'send' | 'files' | 'read' | 'face' | 'other-face', inner: number, pick: (t: string) => unknown): Row[] =>
     TRUST.flatMap(t => {
-      const lead = `${t === now ? '✓' : ' '} ${kind === 'face' || kind === 'other-face' ? HEART : COG} ${TRUST_MARK[t]} ${TRUST_WORD[t]}: `
+      const lead = `${t === now ? '✓' : ' '} ${TRUST_MARK[t]} ${TRUST_WORD[t]}: `
       return ptext(trustHint(t, kind), inner - 3 - lead.length, K.dim).map((r, i) => i === 0
         ? [...sp(1), { t: lead, fg: K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
         : [...sp(1 + lead.length), ...r])
@@ -2755,7 +2754,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const bs = f.problem ? [...g(' not readable here ', K.dark), ...sp(2), ...btn(`setup-${f.feed}`, 'Set up', true, setup)] : choosing ? cancelTrust : adding ? [...muted(`unpick-${f.feed}`, 'Cancel', async () => { await set($, { addPick: null }) }), ...sp(2), ...conn] : [...btn(`skip-${f.feed}`, 'Skip', false, async () => { await setFeed($, f.feed, { status: 'skipped' }); void afterPulls($, c) }), ...sp(2), ...conn]
       const kind = (f.modes ?? []).length > 1 ? 'send' : 'read'
       const choose: Row[] = choosing && !f.problem
-        ? [[], [...sp(1), ...cogHead('TRUST LEVEL')], ...trustLines(`new-${f.feed}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) })] : []
+        ? [[], [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines(`new-${f.feed}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) })] : []
       return panel(C, 'screen', [pbtns(name, bs, inner), ...ptext(f.problem ?? f.blurb, inner, K.dim), ...choose], K.feedLine)
     }
     // a folder of the Files feed is a box of its own: its own name and settings, the feed's sync and summary
@@ -2787,11 +2786,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         : [...btn(`sync-${key}`, 'Sync', true, () => pull($, c, f.feed)), ...sp(2), ...talk]
     const busyNow = f.status === 'running' || f.status === 'paused'
     // ⚙︎ and what agents may do, in plain words
-    // open, it stays lit as under the pointer, its ⚙︎ a ✕ that closes it
+    // open, it stays lit as under the pointer, a ✕ that closes it in place of the trust
     const setOpen = a.modePick === key
     const trustNow = trustOf(goalsNow, modeNow, modesAll)
     const trustKind = fo || f.feed === 'files' ? 'files' : modesAll.length > 1 || MAIL.test(f.feed) ? 'send' : 'read'
-    const gearTxt = ` ${setOpen ? '✕' : COG} ${TRUST_MARK[trustNow]} `
+    const gearTxt = ` ${COG} ${setOpen ? '✕' : TRUST_MARK[trustNow]} `
     const gearGo = async () => { await set($, { modePick: setOpen ? null : key }) }
     const gear: Row = busyNow ? [] : [...sp(2), ...(setOpen
       ? [{ t: gearTxt, fg: K.bg, bg: K.text, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
@@ -2820,7 +2819,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const everyRow: Row = fo ? [] : [...sp(1), ...label('SYNC EVERY'), ...sp(1),
       ...EVERY.flatMap(n => [...btn(`every-${key}-${n}`, `${n === everyNow ? '●' : '○'} ${everyWord(n)}`, false, async () => { if (n !== everyNow) await setEvery($, c, f.feed, n) }, undefined, true), ...sp(1)])]
     const modeRows: Row[] = a.modePick === key && !busyNow ? [[],
-      [...sp(1), ...cogHead('TRUST LEVEL')], ...trustRows,
+      [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustRows,
       ...(everyRow.length ? [[] as Row, everyRow] : []),
       ...(repo ? [[], [...sp(1), ...label('GOAL')], ...goalLines(key, f.goal ?? null, inner, x => setRepoGoal($, c, f.feed, x))] : []),
       [], [...sp(1), ...muted(`disc-${key}`, 'Disconnect', drop)], []] : []
@@ -3227,7 +3226,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const back = () => a.busy ? Promise.resolve() : openGithub($)
       rows.push(...ptext(gh.pick, inner, K.bright, true), ...ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dim),
         [], [...sp(1), ...g('FOR THE GOAL', K.bright, true)], ...goalLines('new-github', gh.goal ?? null, inner, x => setGithub($, { goal: x })),
-        [], [...sp(1), ...cogHead('TRUST LEVEL')], ...trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }), [],
+        [], [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }), [],
         ...(a.busy ? ptext(`◷ ${a.busy}`, inner, K.dim) : [pbtns([], [...muted('repo-cancel', 'Cancel', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))], inner)]), [])
     } else {
       const q = (a.addFilter ?? '').trim(), on = new Set(a.feeds.filter(f => f.status !== 'new').map(f => f.feed.toLowerCase()))
@@ -3317,7 +3316,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const bs = [...muted('unfolder', 'Cancel', async () => { await set($, { folderPick: null, trustPick: null, addTrust: null }) }), ...sp(2),
         ...btn('connect-folder', 'Connect', true, () => connectFolder($, c))]
       out.push(...panel(C, 'screen', [pbtns(g(` ${folderName(a.folderPick)}`, K.bright, true), bs, inner), [],
-        [...sp(1), ...cogHead('TRUST LEVEL')],
+        [...sp(1), ...g('TRUST LEVEL', K.text, true)],
         ...trustLines('new-folder', a.addTrust ?? 'none', 'files', inner, async t => { await set($, { addTrust: t }) })], K.feedLine), [])
     }
     if (!paths.length && !busy) out.push([...sp(4), ...g('No folders yet. 3rdI reads the folders you add, and keeps up with what changes in them.', K.dark)])
