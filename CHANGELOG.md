@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.20.1
+
+- The first screen makes its goals bite by bite: a ghost eats its way out from the middle of a goal and leaves what the goal has there, then its agents come down and colour their steps. Only then does the next goal begin.
+
 ## 0.20.0
 
 - A sync is seen on Home's map: each feed that syncs rains from its own button, the drops ripple the clouds, and the clouds they leave are others. Its button breathes meanwhile. It rains only while a feed is read, not while the goals are written. When a sync finds something for a goal, the last drops fall on it and it glows. Beside the feeds it says how many are syncing.
