@@ -121,7 +121,7 @@ test('sign up: the form asks for a username, an email and a password, and back r
   const has = async (key: string) => !!await ui.find({ type: 'Button', key } as never)
   expect([await has('add-close'), await has('first-back')]).toEqual([false, true])
   await ui.press({ key: 'use-imessage' })
-  expect(await ui.find({ type: 'Text', text: /only as far as you let/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Your comfort level matters/ })).toBeTruthy()
   expect([await has('add-close'), await has('feed-back')]).toEqual([false, false])
   await ui.press({ key: 'first-back' })
   expect(await ui.find({ type: 'Text', text: /BUILT BY HEADWATERS/ })).toBeTruthy()
@@ -145,7 +145,7 @@ test('sign up: the form asks for a username, an email and a password, and back r
   expect(await ui.find({ type: 'Text', text: /BUILT BY HEADWATERS/ })).toBeTruthy()
   // a feed chosen: its trust, then Home, where it is read
   await ui.press({ key: 'use-imessage' })
-  expect(await ui.find({ type: 'Text', text: /only as far as you let/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Your comfort level matters/ })).toBeTruthy()
   await ui.press({ key: 'feed-connect' })
   expect(calls.some(c => c[1] === 'feed:connect' && c.includes('imessage'))).toBe(true)
   // @ada, top right, opens the account page, with Log out

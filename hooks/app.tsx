@@ -3245,7 +3245,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const note = homeNote({ e: n1, open: !!n1 && a.homeOpen === n1.id, paid: n1?.paid, live: live.length, left: toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
       reading: making ? now?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, looking: !a.moved || Date.now() - a.moved < 10 * 60_000, begun: !!sid && !!a.begun?.includes(sid),
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
-    const said = !a.feedsLoaded || !goalsRead(sid) ? [] : a.addFeed && free ? noteLines(a.addPick ? 'Each feed has its own trust. Your agents go only as far as you let them.' : 'Add as many feeds as you like. Each one brings more of your world onto the map.', C) : note ? noteLines(note, C) : []
+    const said = !a.feedsLoaded || !goalsRead(sid) ? [] : a.addFeed && free ? noteLines(a.addPick ? 'Each feed has its own trust. Your comfort level matters to us.' : 'Add as many feeds as you like. Each one brings more of your world onto the map.', C) : note ? noteLines(note, C) : []
     const box1 = n1 ? entryBox(n1, C - 2, all.length > 1, n1.goal && live.length + toSee <= 3 ? `${live.length + 1} of ${live.length + toSee}` : '') : own ? ownGoal(C - 2) : []
     const low: Row[] = [...said, ...(said.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
 
@@ -4477,7 +4477,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push(...said)
     return out
   }
-  if (!opening && a.page === 'feeds') return centered(chooser(), a.addPick ? 'Your agents go only as far as you let them.' : "Connect one feed, and we'll start to build your goal map.")
+  if (!opening && a.page === 'feeds') return centered(chooser(), a.addPick ? 'Your comfort level matters to us.' : "Connect one feed, and we'll start to build your goal map.")
 
   // ---------------- JOIN: what a plan gives, its payment page, then ChatGPT for a monthly one
   if (a.page === 'join') {
