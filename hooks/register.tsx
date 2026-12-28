@@ -10,7 +10,7 @@ import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending a
 import { viewAnswer, viewBack, watched } from './view'
 import { chatOf, heard } from './chat'
 import { filmOpen, play as playFilm, stop as stopFilm } from './film'
-import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, fitted, paint, poll as pollApp, cancelEdit } from './app'
+import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, movedToSide, moveToSide, stayHere, type Ctx, type Row } from './app'
 import { askPage, loginButtons, opening, playing, replay, sidePage, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -404,8 +404,8 @@ export const register: Register = on => {
     const cols = e.props.bodyColumns ?? 60
     const rows = e.props.scroll?.bodyRows ?? 40
     const ring = await read($, ringOn)
-    const drawn = (key: string, page: Row[]) => {
-      const { all, rs } = fitted($.ui.resolve(e), page, cols, ring, e.props.isFocused !== false, e.props.scroll?.offset ?? 0, rows)
+    const drawn = (key: string, rs: Row[]) => {
+      const all = paint($.ui.resolve(e), rs, cols, ring, e.props.isFocused !== false)
       for (let i = rs.reduce((n, r) => n + rowH(r), 0); i < rows; i++) all.push(<Box key={`f${i}`} width={cols} height={1}><Text> </Text></Box>)
       // what held the focus is gone (a field that was saved): it goes to rest, unless something new takes it first
       KEYS = keysIn(rs)
