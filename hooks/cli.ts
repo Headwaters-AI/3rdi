@@ -1,7 +1,10 @@
 // The hwai CLI: everything 3rdI does on the account goes through it, so the two share one login.
 import type { Hook } from 'claude-code'
 type Api = Parameters<Hook<'ui.focus'>>[0]
-export type Hw = { ok: boolean; data: Record<string, unknown> | null; error: string }
+export type Hw = { ok: boolean; data: Record<string, unknown> | null; error: string
+  /** the connection or the server gave way: worth sending again soon */
+  dropped?: boolean }
+const DROPPED = /Could not reach https?:|HTTP 50[234]\b|\(50[234]\)|Bad Gateway|Service Unavailable|Gateway Time-?out|ETIMEDOUT|ECONNRESET/i
 // The CLI: the build with feeds (#2517) when it is installed at ~/.local/share/hwai-dev, else the
 // released one. Found once per load.
 let HW: string | null = null
@@ -42,8 +45,14 @@ export async function hwaiPressed($: Api, args: readonly string[]): Promise<Hw> 
 
 async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdin?: string, as?: string): Promise<Hw> {
   let res: { exitCode: number | null; stdout: string; stderr: string; isStdoutTruncated?: boolean }
+  const t0 = Date.now()
   try { res = await $.process.run([await hwPath($), ...args, '--json'], { timeoutMs, ...(stdin === undefined ? {} : { stdin }), ...(as ? { env: { HEADWATERS_AGENT: as } } : {}) }) }
-  catch { return { ok: false, data: null, error: 'The hwai CLI could not be run. Install it with: npm i -g @headwaters-ai/cli' } }
+  catch (e) {
+    // it rejects when the command cannot start, and when it is still running at the limit
+    const late = Date.now() - t0 >= timeoutMs - 500 || /time[d ]*out/i.test(String((e as Error).message)), m = Math.max(1, Math.round(timeoutMs / 60_000))
+    return late ? { ok: false, data: null, dropped: stdin !== undefined, error: `That took longer than ${m} minute${m === 1 ? '' : 's'} and was stopped. Try again.` }
+      : { ok: false, data: null, error: 'The hwai CLI could not be run. Install it with: npm i -g @headwaters-ai/cli' }
+  }
   // only the first 4 MB of an answer reach 3rdI: a cut one is a failed read, never an empty one
   if (res.isStdoutTruncated) return { ok: false, data: null, error: 'The answer was too large to read (over 4 MB).' }
   let data: Record<string, unknown> | null = null
@@ -65,5 +74,5 @@ async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdi
   const error = line.replace(/^(Error|›)\s*:?\s*/, '').replace(/^[^:]*\(\d{3}\):\s*/, '').replace(/^HTTP \d{3}:\s*/, '')
     // what 3rdI handed over was not understood ("--given: could not read …"): ours to fix, not the person's
     .replace(/^--[a-z-]+: (.*)$/, 'Something went wrong on our side. Try again. ($1)')
-  return { ok: res.exitCode === 0 && !data?.error && !stopped, data, error }
+  return { ok: res.exitCode === 0 && !data?.error && !stopped, data, error, ...(DROPPED.test(raw) ? { dropped: true } : {}) }
 }
