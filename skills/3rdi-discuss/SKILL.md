@@ -17,7 +17,8 @@ If the message says they are new to 3rdI, its "Someone new" part comes before wh
 - **A goal:** say in a few lines where it stands and what blocks it, and ask what they want to do.
 - **A proposal:** read it whole (`hwai state:proposals --state-id <fs_...> --json`): its `note` is why, its `ops`
   hold what taking it does, a task's full instruction and the evidence it cites. 3rdI shows the person only the
-  gist, so say the rest in a few plain lines, then ask whether to take it, change it or drop it.
+  gist, so say the rest in a few plain lines, then ask whether to take it, change it or drop it. For someone new: what it is, what they get, and one offer to do it.
+  A proposed goal is not in that list: read it with `hwai state:get "<goal>" --state-id <fs_...>`.
   3rdI shows what you do to it as you do it, if each command below is run by itself with `--json`, its answer printed whole:
   - **Change it,** when they ask for other words or another step. A proposed goal is edited where it is:
     `hwai state:edit "<goal>" --key "<new words>" --description "<...>" --state-id <fs_...>`. Any other proposal: propose

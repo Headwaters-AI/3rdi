@@ -16,6 +16,10 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - A proposed goal can be accepted into any team you are on.
 - A goal accepted into a team never adds its steps to a teammate's goal of the same name.
 - Google Calendar's settings list your calendars, and you choose which are read (with hwai 0.3.38).
+- Someone who comes back with a first task done is no longer treated as new: updates show again, and CHAT stops explaining 3rdI.
+- During your first steps an update that is needed asks in one line, on the first page, without the release notes.
+- An error on the first screen is shown whole, and a sign-in that fails shows one message with TRY AGAIN.
+- REJECT pressed twice rejects once.
 - In a narrow pane every SYNC EVERY choice shows, and long titles end in … instead of being cut.
 
 ## 0.25.0

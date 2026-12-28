@@ -86,7 +86,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AWAY.clear(); UPLOADS.clear(); OWED.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
+export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AT_BOTTOM.id = null; AT_BOTTOM.paid = null; AWAY.clear(); UPLOADS.clear(); OWED.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -207,16 +207,19 @@ export const isFree = (a: App): boolean => a.free === true || Object.keys(a.work
 // ~me's state; before the faces are read, the one signing in found
 const meState = (a: App) => a.faces.find(f => f.alias === 'me')?.stateId ?? a.stateId
 /** still finding their way in: until they have a feed and a goal, and on a free account until the first proposal that
- *  needs a plan has been in front of them. Until then nothing but the way forward is shown, and CHAT tells the agent */
+ *  needs a plan has been in front of them, or they come back with a first task done. Until then nothing but the way forward is shown, and CHAT tells the agent */
 export const onboarding = (a: App): boolean => {
   const sid = meState(a)
-  return !started(a) || (a.free === null || isFree(a)) && !(sid && a.onboarded?.includes(sid))
+  return !started(a) || (a.free == null || isFree(a)) && !(sid && a.onboarded?.includes(sid))
 }
 const ONBOARDED = 'onboarded'
+// states whose first task was done before this session: whoever is back after that is not new
+const BACK = new Map<string, boolean>()
 async function keepOnboarded($: Api) {
   const a = await read($, app), sid = meState(a)
   if (!sid || a.onboarded?.includes(sid)) return
-  const kept = ((await $.store.get(ONBOARDED)) as string[] | undefined) ?? [], seen = AT_BOTTOM.paid === true
+  if (!BACK.has(sid)) BACK.set(sid, !!((await $.store.get(BEGUN)) as string[] | undefined)?.includes(sid))
+  const kept = ((await $.store.get(ONBOARDED)) as string[] | undefined) ?? [], seen = AT_BOTTOM.paid === sid || BACK.get(sid)!
   if (!seen && !kept.includes(sid)) return
   await update($, app, x => ({ ...x, onboarded: [...new Set([...(x.onboarded ?? []), sid])] }))
   if (!kept.includes(sid)) await $.store.set(ONBOARDED, [...kept, sid])
@@ -437,8 +440,8 @@ export async function movedToSide($: Api, cwd: string): Promise<boolean> {
   await $.store.delete('dock.reopen')
   return Date.now() - (x.at ?? 0) < 3 * 60_000
 }
-/** NOT NOW: 3rdI stays above the prompt, and does not ask again */
-export async function stayHere($: Api) { await $.store.set('dock.dismissed', true); await set($, { dock: 'no' }) }
+/** NOT NOW: 3rdI stays above the prompt, and does not ask again. After a move that failed it asks next time */
+export async function stayHere($: Api) { if ((await read($, app)).dock !== 'failed') await $.store.set('dock.dismissed', true); await set($, { dock: 'no' }) }
 async function fillChat($: Api, o: { text: string; act?: 'unblock' | 'discuss' | 'purpose' | 'task' | 'setup' }) {
   // the skills read this line: someone new gets a short answer that takes them on (rules.md, "Someone new")
   const fresh = (o.act === 'discuss' || o.act === 'unblock') && onboarding(await read($, app)) ? "I'm new to 3rdI. " : ''
@@ -2023,6 +2026,8 @@ async function writerFailed($: Api, at: At, feeds: [string, number][], error: st
 // ACCEPT makes a proposal an ordinary goal; REJECT deletes it. Then the goals are read again.
 // `saved`: the agent wrote it in the chat, and all the rest is as when the button is pressed
 async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss', saved?: Hw) {
+  // REJECT pressed again while it is on its way
+  if (act === 'dismiss' && (await read($, app)).busy?.startsWith('Rejecting ')) return
   closeChat(`goal:${y.id ?? y.key}`)
   // accepted, it is on the map at once, as the server will have it; refused, it is a proposal again
   const take = async (on: boolean) => {
@@ -3666,7 +3671,7 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 // whatever page was asked for: only My Account opens before the first feed is there, and JOIN waits for the first goal
 export const pageFor = (x: App): App['page'] => x.page === 'account' ? 'account' : x.stage < STAGES ? SETUP_PAGES[x.stage]! : x.page === 'join' && started(x) ? 'join' : 'home'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
-export const AT_BOTTOM: { id: string | null; paid?: boolean } = { id: null }
+export const AT_BOTTOM: { id: string | null; paid?: string | null } = { id: null }   // paid: the state whose paid proposal was shown
 const ABOUT = '⏵ ABOUT'
 /** at the top of every page, before an account and after: opens the film, and closes it */
 export function aboutLink($: Api): Row { return muted('about-film', ABOUT, () => update($, app, a => ({ ...a, film: !a.film }))) }
@@ -3774,7 +3779,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       : []
     // what is new: each release missed, newest first; a line per change, or every change in full with NOTES
     const notes: Row[] = []
-    if (pending(u) && !u.busy && !u.error) for (const p of [u.cli, u.mod]) {
+    if (!early && pending(u) && !u.busy && !u.error) for (const p of [u.cli, u.mod]) {
       if (!behind(p)) continue
       for (const n of p!.notes ?? []) {
         notes.push([], [...sp(1), ...g(` WHAT'S NEW IN ${p === u.mod ? '3RDI' : 'THE CLI'} ${n.version} `, K.bright, true)])
@@ -4143,7 +4148,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const inner = w - 2, e = eyebrowOf(ch), look = lookOf(e, ch)
     // REJECT, CHAT, then what takes it at the right edge
     const bs: Row = [...muted(`dis-${ch.id}`, 'Reject', () => changeAct($, c, ch, 'dismiss')), ...sp(1),
-      ...chatBtn(`chat-${ch.id}`, { id: `prp:${ch.id}`, state: ch.state, mark: ch.id, name: ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.says?.[0]?.key ?? ch.what, text: `I want to discuss a proposal before I take or reject it: ${e.toLowerCase()}, "${ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.what}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).\nRead it first (hwai state:proposals --state-id ${ch.state} --json): why it was proposed, what it was read from, and exactly what taking it would do. ${ch.says?.some(x => x.changes?.length) ? ` Taking it would: ${ch.says.map(x => `${x.key ? `"${x.key}": ` : ''}${(x.changes ?? []).map(q => q.text).join('; ')}`).join('. ')}.` : ''} Tell me that in a few plain lines, then help me decide.` }),
+      ...chatBtn(`chat-${ch.id}`, { id: `prp:${ch.id}`, state: ch.state, mark: ch.id, name: ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.says?.[0]?.key ?? ch.what, text: `I want to discuss a proposal before I take or reject it: ${e.toLowerCase()}, "${ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.what}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).\nRead it first (hwai state:proposals --state-id ${ch.state} --json): why it was proposed, what it was read from, and exactly what taking it would do. ${ch.says?.some(x => x.changes?.length) ? ` Taking it would: ${ch.says.map(x => `${x.key ? `"${x.key}": ` : ''}${(x.changes ?? []).map(q => q.text).join('; ')}`).join('. ')}.` : ''}${onboarding(a) ? ' Tell me in two short sentences what it is and what I get, then offer to do it.' : ' Tell me that in a few plain lines, then help me decide.'}` }),
       ...(ch.applies ? [...sp(1), ...quiet(`prp:${ch.id}`, takeBtn(`acc-${ch.id}`, e, ch))] : [])]
     // the kind, and beside it the team it is held for, if it is, and where it was read. Else it changes the goals of
     // the face it is shown in, on Home as on that face's own page: that goes without saying
@@ -4397,7 +4402,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const begun = !!sid && !!a.begun?.includes(sid)
     const firsts = held || begun || live.length && me.goals.length > 3 ? [] : all.filter(x => x.goal)
     const n1 = held ? undefined : firsts[0] ?? e
-    AT_BOTTOM.id = n1?.id ?? null; AT_BOTTOM.paid = !!n1?.paid
+    AT_BOTTOM.id = n1?.id ?? null; AT_BOTTOM.paid = n1?.paid ? sid : null
     const note = homeNote({ e: n1, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
       reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, mapping: FLIGHT?.goal === true || BUILDS.length > 0, looking: seeking(a), begun,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
@@ -4463,7 +4468,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const src = making ? reading.find(f => f.bears) ?? on.find(f => f.bears) : undefined, hits = making && !reading.length ? cur?.found ?? cur?.hits ?? 0 : 0
       const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
         : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
-      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? `${found}${took ? ` Writing your goals: ${took} min so far.` : ''}` : ''
+      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? `${found}${took ? `${/[.…]$/.test(found) ? '' : '.'} Writing your goals: ${took} min so far.` : ''}` : ''
       const wet = wetCells(now, W, tall + GROUND + 2, 0, 0)
       out.push(...emptySky(W, tall + GROUND + 2, say, y => wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color }))).slice(0, shown + GROUND + 2))
     } else {
@@ -5809,7 +5814,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // shows for a second and then gives way to Home is the wrong page)
   const opening = (!!a.entering || !!a.unread) && SETUP_PAGES.includes(a.page)
   if (opening && a.entering) out.push([], [...sp(3), ...g('Loading ∴ 3rdI', K.dim)])
-  if (opening && !a.entering) { out.push([], ...ptext('Your account could not be read just now.', C - 6, K.bright).map((r): Row => [...sp(3), ...r])); err(); out.push([], [...sp(3), ...btn('enter-again', 'Try again', true, () => enterApp($, c))]) }
+  if (opening && !a.entering) { out.push([], ...ptext('Your account could not be read just now.', C - 6, K.bright).map((r): Row => [...sp(3), ...r])); err(); out.push([], [...sp(3), ...btn('enter-again', 'Try again', true, () => enterApp($, c))]); return out }
   if (!opening && a.page === 'about') {
     // Enter clears the field it leaves and then sends an empty change: a new key draws the field
     // again with what was kept, and the empty change after it is not kept
@@ -5845,7 +5850,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }
     // every answer is required: until all three are in, NEXT is dim text the cursor cannot reach
     return askPage(aboutLink($), 'Your agents work for you. Tell them who you are.', [field('Name', 'name', 'Ada Ruiz'), [], field('Age', 'age', '34'), [], field('Gender', 'gender', 'woman'), [],
-      ...(a.error ? wrap(a.error, 50).map(t => g(t, K.alert)) : [[]]), [],
+      ...(a.error ? wrap(a.error, 50).map(t => g(t, K.alert)) : short(a.upd?.cli ?? null) ? [...wrap(`3rdI needs a newer hwai CLI (${NEEDS_HWAI}).`, 50).map(t => g(t, K.text)),
+        a.upd!.busy ? g(a.upd!.busy, K.dim) : btn('about-update', 'Update', true, () => doUpdate($))] : [[]]), [],
       a.busy ? g(` ${a.busy} `, K.dim) : order.every(k => a.about[k].trim()) ? btn('about-continue', '  Next  ', false, next, 'Next', false, K.ink, K.wait) : offBtn('  NEXT  ')], cols, paneRows)
   }
   // a page whose box sits in the middle, its one line at the foot

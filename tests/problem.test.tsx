@@ -1,5 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { APP0, AT_BOTTOM, draw, feedDone, onboarding, poll, syncFailed, syncNow } from '../hooks/app'
+import { welcomePage } from '../hooks/start'
 
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.block ? flat(x.block.rows) : x.input ? x.input.value : x.t).join('')).join('\n')
 const spans = (rows: any[]): any[] => rows.flatMap(r => r.flatMap((x: any) => x.block ? spans(x.block.rows) : [x]))
@@ -99,16 +100,34 @@ test('no update is offered before onboarding is over; what 3rdI cannot go on wit
 test('onboarding ends once a proposal that needs a plan was in front of them, and stays ended', async () => {
   const kept: any = {}, free = { kept, hw: (v: string[]) => v[0] === 'account:balance' ? { is_active: false } : undefined }, x = world('fs_o', { free: true }, free)
   expect(onboarding(x.a())).toBe(true)
-  AT_BOTTOM.paid = false; await poll(x.$, c); await settle()
+  AT_BOTTOM.paid = null; await poll(x.$, c); await settle()
   expect(onboarding(x.a())).toBe(true)
-  AT_BOTTOM.paid = true; await poll(x.$, c); await settle()
+  // one shown to another account signed in before says nothing of this one
+  AT_BOTTOM.paid = 'fs_other'; await poll(x.$, c); await settle()
+  expect(onboarding(x.a())).toBe(true)
+  AT_BOTTOM.paid = 'fs_o'; await poll(x.$, c); await settle()
   expect([onboarding(x.a()), kept.onboarded]).toEqual([false, ['fs_o']])
   // the next session reads it back
-  AT_BOTTOM.paid = false
+  AT_BOTTOM.paid = null
   const y = world('fs_o', { free: true }, free); await poll(y.$, c); await settle()
   expect(onboarding(y.a())).toBe(false)
   // a paid account with a feed and a goal is through; one without them is not
   expect([onboarding({ ...x.a(), onboarded: [], free: false }), onboarding({ ...x.a(), free: false, stage: 1 })]).toEqual([false, true])
+})
+test('back in a later session with a first task done, nobody is new; nor is an account while its plan is unread offered an update', async () => {
+  AT_BOTTOM.paid = null
+  const x = world('fs_b', { free: true }, { kept: { 'home.begun': ['fs_b'] }, hw: (v: string[]) => v[0] === 'account:balance' ? { is_active: false } : undefined })
+  expect(onboarding(x.a())).toBe(true)
+  await poll(x.$, c); await settle()
+  expect(onboarding(x.a())).toBe(false)
+  expect(onboarding({ ...x.a(), onboarded: [], free: undefined })).toBe(true)
+})
+test('an error on the first screen is said whole, at any width', () => {
+  const said = '3rdI needs Node.js 18 or newer for the hwai CLI. Install it from nodejs.org, then press this again.'
+  for (const w of [60, 80, 110]) {
+    const rows = welcomePage([], w, 40, 0, [], said), one = welcomePage([], w, 40, 0, [], null)
+    expect([w, rows.length, flat(rows).replace(/\s+/g, ' ').includes(said)]).toEqual([w, one.length, true])
+  }
 })
 test('CHAT says the person is new while they are, and not after', async () => {
   const g = { state: 'fs_c', id: 'p1', number: null, key: 'The bakery is thriving', description: '', proposed: true, achieved: false, nodes: [], waits: [], active: [], parts: [], refs: [] }
