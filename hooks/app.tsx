@@ -2534,7 +2534,7 @@ export async function chooseNext($: Api, now = Date.now(), aliases = ['me']): Pr
 const FIRST_MOVE = 'Find the first move on your map', moveKey = (sid: string) => `first-move:${sid}`
 const awaitsMove = (a: App): boolean => {
   const me = a.faces.find(f => f.alias === 'me'), sid = me?.stateId
-  if (!me || !sid || a.begun?.includes(sid) || me.goals.some(y => y.proposed) || a.changes?.[sid]?.length) return false
+  if (!me || !sid || a.begun?.includes(sid) || me.goals.some(y => y.proposed) || changesFor(a, sid).length) return false
   const live = eachGoal(me.goals)
   return live.length > 0 && live.length <= 3 && !live.some(y => y.tasks)
 }
@@ -2742,6 +2742,13 @@ export async function loadInbox($: Api) {
   const had = (await read($, app)).changes ?? {}
   for (const sid of new Set([...changes.map(x => x.state), ...Object.keys(had).filter(k => had[k]!.length)])) void loadChanges($, sid)
   await alertNew($)
+}
+/** the proposals for a state, wherever they were found: one read from ~me's feeds that changes a team's goals is the
+ *  team's. One for a state that is none of the person's stays where it was found, so it is never lost */
+export const changesFor = (a: Pick<App, 'faces' | 'teams' | 'changes'>, sid: string | null | undefined): Change[] => {
+  if (!sid) return []
+  const shown = (t: string) => !a.teams || a.faces.some(f => f.stateId === t) || a.teams.some(t0 => t0.states.some(x => x.id === t))
+  return Object.values(a.changes ?? {}).flat().filter(ch => (ch.target && shown(ch.target) ? ch.target : ch.state) === sid)
 }
 async function alertNew($: Api) {
   const box = (await read($, app)).inbox
@@ -2962,7 +2969,7 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage >= STAGES ? 'home' : SETUP_PAGES[x.stage]!) : ['account', 'join'].includes(x.page) ? x.page : 'home'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
 export const AT_BOTTOM: { id: string | null } = { id: null }
-export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now()): Promise<Row[]> {
+export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now(), layRows = paneRows): Promise<Row[]> {
   TICK = tick
   EDITOR_ROWS = null
   const a0 = await read($, app)
@@ -3003,7 +3010,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // how many proposals wait for ~me, on yellow: opens them all on FACES. None, no number
   const waitingNow = (): Row => {
     const me = a.faces.find(f => f.alias === 'me')
-    const n = me ? me.goals.filter(y => y.proposed).length + (me.stateId ? a.changes?.[me.stateId] ?? [] : []).length : 0
+    const n = me ? me.goals.filter(y => y.proposed).length + changesFor(a, me.stateId).length : 0
     return !n ? [] : [...btn('waiting', String(n), false, async () => {
       await set($, { filter: 'faces', page: 'home', open: null, openFace: null, openSource: null, newPick: null, newFace: false, search: null, propsOpen: [...new Set([...(a.propsOpen ?? []), 'me'])] })
     }, `${n} proposal${n === 1 ? '' : 's'} for ~me`, false, K.ink, K.wait), ...sp(1)]
@@ -3352,7 +3359,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const f = await fillChat($, { text, act: 'discuss' })
     if (!f.isFilled) $.ui.toast('Could not reach the chat box')
   })
-  const changeBox = (ch: Change, w: number, from = ''): Row[] => {
+  const changeBox = (ch: Change, w: number, from = '', here: (string | null)[] = []): Row[] => {
     const inner = w - 2, e = eyebrowOf(ch), look = lookOf(e, ch)
     // REJECT, CHAT, then what takes it at the right edge
     const bs: Row = [...muted(`dis-${ch.id}`, 'Reject', () => changeAct($, c, ch, 'dismiss')), ...sp(1),
@@ -3361,7 +3368,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // the kind, and beside it the team it is held for, if it is, and where it was read. Else it changes the goals of
     // the face it is shown in, on Home as on that face's own page: that goes without saying
     const tgt = ch.target ? (a.teams ?? []).find(t => t.states.some(x => x.id === ch.target)) : undefined
-    const whose = ch.kind !== 'new_goal' && !ch.offer && ch.target ? tgt?.name ?? 'a team' : ''
+    const whose = ch.kind !== 'new_goal' && !ch.offer && ch.target && !here.includes(ch.target) ? tgt?.name ?? 'a team' : ''
     const beside = [whose, e === 'UPDATE GOAL' ? changeLabel(ch).toLowerCase() : '', from ? `from ${from}` : ''].filter(Boolean).join(' · ')
     const rows: Row[] = [pbtns([...g(` ${e}`, look.ink, true), ...(beside ? g(`  ${beside}`, K.dark) : [])], bs, inner), []]
     // only what is needed to say yes or no: the goal, the step, what happens to it. Why, where it was read and an
@@ -3470,12 +3477,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   // a face's or team's goals on FACES and TEAMS: its purpose's map, with N NEW + (what is proposed) below it, or
   // with no purpose N NEW + and the open goals as cards. pk: whose it is, in the list of those showing proposals
   const stateBrief = (pk: string, goals: GoalInfo[], states: (string | null)[], w: number): Row[] => {
-    const props = goals.filter(y => y.proposed), chs = states.flatMap(z => z ? a.changes?.[z] ?? [] : []), n = props.length + chs.length
+    const props = goals.filter(y => y.proposed), chs = states.flatMap(z => changesFor(a, z)), n = props.length + chs.length
     const shown = (a.propsOpen ?? []).includes(pk)
     const news: Row[] = !n ? [] : [[], [...sp(2), ...btn(`props-${pk}`, `${n} new ${shown ? '−' : '+'}`, false, async () => {
       const o = new Set((await read($, app)).propsOpen ?? []); if (shown) o.delete(pk); else o.add(pk); await set($, { propsOpen: [...o] })
     }, undefined, false, K.wait, K.btn)], [],
-      ...(shown ? [...props.map(y => proposalBox(y, w - 2)), ...chs.map(ch => changeBox(ch, w - 2))].flatMap(b => [...b.map(r => [...sp(1), ...r]), []]) : [])]
+      ...(shown ? [...props.map(y => proposalBox(y, w - 2)), ...chs.map(ch => changeBox(ch, w - 2, '', states))].flatMap(b => [...b.map(r => [...sp(1), ...r]), []]) : [])]
     const tops = goals.filter(y => y.goals && !y.proposed)
     if (tops.length) return [...tops.flatMap(y => purposeBrief(y, w, 2)), ...news]
     const gs = goals.filter(y => !y.proposed && !y.achieved)   // only goals still open
@@ -3593,7 +3600,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const over0 = a.addFeed || a.homeFeeds ? base : out.length + 1      // the map keeps its size, whatever is open above it
     out.push(...drop)
     // what waits: one entry, whole, which stays until it is answered. A step cleared stays off until it changes
-    const all = hopper({ goals: me.goals, changes: sid ? a.changes?.[sid] ?? [] : [], steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
+    const all = hopper({ goals: me.goals, changes: changesFor(a, sid), steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
       working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), open: AT_BOTTOM.id,
       own: sid && a.begun?.includes(sid) && !a.awakenNo && toAwaken(a) ? [{ id: 'own:awaken', eyebrow: 'AWAKEN ~ME', line: 'Give AI your taste and judgment', paid: free }] : [] })
     const e = all[0]
@@ -3629,7 +3636,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
 
     // the map takes what is left: what stands under it ends on the pane's last row
     // (with no goal there is no map: the first goals need only the room they take)
-    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - 2), W = C
+    // the map is laid out for H rows; what stands under it may cover its last ones (`shown` are left) but never moves it
+    const rowsFor = (n: number) => Math.max(live.length || !firsts.length ? 12 : 1, n - over0 - low.length - 2)
+    const H = rowsFor(Math.max(paneRows, layRows)), shown = Math.min(H, rowsFor(paneRows)), W = C
     const goals = [...live].sort((p, q) => parseInt(p.number, 10) - parseInt(q.number, 10) || p.key.localeCompare(q.key)), makers: (Spot & { i: number })[] = []
     const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, H, z0)
     if (!goals.length) {
@@ -3639,7 +3648,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
       const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? found : ''
       const wet = wetCells(now, W, H + 2, 0, 0)
-      out.push(...emptySky(W, H + 2, say, y => wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color }))))
+      out.push(...emptySky(W, H + 2, say, y => wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color }))).slice(0, shown + 2))
     } else {
       const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
       // a flight whose step is out of sight moves the map to its goal first; the map stays there until it is moved
@@ -3697,7 +3706,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const kept = redo?.saved && REDO ? redo.was!.cells : undefined
       const win = !kept ? now0 : now0.map((row, y) => row.map((z, x) => redo!.parts && !still.has(y * W + x) ? z : { ...kept[y]![x]!, goal: undefined, node: undefined } as Cell))
       // proposals new since the last look, while a sync runs or just after it: rain falls on the goals they are for
-      const cs = sid ? a.changes?.[sid] : undefined
+      const cs = sid && a.changes?.[sid] ? changesFor(a, sid) : undefined
       if (cs) {
         const fresh = SEEN_CHANGES && now - SYNCED_AT < 20_000 ? cs.filter(x => x.goal && !SEEN_CHANGES!.has(x.id)) : []
         SEEN_CHANGES = new Set(cs.map(x => x.id))
@@ -3711,8 +3720,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           const bx = Math.min(W - 2, row.slice(0, row.findIndex(x => x.k === fly.btn)).reduce((n, x) => n + width([x]), 0) - 1)
           const mine = (x: number, y: number) => fly.goal ? ofGoal(win[y]![x]!, to) : within(win[y]![x]!, to)
           const cost = (x: number, y: number) => isAir(win[y]![x]!) && (x + 1 >= W || isAir(win[y]![x + 1]!)) || mine(x, y) ? 1 : win[y]![x]!.goal === to.goal ? 3 : 40
-          const up = Array.from({ length: r0 + 1 }, (_, i): Spot => ({ x: bx, y: H + 1 + r0 - i }))
-          fly.way = [...up, ...wayTo(W, H, { x: bx, y: H - 1 }, { x: Math.min(end.x, W - 2), y: end.y }, cost)]
+          const up = Array.from({ length: r0 + 1 }, (_, i): Spot => ({ x: bx, y: shown + 1 + r0 - i }))
+          fly.way = [...up, ...wayTo(W, H, { x: bx, y: shown - 1 }, { x: Math.min(end.x, W - 2), y: end.y }, cost)]
           fly.ms = flightMs(fly.way); fly.t0 = now; fly.hue = fly.goal ? K.wait : to.color
         }
       }
@@ -3779,7 +3788,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         }
         return row
       })
-      out.push(...drawn)
+      out.push(...drawn.slice(0, shown))
       // as many lines as the note has, and the blank one after it
       const most = slot.length + (box1.length ? 1 : 0), says = (text: string, mark: Row): Row[] => {
         const ls = wrap(text, Math.min(104, W - 8)), cut = ls.length > most ? [...ls.slice(0, most - 1), clip(ls.slice(most - 1).join(' '), Math.min(104, W - 8))] : ls
@@ -3791,10 +3800,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([], ...low)
     // the ghost itself, over whatever it passes: it opens and shuts its mouth as it goes
     if (fly?.way && fly.t0 !== undefined && now - fly.t0 < fly.ms!) {
-      const i = alongAt(fly.way, (now - fly.t0) / fly.ms!), p = fly.way[i]!, y = m0 - H + p.y
+      const i = alongAt(fly.way, (now - fly.t0) / fly.ms!), p = fly.way[i]!, y = m0 - shown + p.y
       if (out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(i / 2) % 2 ? AGENT : 'ᗧ'} `, fly.hue!, true))
     }
-    for (const p of makers) { const y = m0 - H + p.y; if (out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(p.i / 4) % 2 ? AGENT : 'ᗧ'} `, K.wait, true)) }
+    for (const p of makers) { const y = m0 - shown + p.y; if (p.y < shown && out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(p.i / 4) % 2 ? AGENT : 'ᗧ'} `, K.wait, true)) }
   }
   // a step blocked on the person, and the goal it is in
   const waitAt = (key: string) => eachGoal(a.faces.flatMap(f => f.goals)).flatMap(y => y.waits.filter(q => q.what === key).map(q => ({ y, q })))[0]
@@ -5553,7 +5562,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         // on TEAMS: with no goals, the team's description; with goals, its first line (cut with …), then the
         // goals as FACES draws a face's. N USERS + opens it
         const props = t.goals.filter(y => y.proposed)
-        const chs = t.states.flatMap(st => a.changes?.[st.id] ?? [])
+        const chs = t.states.flatMap(st => changesFor(a, st.id))
         const desc = (t.description ?? '').trim()
         if (!t.goals.some(y => y.goals) && !gs.length && !props.length && !chs.length) {
           inner.push([], ...(desc ? desc.split('\n').flatMap(l => l.trim() ? wrap(l, C - 8) : ['']).map(l => [...sp(2), ...g(l, K.text)]) : [[...sp(2), ...g('No description.', K.dark)]]))
@@ -5759,6 +5768,11 @@ async function fitSearch($: Api, c: Ctx, q: string) {
 // the document editor's height as last drawn, or null when it is not on the page
 let EDITOR_ROWS: number | null = null
 // after a draw: the editor takes every row the pane has left, less two for room below it
+export type Held = { size: string; rows: number }
+/** The rows Home's map is laid out for: the pane's own, except while a message is being written in the same
+ *  window. The message box then takes rows from the pane, and the map stays laid out for the rows it had. */
+export const heldRows = (was: Held | null, size: string, rows: number, writing: boolean): Held =>
+  was && writing && was.size === size && was.rows > rows ? was : { size, rows }
 export async function fitEditor($: Api, drawn: number, paneRows: number) {
   if (EDITOR_ROWS === null) return
   // the editor is one of the drawn rows, however tall: the others take drawn - 1, two stay empty below

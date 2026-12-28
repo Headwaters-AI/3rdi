@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
-import { launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
+import { heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -499,9 +499,24 @@ test('a step found done: COMPLETE STEP and why, in one sentence; CHAT gives the 
   else throw new Error('CHAT wrote nothing')
 })
 
-test('a proposal names a team it is held for, never the face it is shown in', async () => {
-  const see = async (o: any) => { const p = await page(at({ ...onlyChange(o), teams: [{ name: 'Bakers', states: [{ id: 'fs_t' }], goals: [], faces: [], members: [] }] })); return p.slice(p.indexOf('UPDATE GOAL')).split('\n')[0]! }
-  expect([(await see({})).includes('~me'), (await see({ target: 'fs_t' })).includes('Bakers')]).toEqual([false, true])
+test("a proposal is shown with the goals it changes: a team's on TEAMS and never among ~me's, wherever it was found", async () => {
+  const team = { id: 'g1', name: 'Bakers', description: '', manager: true, states: [{ id: 'fs_t' }], goals: goalsOf('fs_t', tree(1, 'The stall is open on Sundays', [['a pitch is rented']]) as any), faces: [], members: [] }
+  const mine = change({ id: 'prp_1', what: 'a walk every evening' }), theirs = change({ id: 'prp_2', target: 'fs_t', goal: 'The stall is open on Sundays', what: 'a till is bought', author: 'feed:gmail' })
+  const see = (o: any, t: any = [team]) => page(at({ next: { fs_h: { picks: [], order: [{ proposal: 'prp_2' }, { proposal: 'prp_1' }] } }, changes: { fs_h: [mine, theirs] }, teams: t, ...o }), 108, 60)
+  const has = (p: string) => [p.includes('a walk every evening'), p.includes('a till is bought')]
+  const home = await see({})
+  expect(has(home)).toEqual([true, false])                                           // Home, though the agent ranked the team's first
+  expect(home.split('\n')[0]!.includes(' 2 ')).toBe(true)                            // ~me's proposed goal and its one change
+  expect(has(await see({ filter: 'faces', propsOpen: ['me'] }))).toEqual([true, false])
+  const shut = await see({ filter: 'teams' }), open = await see({ filter: 'teams', propsOpen: ['team-g1'] })
+  expect([shut.includes(' 1 NEW + '), ...has(shut)]).toEqual([true, false, false])
+  expect([open.includes(' 1 NEW − '), ...has(open)]).toEqual([true, false, true])
+  expect(open.split('\n').find(l => l.includes('UPDATE GOAL'))!.includes('Bakers')).toBe(false)      // inside the team its name goes without saying
+  // the feed it was read from still lists it, and there it says whose it is
+  const fed = await see({ openFace: 'me', faceTab: 'feeds' })
+  expect([fed.includes('a till is bought'), fed.split('\n').some(l => l.includes('UPDATE GOAL') && l.includes('Bakers'))]).toEqual([true, true])
+  // for a team you are no longer in, it stays where it was found; until the teams are read, it waits
+  expect([has(await see({ changes: { fs_h: [theirs] } }, []))[1], has(await see({ changes: { fs_h: [theirs] }, teams: undefined }))[1]]).toEqual([true, false])
 })
 
 test('UNBLOCK says what it costs and who it needs beside its name, on the same row at any width', async () => {
@@ -519,4 +534,20 @@ test('Home fills the pane to its last row and no further, whatever stands under 
     // before the first goal nothing stands under the clouds
     expect([ls.length, 'mapping' in o || ls[h - 1]!.trim() !== '']).toEqual([h, true])
   }
+})
+
+test('a long message being written takes rows from the pane: the map keeps its place, and the box still ends on the last row', async () => {
+  const a = at()
+  const see = async (rows: number, lay = rows) => { clearWeather(); return flat(await draw(world(a).$, {} as any, 90, 'ada', 0, rows, 1_000_000, lay)).replace(/[\u2800-\u28ff ]/g, '.').split('\n') }   // the clouds twinkle
+  const full = await see(52), small = await see(46, 52), own = await see(46)
+  expect(small.length).toBe(46)
+  const same = (x: string[]) => { let n = 0; while (n < x.length && x[n] === full[n]) n++; return n }
+  // every row down to what stands under the map is as it was; laid out for the smaller pane, it would have moved
+  expect(same(small)).toBeGreaterThan(same(own))
+  expect(small.slice(same(small))).toEqual(full.slice(same(small) + 6))
+  const h = heldRows(null, '90:60', 52, false)
+  expect(heldRows(h, '90:60', 46, true).rows).toBe(52)
+  expect(heldRows(h, '90:60', 46, false).rows).toBe(46)
+  expect(heldRows(h, '90:50', 46, true).rows).toBe(46)
+  expect(heldRows(h, '90:60', 55, true).rows).toBe(55)
 })

@@ -4,10 +4,10 @@ import type { Hook, Register } from 'claude-code'
 import type { App, Field, Screen, SignupForm } from '../types'
 
 import { APP0 } from './app'
-import { background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
+import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
 import { checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
-import { checkViewed, endTask, resetApp, xBtn, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
+import { heldRows, checkViewed, endTask, resetApp, xBtn, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, type Ctx, type Row } from './app'
 import { askPage, opening, playing, replay, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -60,6 +60,8 @@ const anim = atom({ plugin: '3rdi', key: 'anim' } as const, 0)
 let animOn = false
 const ANIM_MS = 260
 // while rain falls or a ghost flies Home is drawn three times as often
+// the pane's rows while the message box is short: a long message takes rows from the pane, and the map keeps its place
+let HELD: Held | null = null
 const fast = atom({ plugin: '3rdi', key: 'fast' } as const, 0)
 
 // What a field's text means. The password is drawn as dots once entered, so its field holds
@@ -488,7 +490,10 @@ export const register: Register = on => {
     const logout = async () => { replay(); await resetApp($); await hwai($, ['account:logout']); await go('login')() }
     animOn = true
     await read($, fast)
-    const page = await drawApp($, ctxOf(logout, focusTo, async () => { await update($, ringOn, () => null) }), cols, who, await read($, anim), rows)
+    const size = `${cols}:${e.viewport?.rows ?? 0}`
+    const writing = !!HELD && rows < HELD.rows && !!(await $.prompt.read().catch(() => null))?.text
+    HELD = heldRows(HELD, size, rows, writing)
+    const page = await drawApp($, ctxOf(logout, focusTo, async () => { await update($, ringOn, () => null) }), cols, who, await read($, anim), rows, Date.now(), HELD.rows)
     void fitEditor($, page.length, rows).catch(() => undefined)
     return drawn('page-app', page)
   })
