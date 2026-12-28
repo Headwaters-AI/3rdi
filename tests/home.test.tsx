@@ -304,7 +304,7 @@ test('a feed that syncs rains on the map from its own button and leaves other cl
   const after = flat(await drawAt(at(), t0 + 9100)), clouds = (p: string) => p.slice(mapAt(p)), bare = (p: string) => clouds(p).replace(/[\u2800-\u28ff ]/g, '')
   expect([lively(t0 + 9100), bare(after) === bare(calm), clouds(after) === clouds(calm)]).toEqual([false, true, false])
 })
-test('SPAWN AGENT: its ghost goes from its flower to its step, which takes its colour only then; nothing moves meanwhile', async () => {
+test('SPAWN AGENT: its box goes at once, then the next one comes while its ghost goes from its flower to its step, which takes its colour only then; the map does not move', async () => {
   clearWeather()
   const t0 = Date.now() + 2e7, key = 'somebody opens every morning'
   const ch = change({ id: 'prp_9', kind: 'task', goal: 'The bakery on Elm Street is thriving', what: key, task: { key, prompt: 'ask three people' } }), next = { fs_h: { picks: [], order: [{ proposal: 'prp_9' }] } }
@@ -313,9 +313,11 @@ test('SPAWN AGENT: its ghost goes from its flower to its step, which takes its c
   const hue = goalsOf('fs_h', tasked)[0]!.nodes.find((n: any) => n.key === key)!.color!
   const seen = async (now: number) => { const rs = await drawAt(a, now), ls = flat(rs).split('\n'); return { rows: ls, step: spans(rs).filter(x => x.k?.startsWith('hm-') && (x.fg === hue || x.bg === hue)).length, ghost: rs.map((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === hue)).lastIndexOf(true) } }
   const one = await seen(t0 + 50), mid = await seen(t0 + 800), end = await seen(t0 + 9000)
-  expect([one.ghost, one.rows.findIndex(l => l.includes('SPAWN AGENT')), one.step]).toEqual([box - 6, box, 0])
-  expect([mid.ghost < box, mid.rows.findIndex(l => l.includes('SPAWN AGENT')), mid.step]).toEqual([true, box, 0])
-  expect([end.rows.some(l => l.includes('SPAWN AGENT')), end.step > 0, lively(t0 + 9000)]).toEqual([false, true, false])
+  const has = (x: { rows: string[] }, w: string) => x.rows.some(l => l.includes(w)), name = (x: { rows: string[] }) => x.rows.findIndex(l => l.includes('I am strong and'))
+  expect([one.ghost, has(one, 'SPAWN AGENT'), has(one, 'UPDATE GOAL'), one.step]).toEqual([box - 6, false, false, 0])       // the moment between
+  expect([mid.ghost > 0 && mid.ghost < box, has(mid, 'SPAWN AGENT'), has(mid, 'The garden feeds us'), has(mid, '╧'), mid.step]).toEqual([true, false, true, true, 0])
+  expect([name(one), name(mid), one.rows.length, mid.rows.length]).toEqual([name({ rows: flat(calm).split('\n') }), name(one), calm.length, calm.length])
+  expect([has(end, 'The garden feeds us'), end.step > 0, lively(t0 + 9000)]).toEqual([true, true, false])
   expect(Math.max(...mid.rows.map(l => [...l].length))).toBeLessThanOrEqual(108)
 })
 test('what a sync finds for a goal makes it glow; the same proposals seen again do not', async () => {
@@ -354,8 +356,8 @@ test("CREATE GOAL: ACCEPT lets a ghost go, which builds the goal where it lands;
   const a = at({ ...none, faces: [face(goalsOf('fs_h', withTaken(new Set([key]), born as any)))] })
   const see = async (ms: number) => { const rs = await drawAt(a, t0 + ms); return { ghost: rs.findIndex((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === '#c8ff37')), goal: spans(rs).filter(x => x.k?.startsWith('hm-fs_h-4.')).length, box: rs.findIndex((r: any) => r.some((x: any) => x.k?.startsWith(btn))), text: flat(rs) } }
   const one = await see(50), mid = await see(900), end = await see(16000)
-  expect([one.ghost, one.box, one.goal]).toEqual([row - 6, row, 0])
-  expect([mid.ghost < row && mid.ghost > 0, mid.box, mid.goal]).toEqual([true, row, 0])
+  expect([one.ghost, one.box, one.goal]).toEqual([row - 6, -1, 0])   // its box is gone at once
+  expect([mid.ghost < row && mid.ghost > 0, mid.box, mid.goal]).toEqual([true, -1, 0])
   expect([end.ghost, end.box, end.goal > 0, end.text.includes('The garden')]).toEqual([-1, -1, true, true])
 })
 test('it rains while a feed is read, not while the goals are written', async () => {

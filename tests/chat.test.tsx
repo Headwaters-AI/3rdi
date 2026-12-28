@@ -3,7 +3,7 @@ import { clearWeather } from '../hooks/weather'
 import { clearGarden, standsAt } from '../hooks/flowers'
 import { draw as drawMap } from '../hooks/blocks'
 import { actsOf, chatOf, chatWord, closeChat, commandsIn, failedIn, heard, proposedIn, rested } from '../hooks/chat'
-import { APP0, AT_BOTTOM, doneInChat, draw, drew, goalsOf, lively, rests } from '../hooks/app'
+import { APP0, AT_BOTTOM, doneInChat, draw, drew, goalsOf, launch, lively, redone, rests } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -86,12 +86,12 @@ test('END CHAT before the message was sent only takes it out of the box', async 
   const s = await stage(ONE); await s.press('chat-prp_1'); s.box.text += 'my own'; await s.press('chat-prp_1')
   expect([chatOf(), s.box.text]).toEqual([null, 'my own'])
 })
-test('accepted in the chat: the box is held while its ghost goes from the flower, then it is gone; nothing is written twice', async () => {
+test('accepted in the chat: the box goes at once and its ghost from the flower; nothing is written twice', async () => {
   const s = await stage(ONE, lists()); await s.press('chat-prp_1'); heard('prp_1')
   await s.did('hwai state:proposals --accept prp_1 --state-id fs_h --json', '{"result":"Accepted the proposal (a new step): its changes are written."}')
   expect([chatOf(), s.w.a.changes.fs_h.length, s.ran.some(x => x.includes('--accept'))]).toEqual([null, 0, false])
   const t = Date.now(); await s.see(t); expect(lively(t)).toBe(true)
-  expect((await s.text(t + 60)).includes('a walk every evening')).toBe(true)
+  expect((await s.text(t + 60)).includes('a walk every evening')).toBe(false)
   for (let k = 1; k < 60; k++) await s.see(t + k * 300)
   expect((await s.text(t + 20_000)).includes('a walk every evening')).toBe(false)
 })
@@ -143,7 +143,7 @@ test('UNBLOCK: its CHAT is yellow; unblocked in the chat, the ghost goes from it
   await s.did('hwai state:edit "the oven is chosen" --state-id fs_h --value "the blue one" --status verified --await none --said "yes"', '{"result":"ok"}')
   expect([chatOf(), Object.keys(s.w.a.homeCleared)]).toEqual([null, ['fs_h the oven is chosen']])
   const t = Date.now(); await s.see(t); const mid = await s.see(t + 40)
-  expect([mid.findIndex((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === '#c8ff37')) >= row - 3, flat(mid).includes('Choose the oven'), flat(mid).includes('   CHATTING ')]).toEqual([true, true, true])
+  expect([mid.findIndex((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === '#c8ff37')) >= row - 3, flat(mid).includes('Choose the oven')]).toEqual([true, false])
   for (let k = 1; k < 60; k++) await s.see(t + k * 300)
   expect((await s.text(t + 20_000)).includes('Choose the oven')).toBe(false)
 })
@@ -156,4 +156,13 @@ test('at the next tick only the rows a ghost is on are made again; a flower is a
   expect([kept >= 16, kept < 24]).toEqual([true, true])
   const s = await stage(ONE), fl = spans(await s.see()).filter(x => x.k?.startsWith('fl-prp:prp_1'))
   expect([fl.length > 0 && fl.length <= 10, fl.some(x => [...x.t].length > 1)]).toEqual([true, true])
+})
+
+test('two accepted one after the other: the first being saved, or refused, does not end the second', async () => {
+  const s = await stage(ONE, lists()); await s.press('acc-prp_1')
+  const t = Date.now(); await s.see(t); await s.see(t + 900)
+  expect([s.ran.some(x => x.includes('--accept prp_1')), (await s.text(t + 900)).includes('a walk every evening'), lively(t + 900)]).toEqual([true, false, true])
+  const t2 = t + 20_000; await s.see(t2); await s.see(t2 + 10_000); await s.see(t2 + 20_000); expect(lively(t2 + 20_000)).toBe(false)
+  launch('x', 'fs_h', 'I am strong and rested', 'redo', t2 + 20_000, 'settled'); redone(false, {}); expect(lively(t2 + 20_000)).toBe(true)
+  redone(false); expect(lively(t2 + 20_000)).toBe(false)
 })

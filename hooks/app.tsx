@@ -473,10 +473,12 @@ export const xBtn = (k: string, on: () => unknown, fg: string = K.bright, bg: st
 // the animation's tick for what draw() calls (a card's map turns its tasked premises from ghost to pac-man)
 let TICK = 0
 // SPAWN AGENT and CREATE GOAL's ACCEPT on Home: the ghost on its way from the proposal's flower to its step, or to where it
-// builds the goal. What was under the map (`low`) stays until it
-// is there, so nothing moves meanwhile. `t0`: when its way was known; `asked`: when it was pressed
+// builds the goal. `low`: what was under the map when it was
+// pressed; the map keeps the size it had over it until all is drawn, whatever box comes next, so nothing moves meanwhile. `t0`: when its way was known; `asked`: when it was pressed
 type Flight = { btn: string; state: string; key: string; goal: boolean | 'redo'; asked: number; low: Row[]; t0?: number; way?: Spot[]; ms?: number; hue?: string; from?: string; talk?: boolean }
 let FLIGHT: Flight | null = null
+let UNDER = 0                                         // how many rows that was
+const moving = () => !!FLIGHT || !!REDO || BUILDS.length > 0
 let LOW: Row[] = []                                   // what Home last drew under its map
 // the map moved by a flight to show its step, for as long as nobody moves it again
 let LOOK: { was: View | null | undefined; v: View } | null = null
@@ -486,6 +488,7 @@ export const launch = (btn: string, state: string, key: string, goal: Flight['go
   // `chat`: the agent did it there. A proposal it settled goes from its flower, in the box or not; a step it unblocked has
   // none and goes from CHAT's button, as does what it writes beside (the chat, and its box, then go on)
   if (chat === 'settled' ? !LOW.length : !LOW.some(r => r.some(x => x.k === btn))) return
+  if (!moving()) UNDER = LOW.length
   if (FLIGHT?.goal === true) BUILDS.push({ state: FLIGHT.state, key: FLIGHT.key, t0: now })      // one still on its way builds from now
   REDO = goal === 'redo' ? { state, key, asked: now } : null                                     // an update still being drawn is done at once
   FLIGHT = { btn, state, key, goal, asked: now, low: LOW, ...(chat === 'wrote' || chat === 'freed' ? { from: btn, talk: chat === 'wrote' } : {}) }
@@ -497,8 +500,8 @@ let BUILDS: { state: string; key: string; t0: number }[] = []
 // have not come by yet is still the old map (`was`)
 type Redo = { state: string; key: string; asked: number; at?: number; was?: { cells: Cell[][]; view: string; corner: { x: number; y: number } }; saved?: boolean; t1?: number; parts?: Bite[][] }
 let REDO: Redo | null = null
-/** the change was saved and its goals are about to show (true), or it was not: the map is as it was */
-export const redone = (ok: boolean) => { if (!ok) { if (FLIGHT?.goal === 'redo') FLIGHT = null; REDO = null } else if (REDO) REDO.saved = true }
+/** (`of`: the update it was; one accepted since then is not touched) the change was saved and its goals are about to show (true), or it was not: the map is as it was */
+export const redone = (ok: boolean, of: object | null = REDO) => { if (of !== REDO) return; if (!ok) { if (FLIGHT?.goal === 'redo') FLIGHT = null; REDO = null } else if (REDO) REDO.saved = true }
 /** does Home's map move now more than its ghosts do: it is then drawn more often */
 export const lively = (now = Date.now()): boolean => now - DRAWN_AT < 1000 && (raining(now) || growing(now) || !!FLIGHT || !!REDO || BUILDS.length > 0)
 // the app is never drawn back to back: a press waits for the drawing to end, and one drawn without a pause never hears it
@@ -686,9 +689,10 @@ const middleIn = (win: Cell[][], t: OnMap): Spot | undefined => {
   for (const [y, r] of win.entries()) for (const [x, z] of r.entries()) if (z.goal === t.goal && (!t.n || within(z, t))) { n++; X += x; Y += y }
   return n ? { x: Math.round(X / n), y: Math.round(Y / n) } : undefined
 }
-// what was under the map when SPAWN AGENT was pressed: its words, nothing to press, and the ghost gone from its button
-// (CHATTING is held whole, whatever its ghost was over)
-const held0 = (f: Flight): Row[] => f.low.map(r => r.filter(x => !x.reveals).map(x => x.name === 'End chat' ? { ...x, t: ` ${chatWord(false, 0)} ` } : x).map((x): Sg => x.k === f.btn ? { t: x.t.replace(/[ᗣᗧ]/, ' '), fg: x.fg, bg: x.bg, b: x.b, k: x.k, on: () => undefined, name: 'On its way' } : x.k ? { t: x.t, fg: K.dark, bg: x.bg, b: x.b } : x))
+// ACCEPT is pressed: its box is gone at once, and for a moment nothing is asked. Then the next one comes, its ghost
+// perhaps still on the way. The rows stay, so the map does not move
+export const GAP_MS = 600
+const emptied = (rows: Row[]): Row[] => rows.map(() => [])
 // a few cells laid over a row, everything else on it as it was
 const overAt = (row: Row, x: number, what: Row): Row => {
   const out: Row = [], w = width(what)
@@ -1841,6 +1845,7 @@ const launchChange = (btn: string, ch: Change, goals: readonly GoalInfo[], chat?
 }
 async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss', saved?: Hw) {
   closeChat(`prp:${ch.id}`)
+  const mine = REDO
   if (ch.task && act === 'accept') { ANSWERED.add(ch.id); await startTask($, c, ch, saved); return }
   // answered, it is gone at once; not saved, it is back where it was, with the reason
   const was = (await read($, app)).changes?.[ch.state] ?? []
@@ -1848,7 +1853,7 @@ async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss', 
   await update($, app, x => ({ ...x, error: null, changes: { ...x.changes, [ch.state]: (x.changes?.[ch.state] ?? []).filter(q => q.id !== ch.id) } }))
   const r = saved ?? await hwaiPressed($, ['state:proposals', act === 'accept' ? '--accept' : '--dismiss', ch.id, '--state-id', ch.state])
   if (!r.ok) {
-    ANSWERED.delete(ch.id); if (act === 'accept') redone(false)
+    ANSWERED.delete(ch.id); if (act === 'accept') redone(false, mine)
     await update($, app, x => { const l = (x.changes?.[ch.state] ?? []).filter(q => q.id !== ch.id); l.splice(Math.max(0, was.findIndex(q => q.id === ch.id)), 0, ch); return { ...x, error: r.error, changes: { ...x.changes, [ch.state]: l } } })
     return
   }
@@ -1858,7 +1863,7 @@ async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss', 
     const f = ch.kind === 'connect_feed' ? null : await fillChat($, { text: `I accepted your proposal: ${ch.offer}.${ch.about ? ` ${ch.about}` : ''}${ch.goal ? ` It is for the goal "${ch.goal}" (state ${ch.state}).` : ''} Do it with me.` })
     if (!f) { await openFaceAt($, c, 'me'); await set($, { faceTab: 'feeds' }); await openChooser($) } else if (!f.isFilled) $.ui.toast('Could not reach the chat box')
   }
-  await reloadGoals($, c, ch.state, () => { if (act === 'accept') redone(true) })
+  await reloadGoals($, c, ch.state, () => { if (act === 'accept') redone(true, mine) })
   if (act === 'accept' && !ch.offer) $.ui.toast(`Updated: ${ch.at ?? ch.goal ?? ch.what}`)
   void loadInbox($)
 }
@@ -3747,11 +3752,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (FLIGHT && (FLIGHT.state !== sid || (FLIGHT.t0 === undefined ? now - FLIGHT.asked > 1500 : now - FLIGHT.t0 > FLIGHT.ms! + SPREAD_MS))) FLIGHT = null
     if (REDO && (REDO.state !== sid || (!FLIGHT && REDO.at === undefined) || (!REDO.saved && now - REDO.asked > 90_000))) REDO = null
     // what the agent writes during a chat leaves the box as it is: the chat goes on
-    const fly = FLIGHT, holds = !!fly && !fly.talk, low: Row[] = holds ? held0(fly) : low0
+    const fly = FLIGHT, holds = !!fly && !fly.talk && !firsts.length && now - fly.asked < GAP_MS, low1 = holds ? emptied(fly.low) : low0, under = moving() ? UNDER : low1.length
+    const low: Row[] = [...Array.from({ length: Math.max(0, under - low1.length) }, (): Row => []), ...low1]
     if (!holds) LOW = low0
 
     // a flower for each proposal, in the colour of its box; the one in the box is in bloom. None for a step blocked on
-    // the person: its diamond is on the map. While a ghost is on its way the box is still the one just answered
+    // the person: its diamond is on the map. None for the moment after an ACCEPT
     let tasksOn = 0
     const waits = all.filter(x => !x.help), blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
     tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) && chatOf()!.busy ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
@@ -3761,9 +3767,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // the map takes what is left: what stands under it ends on the pane's last row
     // (with no goal there is no map: the first goals need only the room they take)
     // the map is laid out for H rows; what stands under it may cover its last ones (`shown` are left) but never moves it
-    const rowsFor = (n: number) => Math.max(live.length || !firsts.length ? 12 : 1, n - over0 - low.length - 2)
+    const rowsFor = (n: number, k = low.length) => Math.max(live.length || !firsts.length ? 12 : 1, n - over0 - k - 2)
     // the last rows are the flowers' ground: clouds, and no goal behind them
-    const H = rowsFor(Math.max(paneRows, layRows)) - GROUND, shown = Math.min(H, rowsFor(paneRows) - GROUND), W = C
+    const H = rowsFor(Math.max(paneRows, layRows), under) - GROUND, shown = Math.min(H, rowsFor(paneRows) - GROUND), W = C
     const goals = [...live].sort((p, q) => parseInt(p.number, 10) - parseInt(q.number, 10) || p.key.localeCompare(q.key)), makers: (Spot & { i: number })[] = []
     const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, Math.max(1, H), z0)
     let mapTop = out.length
@@ -3843,8 +3849,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (fly && fly.t0 === undefined && to && (fly.goal || to.color)) {
         const end = fly.goal ? typed(cellsIn(win, to), W)[0] : spotIn(win, to)
         // from its flower, or from CHAT's button, straight up
-        const r0 = fly.from ? low.findIndex(r => r.some(x => x.k === fly.from)) : -1, b0 = r0 < 0 ? 0 : low[r0]!.findIndex(x => x.k === fly.from)
-        const bx = Math.max(0, Math.min(W - 2, r0 < 0 ? leftFrom() ?? W >> 1 : width(low[r0]!.slice(0, b0)) + 1)), foot = r0 < 0 ? 1 : GROUND + 1 + r0
+        const r0 = fly.from ? fly.low.findIndex(r => r.some(x => x.k === fly.from)) : -1, b0 = r0 < 0 ? 0 : fly.low[r0]!.findIndex(x => x.k === fly.from)
+        const bx = Math.max(0, Math.min(W - 2, r0 < 0 ? leftFrom() ?? W >> 1 : width(fly.low[r0]!.slice(0, b0)) + 1)), foot = r0 < 0 ? 1 : GROUND + 1 + r0
         if (end) {
           const mine = (x: number, y: number) => fly.goal ? ofGoal(win[y]![x]!, to) : within(win[y]![x]!, to)
           const cost = (x: number, y: number) => isAir(win[y]![x]!) && (x + 1 >= W || isAir(win[y]![x + 1]!)) || mine(x, y) ? 1 : win[y]![x]!.goal === to.goal ? 3 : 40
@@ -3943,7 +3949,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     out.push([], ...low)
     // the stem of the one in the box runs down into it, behind the words on its way
-    const stemAt = blooms[0] ? standsAt(blooms[0].id) : null, edge = m0 + 1 + slot.length + (slot.length ? 1 : 0)
+    const stemAt = blooms[0] ? standsAt(blooms[0].id) : null, edge = m0 + 1 + low.length - low1.length + slot.length + (slot.length ? 1 : 0)
     if (stemAt !== null && box1.length) {
       const ink = petals(now).find(p => p.id === blooms[0]!.id)!.color, cells = (y: number) => [...(out[y] ?? []).map(x => x.reveals ? '' : x.t).join('')]
       for (let y = m0; y < edge; y++) if ([-1, 0, 1].every(d => (cells(y)[stemAt + d] ?? ' ') === ' ')) out[y] = overAt(out[y]!, stemAt, g('│', ink))
