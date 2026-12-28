@@ -7,12 +7,16 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
   status: 'new' | 'skipped' | 'connected' | 'running' | 'paused' | 'done' | 'disabled' | 'error'; phase: number; pct: number; note: string
   /** the note says something the person pressed did not work: shown as an error, until dismissed or the next note */
   failed?: boolean
+  /** the read worked, and what it brought could not be turned into goals */
+  unwritten?: boolean
   /** findings the last sync wrote to the state, for the goal step's note */
   found?: number
   /** what this sync has found so far, in words: shown until the goals made from it are there */
   bears?: string
   /** the same, kept when the feeds are read again: which boxes show the goal step */
   hits?: number
+  /** when the sync now running began */
+  since?: number
   /** connected, and its sync is due: the background check pulls it */
   due?: boolean
   /** what agents may do with it on this machine (read, drafts, full), and what it can be */
@@ -258,6 +262,9 @@ export type App = {
   mappingId?: string | null
   /** goals and questions before the goal agent started, to say what it added */
   mapBase?: { goals: number; asks: number } | null
+  /** whose goals that agent writes, since when, from which feeds (and how much each brought); its status, and when
+   *  to ask again whether to go on waiting */
+  mapFor?: { face: string; sid: string; since: number; feeds: [string, number][]; status?: string; ask?: number } | null
   /** the faces (by alias) whose proposals are shown on Home */
   propsOpen?: string[]
   error: string | null
