@@ -3437,8 +3437,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const n = (ff.vis.length ? 3 - ff.vis.length : 0) + ff.tags.length
     const label = n ? `Filter · ${n}` : 'Filter'
     // on the left, as ADD GOAL: open, its box takes the button's row, its title where the button was
-    if (!a.filterPop) { out.push([], [...sp(4), ...muted('faces-filter', `${label} ▽`, async () => { await set($, { filterPop: true }) })]); return }
-    const inner = panelW(C, 'content') - 2
+    if (!a.filterPop) { out.push([], [...sp(3), ...muted('faces-filter', `${label} ▽`, async () => { await set($, { filterPop: true }) })]); return }
+    const inner = panelW(C, 'screen') - 2
     const toggle = <T extends string>(xs: T[], x: T) => xs.includes(x) ? xs.filter(y => y !== x) : [...xs, x]
     const chip = (k: string, t: string, lit: boolean, on: () => unknown): Row => lit ? btn(k, t, true, on, undefined, true) : [{ t: ` ${t} `, fg: K.dim, bg: K.field, b: true, k, on, name: t }]
     // every visibility is on until one is turned off (none chosen means all); the last one on stays on
@@ -3464,7 +3464,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       [...sp(1), ...g('Tags', K.bright, true), ...sp(2), ...howRow], [],
       ...(tags.length ? flow(tags, inner - 2, 1) : [[...sp(1), ...g('No face has a tag yet.', K.dark)]]), []]
     if (n) rows.push(pbtns([], [...muted('ff-clear', 'Clear filters', () => { VIS_WARN = false; return setFacesFilter($, { vis: [], tags: [] }) }), ...sp(1)], inner), [])
-    out.push([], ...panel(C, 'content', rows, K.line, g(` ${label.toUpperCase()} `, K.bright, true), xBtn('ff-close', async () => { VIS_WARN = false; await set($, { filterPop: false }) })))
+    out.push([], ...panel(C, 'screen', rows, K.line, g(` ${label.toUpperCase()} `, K.bright, true), xBtn('ff-close', async () => { VIS_WARN = false; await set($, { filterPop: false }) })))
   }
   // proposals, each listed under the feed or folder it came from: proposed goals, and changes to goals already there
   type Prop = { goal?: GoalInfo; change?: Change; tab: 'feeds' | 'files'; at: string }
@@ -3610,10 +3610,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   }
   // the row over a map: zoom out, in, fit, then the arrows, then what to do with it. What can do nothing now is dim
   type Press = false | (() => unknown)
-  const mapRow = (w: number, lead: number, id: string, p: { out: Press; in: Press; fit: Press; left: Press; up: Press; down: Press; right: Press }, acts: Row): Row => {
+  const mapRow = (w: number, lead: number, id: string, p: { out: Press; in: Press; fit: Press; left: Press; up: Press; down: Press; right: Press }, acts: Row, end = 2): Row => {
     const b = (k: string, t: string, on: Press, name?: string): Row => on ? btn(`${id}${k}`, t, false, on, name) : g(` ${t.toUpperCase()} `, K.dark, true, K.track)
     return right([...sp(lead), ...b('zoom-out', '−', p.out, 'Zoom out'), ...sp(1), ...b('zoom-in', '+', p.in, 'Zoom in'), ...sp(1), ...b('zoom-fit', 'Fit', p.fit), ...sp(3),
-      ...b('pan-l', '←', p.left, 'Move the map left'), ...sp(1), ...b('pan-u', '↑', p.up, 'Move the map up'), ...sp(1), ...b('pan-d', '↓', p.down, 'Move the map down'), ...sp(1), ...b('pan-r', '→', p.right, 'Move the map right')], [...acts, ...sp(2)], w)
+      ...b('pan-l', '←', p.left, 'Move the map left'), ...sp(1), ...b('pan-u', '↑', p.up, 'Move the map up'), ...sp(1), ...b('pan-d', '↓', p.down, 'Move the map down'), ...sp(1), ...b('pan-r', '→', p.right, 'Move the map right')], [...acts, ...sp(end)], w)
   }
   // the map of a purpose's goals. Only whole goals answer the pointer: a goal lights as one, its name shows in place
   // of what the caller drew for it (see `reveals`), and pressing it opens it
@@ -3733,24 +3733,24 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const able = a.feeds.filter(canSync), again: Row[] = !live.length || !on.length ? [] : [able.length ? quiet('home-sync-all', '↺', 'Sync all feeds now', async () => { await Promise.all(able.map(f => syncNow($, c, f.feed).catch(() => undefined))) }) : g(' ↺ ', K.dark, true, K.field)]
     // as many as fit on one row, a short status beside them; the rest is behind ..., which shows them all on as many
     // rows as they need, and is then ...LESS, after the last one
-    const room = C - 4, wide = (xs: Row[]) => xs.reduce((w, x) => w + width(x) + 1, -1), beside = len(status) && len(status) <= 28 ? len(status) + 2 : 0
+    const room = C - 2, wide = (xs: Row[]) => xs.reduce((w, x) => w + width(x) + 1, -1), beside = len(status) && len(status) <= 28 ? len(status) + 2 : 0
     let k = on.length
     while (k > 0 && wide([...adds, ...feeds.slice(0, k), ...(k < on.length ? [flip('...', '')] : []), ...again]) > room - beside) k--
-    const more = k < on.length, rows: Row[] = [[...sp(2)]], places = new Map<string, { x: number; w: number }>()
+    const more = k < on.length, rows: Row[] = [[...sp(1)]], places = new Map<string, { x: number; w: number }>()
     for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('...LESS', 'Fewer feeds'), ...again] : [...adds, ...feeds.slice(0, k), ...(more ? [(on.slice(k).some(f => syncs.has(f.feed)) ? wetBtn : on.slice(k).some(bad) ? badBtn : (r: Row) => r)(flip('...', 'All feeds'))] : []), ...again]) {
       const last = rows[rows.length - 1]!
-      if (width(last) > 2 && width(last) + 1 + width(b) > C - 2) rows.push([...sp(2), ...b]); else last.push(...(width(last) > 2 ? sp(1) : []), ...b)
+      if (width(last) > 1 && width(last) + 1 + width(b) > C - 1) rows.push([...sp(1), ...b]); else last.push(...(width(last) > 1 ? sp(1) : []), ...b)
       places.set(b.find(x => x.k)?.k ?? '', { x: width(rows[rows.length - 1]!) - width(b), w: width(b) })
     }
     // the status comes after them all, at the right: on a row of its own when theirs has no room for it
     if (status) {
       const said = g(clip(status, room), first && broke && !making ? K.alert : K.dim), last = rows[rows.length - 1]!
-      const own = width(last) + 2 + width(said) > C - 2, S = Math.max(2, Math.min(12, Math.floor((room - width(last) - width(said) - 4) / 4) - 1))
+      const own = width(last) + 2 + width(said) > C - 1, S = Math.max(2, Math.min(12, Math.floor((room - width(last) - width(said) - 4) / 4) - 1))
       if (first && making && !own) last.push(...sp(2), ...[0, 1, 2, 3].flatMap(i => [...progress(S, ph > i ? 1 : ph === i ? (cur?.pct ?? 0) : 0, tick, ph === i), ...sp(1)]))
-      rows[own ? rows.push([]) - 1 : rows.length - 1] = right(own ? [] : last, [...said, ...sp(2)], C)
+      rows[own ? rows.push([]) - 1 : rows.length - 1] = right(own ? [] : last, [...said, ...sp(1)], C)
     }
     // each feed being read rains on the map from its own button, one behind ... from there; not while goals are written
-    const gone = places.get('home-feeds') ?? { x: 2, w: Math.max(4, C - 4) }
+    const gone = places.get('home-feeds') ?? { x: 1, w: Math.max(4, C - 2) }
     rainFrom([...syncs].map(id => ({ id, ...(places.get(`home-feed-${id}`) ?? gone) })), now)
     const base = out.length + 3, top = out.length
     // ADD FEED's box takes the feeds' whole place, until it is closed; before joining, a feed's own box opens under them
@@ -3859,9 +3859,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       }
       const dx = Math.ceil(W / 4), dy = Math.ceil(H / 4)
       // the map's own row stands above the feeds, so what falls from them falls on the map
-      out.splice(top, 0, [], mapRow(W, 2, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
+      out.splice(top, 0, [], mapRow(W, 1, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
         left: map.w > W && v.x > 0 && move(-dx, 0), up: map.h > H && v.y > 0 && move(0, -dy), down: map.h > H && v.y < map.h - H && move(0, dy), right: map.w > W && v.x < map.w - W && move(dx, 0) },
-        [...(W < 60 ? [] : work), ...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)]))
+        [...(W < 60 ? [] : work), ...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)], 1))
       const seen = new Map<string, { y: GoalInfo; n: string }>(), lights = new Map<GoalInfo, (n: string) => string>()
       const now0 = windowOf(map, W, H, v), view = `${W}:${H}:${z0}:${JSON.stringify(a.homeAt ?? null)}`
       if (REDO && !REDO.saved) REDO.was = { cells: now0, view, corner: cornerOf(map, W, H, v) }
@@ -4105,8 +4105,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     return rows
   }
   // ADD FEED on GitHub: the repositories to pick from, then the one picked with its goal, its trust and CONNECT
+  // set-up's own boxes keep their inset; on Home these reach the same edges as every other box
+  const addSize: PanelSize = setupDone ? 'screen' : 'content'
   const githubBox = (gh: NonNullable<App['github']>): Row[] => {
-    const inner = panelW(C, 'content') - 2, rows: Row[] = [[]], REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
+    const inner = panelW(C, addSize) - 2, rows: Row[] = [[]], REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
     if (gh.pick) {
       const back = () => a.busy ? Promise.resolve() : openGithub($)
       rows.push(...ptext(gh.pick, inner, K.bright, true), ...ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dim),
@@ -4128,20 +4130,20 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       if (found.length > 12) rows.push([...sp(2), ...g(`${found.length - 12} more: type to find one.`, K.dark)])
       rows.push([])
     }
-    return panel(C, 'content', rows, K.line, g(' ADD GITHUB ISSUES ', K.bright, true), !setupDone ? undefined : xBtn('repo-close', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFeed: false, addFilter: '', addTrust: null }) }))
+    return panel(C, addSize, rows, K.line, g(' ADD GITHUB ISSUES ', K.bright, true), !setupDone ? undefined : xBtn('repo-close', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFeed: false, addFilter: '', addTrust: null }) }))
   }
   // choosing a feed, the same on the way in, over Home's map and on a face's FEEDS: every feed there is, each with
   // what to press; then, for the one chosen, how far agents may go with it
   const chooser = (): Row[] => {
     if (a.github?.open) return githubBox(a.github)
-    const w = panelW(C, 'content'), inner = w - 2, first = !setupDone
+    const w = panelW(C, addSize), inner = w - 2, first = !setupDone
     const shut = first ? undefined : xBtn('add-close', async () => { await set($, { addFeed: false, addFilter: '', addPick: null, addTrust: null }) })
     const con = (a.connectors ?? []).find(x => `connector:${x.server}` === a.addPick), own = con ? undefined : a.feeds.find(f => f.feed === a.addPick)
     if (con || own) {
       const id = a.addPick!, ours = con && a.feeds.find(f => f.feed === TAKES_OVER[con.server] && f.status !== 'new' && f.status !== 'skipped')
       const kind = con ? (MAIL.test(id) ? 'send' : 'read') : (own!.modes ?? []).length > 1 ? 'send' : 'read'
       const back = async () => { await set($, { addPick: null, addTrust: null }) }
-      return panel(C, 'content', [[], [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)],
+      return panel(C, addSize, [[], [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)],
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : []), [],
         ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), [],
         pbtns([], [...(first ? [] : [...muted('feed-back', 'Back', back), ...sp(2)]), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
@@ -4159,7 +4161,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const gh = a.github && hit('github issues') ? a.github : null, theirs = (a.connectors ?? []).filter(x => hit(x.name))
     const setup = (k: string, title: string, why: string) => btn(k, 'Set up', false, () => fillChat($, { text: `Help me set up the ${title} feed on this machine. hwai says: ${why} Follow the Headwaters skill's references/feeds.md (Setting a feed up).` }))
     const head = (t: string): Row[] => [[], [...sp(1), ...g(t, K.bright, true)]], none = (t: string): Row => [...sp(3), ...g(t, K.dark)]
-    return panel(C, 'content', [[], [...sp(1), ...g('⌕ ', K.dim), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Search feeds, connectors and plugins', w: inner - 4,
+    return panel(C, addSize, [[], [...sp(1), ...g('⌕ ', K.dim), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Search feeds, connectors and plugins', w: inner - 4,
         change: async (v: string) => { await set($, { addFilter: v }) }, submit: () => undefined } }],
       ...head('BUILT BY HEADWATERS'),
       ...built.map(f => row(f.title, f.blurb, isOn(f) ? [] : f.problem ? setup(`setup-${f.feed}`, f.title, f.problem) : use(f.feed, f.title), isOn(f))),
@@ -5730,8 +5732,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         if (ta.busy) rows.push([], [...sp(1), ...g(`◷ ${ta.busy}`, K.dim)])
         if (ta.error) rows.push([], ...ptext(ta.error, C - 8, K.alert).map(r => [...sp(1), ...r]))
         if (ta.note) rows.push([], ...ptext(ta.note, C - 8, K.dim).map(r => [...sp(1), ...r]))
-        out.push([], ...panel(C, 'content', [[], ...rows, []], K.line, g(' JOIN WITH CODE ', K.bright, true), xBtn('team-join-close', async () => { DRAFT.delete(jk); await set($, { teamAct: null }) })))
-      } else { out.push([], [...sp(4), ...invBtn, ...muted('team-join', 'Join with code', async () => { await set($, { teamAct: { id: '', open: true } }) })]); invPlaced = true }
+        out.push([], ...panel(C, 'screen', [[], ...rows, []], K.line, g(' JOIN WITH CODE ', K.bright, true), xBtn('team-join-close', async () => { DRAFT.delete(jk); await set($, { teamAct: null }) })))
+      } else { out.push([], [...sp(3), ...invBtn, ...muted('team-join', 'Join with code', async () => { await set($, { teamAct: { id: '', open: true } }) })]); invPlaced = true }
     }
     if (invBtn.length && !invPlaced) out.push([], [...sp(4), ...invBtn])
     if (!ts) out.push([], [...sp(4), ...g('Loading your teams…', K.dark)])

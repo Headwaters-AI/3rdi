@@ -251,7 +251,7 @@ test('what a sync does is said at the right, after every feed; the figure beside
   const running = names.map((t, i) => feed(t, i < 2 ? { status: 'running' } : {}))
   for (const [cols, homeFeeds] of [[108, false], [70, false], [70, true], [52, true]] as const) {
     const p = await page(at({ feeds: running, homeFeeds }), cols), said = 'syncing 2', y = line(p, said), l = p.split('\n')[y]!
-    expect([...l.trimEnd()].length).toBe(cols - 2)
+    expect([...l.trimEnd()].length).toBe(cols - 1)
     const last = p.includes(' ...LESS ') ? ' ...LESS ' : p.includes(' ... ') ? ' ... ' : ' FIGMA ', at_ = line(p, last)
     expect(y > at_ || (y === at_ && l.indexOf(said) > l.indexOf(last))).toBe(true)
     expect(Math.max(...p.split('\n').map(x => [...x].length))).toBeLessThanOrEqual(cols)
@@ -618,3 +618,19 @@ test('while the proposals are first read something yellow stirs where their flow
     expect(none.y).toBe(-1)
   } finally { READING.clear(); NEWEST.delete('fs_h') }
 })
+
+test('what stands above the map starts and ends where the boxes do; FILTER stands over the titles of the boxes', async () => {
+  clearWeather()
+  const edge = (l: string) => [l.search(/\S/), [...l.trimEnd()].length]
+  for (const cols of [80, 108]) {
+    const box = edge((await page(at(), cols)).split('\n').find(l => l.includes('╔'))!)
+    const rows = spansAt(await rowsOf(at(), cols)), got = ['home-zoom-in', 'home-add-feed'].map(k => rows.find(r => r.some(x => x.k === k))!)
+    // a button's own ground is its edge
+    const n = (xs: any[]) => xs.reduce((k: number, x: any) => k + [...x.t].length, 0)
+    for (const r of got) expect([n(r.slice(0, r.findIndex(x => x.bg))), n(r) - n(r.slice(-1).filter(x => !x.t.trim()))]).toEqual(box)
+    expect(edge((await page(at({ addFeed: true }), cols)).split('\n').find(l => l.includes('╔═ ADD FEED'))!)).toEqual(box)
+    const faces = (await page(at({ filter: 'faces' }), cols)).split('\n')
+    expect(faces.find(l => l.includes('FILTER'))!.indexOf('FILTER')).toBe(faces.find(l => l.includes('╔'))!.indexOf('~me'))
+  }
+})
+const spansAt = (rs: any[]): any[][] => rs.map(r => r.filter((x: any) => !x.block && !x.reveals && !x.input))
