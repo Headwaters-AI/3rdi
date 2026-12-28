@@ -276,5 +276,6 @@ test('MY ACCOUNT: the box says how the plan stands, in words', async () => {
   for (const [sub, say] of [[{ status: 'active' }, 'plan active'], [{ status: 'past_due' }, 'plan past due'], [{ status: 'active', cancel_at_period_end: true }, 'plan ends']] as const) {
     const a = acct('pro', true); Object.assign(a.account.sub, sub)
     expect((await lines(a)).t.find((l: string) => l.includes(' PRO '))).toContain(say)
+    expect((await lines(a)).t.some((l: string) => /USAGE  since/.test(l))).toBe(true)
   }
 })

@@ -3278,7 +3278,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       pbtns([], [...muted('repo-no', 'No thanks', () => repoAnswer($, c, false)), ...sp(2), ...btn('repo-yes', 'Connect', true, () => repoAnswer($, c, true))], inner)],
       K.line, g(' REPOSITORY ', K.bright, true)))
   }
-  const sect = (t: string, rt: Row = []) => { out.push([], [], right([...sp(3), ...g(t, K.bright, true)], [...rt, ...sp(3)], C), []) }
+  const sect = (t: string, rt: Row = [], beside: Row = []) => { out.push([], [], right([...sp(3), ...g(t, K.bright, true), ...sp(2), ...beside], [...rt, ...sp(3)], C), []) }
   // a setting: its On/Off button, its name, and what it does, wrapped under itself
   const optRow = (lead: Row, label: string, hint: string, end: Row = []) => {
     const head: Row = [...sp(3), ...lead, ...sp(2), ...g(label.padEnd(15), K.text)]
@@ -5374,7 +5374,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       if (!direct) out.push([...sp(3), ...g('* choices/decisions only', K.dark)])
       // this month's usage, and what the account holds
       const t = (d.usage?.totals ?? {}) as Record<string, number>
-      sect('USAGE', g(`since ${day(d.from)}`, K.dim))
+      sect('USAGE', [], g(`since ${day(d.from)}`, K.dim))
       out.push([...sp(3), ...g(`$${Number(t.total_cost_usd ?? 0).toFixed(2)} spent · ${Number(t.request_count ?? 0).toLocaleString('en-US')} requests · ${tok(Number(t.input_tokens ?? 0))} in / ${tok(Number(t.output_tokens ?? 0))} out`, K.text)])
       out.push([], [...sp(3), ...g(`${a.faces.length} face${a.faces.length === 1 ? '' : 's'} · ${a.faces.filter(f => f.stateId).length} state${a.faces.filter(f => f.stateId).length === 1 ? '' : 's'}`, K.dim)])
     }
