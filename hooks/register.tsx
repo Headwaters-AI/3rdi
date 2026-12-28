@@ -8,7 +8,7 @@ import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDed
 import { checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
 import { chatOf, heard, rested } from './chat'
-import { heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
+import { heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, type Ctx, type Row } from './app'
 import { askPage, opening, playing, replay, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -177,10 +177,11 @@ export const register: Register = on => {
     // together (onTheClock)
     const FIVE = 5 * 60_000
     $.clock.after(FIVE - (Date.now() % FIVE) + 5_000, () => { tick(); $.clock.every(FIVE, tick) })
-    let beat = 0
+    let moved = 0
     $.clock.every(Math.round(ANIM_MS / 3), () => {
-      if (!animOn) return
-      if (++beat % 3 === 0) void update($, anim, n => n + 1)
+      if (!animOn || appOn && rests()) return
+      const now = Date.now()
+      if (now - moved > ANIM_MS * 0.9) { moved = now; void update($, anim, n => n + 1) }
       else if ((appOn ? lively() : playing()) && !typingNow()) void update($, fast, n => n + 1)
     })
     // while the person types in a text box the check waits: its updates, landing mid-typing, sent the keys to the chat
@@ -498,8 +499,11 @@ export const register: Register = on => {
     const size = `${cols}:${e.viewport?.rows ?? 0}`
     const writing = !!HELD && rows < HELD.rows && !!(await $.prompt.read().catch(() => null))?.text
     HELD = heldRows(HELD, size, rows, writing)
+    const began = performance.now()
     const page = await drawApp($, ctxOf(logout, focusTo, async () => { await update($, ringOn, () => null) }), cols, who, await read($, anim), rows, Date.now(), HELD.rows)
     void fitEditor($, page.length, rows).catch(() => undefined)
-    return drawn('page-app', page)
+    const tree = drawn('page-app', page)
+    drew(began)
+    return tree
   })
 }

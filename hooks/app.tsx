@@ -14,7 +14,7 @@ import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
 import { isAir } from './sky'
 import { actsOf, chatOf, chatting, chatWord, closeChat, failedIn, openChat, proposedIn } from './chat'
-import { became, GROUND, growing, leftFrom, petals, standsAt, tend } from './flowers'
+import { type Petal, became, GROUND, growing, leftFrom, petals, standsAt, tend } from './flowers'
 import { alongAt, breath, flightMs, glowOf, landOn, mix, BITE_MS, rainFrom, raining, SPREAD_MS, typed, wayTo, wetAir, wetCells, WET, type Bite, type Spot } from './weather'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
@@ -501,6 +501,10 @@ let REDO: Redo | null = null
 export const redone = (ok: boolean) => { if (!ok) { if (FLIGHT?.goal === 'redo') FLIGHT = null; REDO = null } else if (REDO) REDO.saved = true }
 /** does Home's map move now more than its ghosts do: it is then drawn more often */
 export const lively = (now = Date.now()): boolean => now - DRAWN_AT < 1000 && (raining(now) || growing(now) || !!FLIGHT || !!REDO || BUILDS.length > 0)
+// the app is never drawn back to back: a press waits for the drawing to end, and one drawn without a pause never hears it
+let RESTS_TILL = 0
+export const drew = (began: number, now = performance.now()) => { RESTS_TILL = now + 3 * (now - began) }
+export const rests = (now = performance.now()): boolean => now < RESTS_TILL
 let DRAWN_AT = 0                                      // when Home was last drawn: on any other page nothing is drawn faster
 // a drawn map without its empty rows above and below
 const trimmed = (lines: ReturnType<typeof drawBlocks>['lines']) => {
@@ -3915,16 +3919,27 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       out.push(...drawn.slice(0, shown), ...Array.from({ length: GROUND }, (_, i) => sky(0, shown + i, W)))
       // as many lines as the note has, and the blank one after it
       const most = slot.length + (box1.length ? 1 : 0), says = (text: string, mark: Row): Row[] => {
+        const key = JSON.stringify([W, most, slot.length, text, mark, K.bright]), had = SAID.get(key)
+        if (had) return had
         const ls = wrap(text, Math.min(104, W - 8)), cut = ls.length > most ? [...ls.slice(0, most - 1), clip(ls.slice(most - 1).join(' '), Math.min(104, W - 8))] : ls
-        return Array.from({ length: Math.max(slot.length, cut.length) }, (_, i) => cut[i] === undefined ? [] : mid([...(i ? [] : mark), ...g(cut[i]!, K.bright, true)], W))
+        const made = Array.from({ length: Math.max(slot.length, cut.length) }, (_, i) => cut[i] === undefined ? [] : mid([...(i ? [] : mark), ...g(cut[i]!, K.bright, true)], W))
+        if (SAID.size > 1000) SAID.clear()
+        SAID.set(key, made)
+        return made
       }
       low[0] = [{ t: '', reveals: [...seen].map(([scope, { y, n }]) => { const p = y.nodes.find(q => q.number === n); return { scope, w: W, rows: says(`${n} ${p?.key ?? y.key}`, p ? markOf(p) : []) } }).concat(waits.map(x => ({ scope: `fl-${x.id}`, w: W, rows: says(`${x.eyebrow}: ${x.line}`, []) }))) }, ...low[0]!]
     }
     // the flowers, over their ground
     const m0 = out.length, of = new Map(waits.map(x => [x.id, x]))
-    for (const p of petals(now)) {
+    // (dots side by side are one piece: each piece is a button, and buttons are what a redraw costs most)
+    const runs: (Petal & { end: number })[] = []
+    for (const p of petals(now).filter(q => q.x >= 0 && q.x < W).sort((q, z) => q.row - z.row || q.x - z.x)) {
+      const l = runs[runs.length - 1]
+      if (l && l.row === p.row && l.end === p.x && l.id === p.id && l.color === p.color && !!l.bold === !!p.bold) { l.ch += p.ch; l.end++ } else runs.push({ ...p, end: p.x + 1 })
+    }
+    for (const p of runs) {
       const y = m0 - GROUND + p.row, x = p.there && !holds && !firsts.length ? of.get(p.id) : undefined
-      if (y >= 0 && p.x >= 0 && p.x < W) out[y] = overAt(out[y]!, p.x, [{ t: p.ch, fg: p.color, b: p.bold, ...(x ? { k: `fl-${p.id}-${p.row}-${p.x}`, name: `${x.eyebrow}: ${x.line}`, on: bring(p.id), scope: `fl-${p.id}`, lit: { fg: K.white } } : {}) }])
+      if (y >= 0) out[y] = overAt(out[y]!, p.x, [{ t: p.ch, fg: p.color, b: p.bold, ...(x ? { k: `fl-${p.id}-${p.row}-${p.x}`, name: `${x.eyebrow}: ${x.line}`, on: bring(p.id), scope: `fl-${p.id}`, lit: { fg: K.white } } : {}) }])
     }
     out.push([], ...low)
     // the stem of the one in the box runs down into it, behind the words on its way
@@ -5948,6 +5963,18 @@ export async function cancelEdit($: Api) {
   if (!(await read($, app)).editing) return false
   await set($, { editing: null }); return true
 }
+// what shows under the pointer: words alone, the same at every redraw, so they are wrapped and painted once
+const SAID = new Map<string, Row[]>()
+const PAINTED = new WeakMap<Row[], { box: unknown; kids: unknown }>()
+const paintOnce = (ui: any, rows: Row[], cols: number, ring: string | null, focused: boolean): unknown => {
+  if (rows.some(r => r.some(x => x.k || x.input || x.block || x.reveals))) return paint(ui, rows, cols, ring, focused)
+  const had = PAINTED.get(rows)
+  if (had && had.box === ui.Box) return had.kids
+  const kids = paint(ui, rows, cols, ring, focused)
+  PAINTED.set(rows, { box: ui.Box, kids })
+  return kids
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = null, paneFocused = true) => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { Box, Text, Button, Input } = ui as Record<string, any>
@@ -6000,7 +6027,7 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
       } else if (s.reveals) {
         flush()
         for (const [j, rv] of s.reveals.entries()) late.push(<Box key={`rv${j}`} position="absolute" left={x} top={0} width={rv.w} height={rv.rows.length}
-          display="none" flexDirection="column" backgroundColor={K.bg} hover={{ scope: sid(rv.scope), display: 'flex' }}>{paint(ui, rv.rows, rv.w, ring, paneFocused)}</Box>)
+          display="none" flexDirection="column" backgroundColor={K.bg} hover={{ scope: sid(rv.scope), display: 'flex' }}>{paintOnce(ui, rv.rows, rv.w, ring, paneFocused) as never}</Box>)
       } else if (s.t) run.push(s)
       x += s.input ? s.input.w : s.block ? s.block.w : len(s.t)
     }

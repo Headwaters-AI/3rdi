@@ -9,6 +9,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - ACCEPT sends the ghost off from its flower. Once you answer, the flower wilts and goes.
 - CHAT on a proposal reads CHATTING while you talk about it, and its ghost moves through the word while your agent works. Under the pointer it is END CHAT, which leaves the proposal as it is.
 - What your agent does to a proposal in the chat shows on Home at once: new words appear in its box, and when you tell it to accept or reject, the ghost or the wilting flower shows it. Other changes it makes to your map send a ghost from CHAT.
+- Buttons hear you while the map moves. Rain or a ghost on its way could keep Home drawing without a pause, and a click was lost. A redraw now takes less than half the time, with a pause after each.
 - An UNBLOCK box has a yellow CHAT in place of its UNBLOCK button. Once the step is settled in the chat, the ghost goes from the button to the step.
 
 ## 0.20.6

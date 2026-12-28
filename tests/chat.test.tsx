@@ -1,8 +1,9 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
 import { clearGarden, standsAt } from '../hooks/flowers'
+import { draw as drawMap } from '../hooks/blocks'
 import { actsOf, chatOf, chatWord, closeChat, commandsIn, failedIn, heard, proposedIn, rested } from '../hooks/chat'
-import { APP0, AT_BOTTOM, doneInChat, draw, goalsOf, lively } from '../hooks/app'
+import { APP0, AT_BOTTOM, doneInChat, draw, drew, goalsOf, lively, rests } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -145,4 +146,14 @@ test('UNBLOCK: its CHAT is yellow; unblocked in the chat, the ghost goes from it
   expect([mid.findIndex((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === '#c8ff37')) >= row - 3, flat(mid).includes('Choose the oven'), flat(mid).includes('   CHATTING ')]).toEqual([true, true, true])
   for (let k = 1; k < 60; k++) await s.see(t + k * 300)
   expect((await s.text(t + 20_000)).includes('Choose the oven')).toBe(false)
+})
+
+test('a redraw leaves room for a press: a pause after each, longer than it took', () => {
+  drew(1000, 1060); expect([rests(1061), rests(1239), rests(1241)]).toEqual([true, true, false])
+})
+test('at the next tick only the rows a ghost is on are made again; a flower is a few pieces, not one for each dot', async () => {
+  const y = goalsOf('fs_h', items)[0]!, lines = [0, 2, 4, 6].map(tick => drawMap(y.nodes, 60, 24, { tick }).lines), kept = lines[0]!.filter((l, i) => lines.every(q => q[i] === l)).length
+  expect([kept >= 16, kept < 24]).toEqual([true, true])
+  const s = await stage(ONE), fl = spans(await s.see()).filter(x => x.k?.startsWith('fl-prp:prp_1'))
+  expect([fl.length > 0 && fl.length <= 10, fl.some(x => [...x.t].length > 1)]).toEqual([true, true])
 })
