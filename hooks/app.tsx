@@ -1314,7 +1314,23 @@ async function setAccount($: Api, c: Ctx, f: FeedRow, id: string, on: boolean) {
   UPLOADS.delete(keyOf(at.face, f.feed))
   await mark(on)
   const r = await hwai($, ['feed:accounts', f.feed, on ? '--add' : '--remove', id, '--face', at.face])
-  if (!r.ok) { await mark(!on); await set($, { error: r.error }) }
+  if (!r.ok) { await mark(!on); await set($, { error: r.error }); return }
+  if (!on) await countTexts($, at, f.feed)
+}
+// what each account left out had brought in, and is still on the face
+async function countTexts($: Api, at: At, feed: string, more: string[] = []) {
+  const r = await hwai($, ['feed:accounts', feed, '--texts', ...more, '--face', at.face], 120_000)
+  const xs = r.data?.accounts as FeedRow['accounts']
+  if (r.ok && xs) await setRows($, at.face, rows => rows.map(x => x.feed === feed ? { ...x, accounts: xs } : x))
+  return r
+}
+/** DELETE under an account left out: its texts go from the face, for good */
+async function forgetAccount($: Api, c: Ctx, feed: string, id: string) {
+  const at = await atFace($)
+  await set($, { forget: null, busy: 'Deleting…', error: null })
+  const r = await countTexts($, at, feed, ['--forget', id])
+  await set($, { busy: null, error: r.ok ? null : r.error })
+  if (r.ok) await loadSources($, c)
 }
 const FOLDER_HINT: Record<string, string> = {
   read: 'Agents only read it.',
@@ -3754,9 +3770,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         : [...sp(1 + lead.length), ...r])
     })
   // the accounts of a feed that holds several, a line each, ticked when it is read; nothing for a feed with only one
-  const accountLines = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown): Row[] => (xs ?? []).length < 2 ? [] : [[],
+  const accountLines = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: NonNullable<FeedRow['accounts']>[number]) => Row[]): Row[] => (xs ?? []).length < 2 ? [] : [[],
     [...sp(1), ...g('ACCOUNTS', K.text, true)], ...xs!.map((x): Row => [...sp(1),
-      { t: `${x.read ? '✓' : ' '} ${clip(x.name, inner - 5)}`, fg: x.read ? K.bright : K.dim, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) }])]
+      { t: `${x.read ? '✓' : ' '} ${clip(x.name, inner - 5)}`, fg: x.read ? K.bright : K.dim, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) }]).flatMap((r, i) => [r, ...(under?.(xs![i]!) ?? [])])]
   // the goal a repository is for, a line each: none (each piece goes where it belongs), then the open face's
   // goals and those of its teams
   const goalLines = (key: string, now: { key: string; state: string } | null, inner: number, pick: (x: { key: string; state: string } | null) => unknown): Row[] => {
@@ -3832,7 +3848,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const trustNow = trustOf(goalsNow, modeNow, modesAll)
     const trustKind = fo || f.feed === 'files' ? 'files' : modesAll.length > 1 || MAIL.test(f.feed) ? 'send' : 'read'
     const gearTxt = ` ${COG} ${setOpen ? '✕' : TRUST_MARK[trustNow]} `
-    const gearGo = async () => { await set($, { modePick: setOpen ? null : key }) }
+    const gearGo = async () => { await set($, { modePick: setOpen ? null : key, forget: null }); if (!setOpen && f.accounts?.some(x => !x.read)) await countTexts($, await atFace($), f.feed) }
     const gear: Row = busyNow ? [] : [...sp(2), ...(setOpen
       ? [{ t: gearTxt, fg: K.bg, bg: K.text, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
       : link(`feed-set-${key}`, gearTxt, K.text, gearGo, true))]
@@ -3861,7 +3877,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...EVERY.flatMap(n => [...btn(`every-${key}-${n}`, `${n === everyNow ? '●' : '○'} ${everyWord(n)}`, false, async () => { if (n !== everyNow) await setEvery($, c, f.feed, n) }, undefined, true), ...sp(1)])]
     const modeRows: Row[] = a.modePick === key && !busyNow ? [[],
       [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustRows,
-      ...(fo ? [] : accountLines(key, f.accounts, inner, (id, on) => setAccount($, c, f, id, on))),
+      ...(fo ? [] : accountLines(key, f.accounts, inner, (id, on) => setAccount($, c, f, id, on), x => {
+        if (x.read || !x.texts) return []
+        const k = `${f.feed} ${x.id}`, n = plural(x.texts, 'text'), to = async (v: string | null) => { await set($, { forget: v }) }
+        return a.forget === k ? [...ptext(`Delete ${n} from your face for good? This cannot be undone.`, inner - 3, K.text).map((r): Row => [...sp(3), ...r]),
+          [...sp(3), ...muted(`forget-no-${key}`, 'Cancel', () => to(null)), ...sp(2), ...btn(`forget-yes-${key}`, `Delete ${n}`, false, () => forgetAccount($, c, f.feed, x.id), undefined, false, K.ink, K.wait)]]
+          : [[...sp(3), ...g(`${n} from it ${x.texts === 1 ? 'is' : 'are'} still on your face. `, K.dim), ...muted(`forget-${key}-${x.id}`, 'Delete', () => to(k))]]
+      })),
       ...(everyRow.length ? [[] as Row, everyRow] : []),
       ...(repo ? [[], [...sp(1), ...label('GOAL')], ...goalLines(key, f.goal ?? null, inner, x => setRepoGoal($, c, f.feed, x))] : []),
       [], [...sp(1), ...muted(`disc-${key}`, 'Disconnect', drop)], []] : []

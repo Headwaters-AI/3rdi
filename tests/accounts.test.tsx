@@ -56,10 +56,27 @@ test("a feed's settings tick and untick its accounts, between TRUST LEVEL and SY
   const t = flat(await see($))
   expect(t.indexOf('TRUST LEVEL') < t.indexOf('ACCOUNTS') && t.indexOf('ACCOUNTS') < t.indexOf('SYNC EVERY') && t.includes('ACCOUNTS')).toBe(true)
   await press($, 'acct-mail-ada@work.example')
-  expect(w.calls).toEqual(['feed:accounts mail --remove ada@work.example --face me --json'])
+  expect(w.calls).toEqual(['feed:accounts mail --remove ada@work.example --face me --json', 'feed:accounts mail --texts --face me --json'])
   expect(a().feeds[0].accounts.map((x: any) => x.read)).toEqual([false, true])
   // one that could not be saved is shown as it was
   w.fails = { 'feed:accounts': 'The server did not answer.' }
   await press($, 'acct-mail-ada@work.example')
   expect([a().feeds[0].accounts[0].read, a().error]).toEqual([false, 'The server did not answer.'])
+})
+test('an account left out says what it had brought in; DELETE asks once more, then deletes only that', async () => {
+  const on = { ...mail, status: 'done', phase: 3, goals: 'settle', mode: 'read', every: 14400 }
+  const out = [{ ...mail.accounts[0], read: false, texts: 2 }, mail.accounts[1]]
+  const { w, $, a } = world({ page: 'home', stage: 4, openFace: 'me', filter: 'faces', faceTab: 'feeds', stateId: 'fs_s', feeds: [on], feedsLoaded: true, faces: me([]), modePick: 'mail', face: { specialty: '', description: '', attributes: {} } }, { 'feed:accounts': { accounts: out } })
+  await press($, 'acct-mail-ada@work.example')
+  expect(flat(await see($)).includes('2 texts from it are still on your face.')).toBe(true)
+  const asked = () => w.calls.filter(x => x.includes('--forget'))
+  await press($, 'forget-mail-ada@work.example')
+  expect([asked().length, flat(await see($)).includes('for good? This cannot be undone.')]).toEqual([0, true])
+  await press($, 'forget-no-mail')
+  expect([asked().length, a().forget]).toEqual([0, null])
+  await press($, 'forget-mail-ada@work.example')
+  w.said['feed:accounts'] = { accounts: [{ ...out[0], texts: 0 }, out[1]], forgot: 2 }
+  await press($, 'forget-yes-mail')
+  expect(asked()).toEqual(['feed:accounts mail --texts --forget ada@work.example --face me --json'])
+  expect(flat(await see($)).includes('still on your face')).toBe(false)
 })
