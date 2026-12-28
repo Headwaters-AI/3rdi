@@ -329,6 +329,17 @@ export const askBox = (title: string, body: Row[], w: number, close: Row = []): 
   const top: Row = close.length ? [...g(`╔${'═'.repeat(inner - 1 - width(close))}`, K.wait, false, K.bg), ...close, ...g('═╗', K.wait, false, K.bg)] : edge('╔', '╗')
   return [top, line([]), ...evenly(title, inner - 8, 12).map(l => line(mid(g(l, K.white, true), inner))), line([]), ...body.map(line), line([]), edge('╚', '╝')]
 }
+/** above the prompt instead of beside the chat: what moves it there. `narrow`: only a wider window will */
+export const sidePage = (cols: number, rows: number, at: { narrow: boolean; dock?: string | null }, move: () => unknown, stay: () => unknown): Row[] => {
+  const w = Math.min(cols - 2, 62), lines = (t: string) => evenly(t, w - 8).map(l => mid(g(l, K.text), w - 2))
+  const no = muted('side-no', 'Not now', stay)
+  const [says, buttons] = at.dock === 'failed' ? ['It did not move this time. Your agent is looking into it, in the chat.', no] as const
+    : at.narrow ? ['Make this window wider and it moves to the right by itself.', no] as const
+    : ['One press moves it to the right. Claude Code restarts itself and keeps your conversation.',
+      at.dock === 'moving' ? g(' MOVING… ', K.dim) : [...no, ...sp(3), ...btn('side-move', '  Move it  ', true, move, 'Move it')]] as const
+  const box = askBox('3rdI works best beside your chat.', [...lines(says), [], mid(buttons, w - 2)], w), x = Math.floor((cols - w) / 2)
+  return [...Array.from({ length: Math.max(0, Math.floor((rows - box.length) / 2)) }, (): Row => []), ...box.map((b): Row => [...sp(x), ...b])]
+}
 export const TAGLINE = ['Give your agents', 'causal reasoning, taste, judgment.', 'You set the goals.']
 /** the lines under the first screen's map: the tagline, a message, the buttons, and the space around them */
 const FOOT = TAGLINE.length + 4
@@ -374,7 +385,7 @@ export type Now = {
   reading: string | null; from: string | null
   /** agents at work, whether one has finished here, whether ~me is being compiled */
   failed: string | null   // a feed that could not be read
-  work: number; looking: boolean; begun: boolean; compiling: boolean
+  work: number; mapping: boolean; looking: boolean; begun: boolean; compiling: boolean
   /** the goal a never-paid account works on; undefined once it has paid */
   working?: string | null
 }
@@ -394,6 +405,7 @@ export const homeNote = (n: Now): string | null => {
   if (e === 'TASK' && n.paid && n.working) return `Your agent can move a second goal at the same time: ${n.e!.change?.goal ?? ''}.`
   if (n.work && (early || n.working !== undefined)) return `${AGENT} Your agent is on it. Watch it work on your map.`
   if (e === 'TASK' && (early || n.working !== undefined)) return 'Your agent identified a task it can do for you.'
-  if (!n.e && early && n.looking) return 'This is your map, and it is all real. Your agent is looking for its first move.'
+  if (!n.e && early && n.mapping) return 'An agent is mapping your goal.'
+  if (!n.e && early && n.looking) return 'An agent is identifying what it can do for you.'
   return null
 }

@@ -7,16 +7,22 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
   status: 'new' | 'skipped' | 'connected' | 'running' | 'paused' | 'done' | 'disabled' | 'error'; phase: number; pct: number; note: string
   /** the note says something the person pressed did not work: shown as an error, until dismissed or the next note */
   failed?: boolean
+  /** the read worked, and what it brought could not be turned into goals */
+  unwritten?: boolean
   /** findings the last sync wrote to the state, for the goal step's note */
   found?: number
   /** what this sync has found so far, in words: shown until the goals made from it are there */
   bears?: string
   /** the same, kept when the feeds are read again: which boxes show the goal step */
   hits?: number
+  /** when the sync now running began */
+  since?: number
   /** connected, and its sync is due: the background check pulls it */
   due?: boolean
   /** what agents may do with it on this machine (read, drafts, full), and what it can be */
   mode?: string; modes?: string[]
+  /** the accounts it holds on this computer, for a feed with several, and whether it reads each (hwai feed:accounts) */
+  accounts?: { id: string; name: string; read: boolean; texts?: number }[]   // texts: what one left out had brought in, still on the face
   /** what agents may do to the goals with what it shows: ask, settle or edit (hwai feed:goals) */
   goals?: string
   /** how often it is synced, in seconds (its premise's TTL; hwai feed:every) */
@@ -118,6 +124,8 @@ export type App = {
   join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null; /** the plan the account is on once paid, whichever was chosen here */ got?: string } | null
   /** proposed goals rejected in this session; states where an agent has finished a task; ~me's own offer turned down */
   rejected?: number; begun?: string[]; awakenNo?: boolean
+  /** the ~me states whose person is through onboarding (see onboarding() in app.tsx) */
+  onboarded?: string[]
   /** paid for the first time and not yet told so: WELCOME! on Home. `lit`: the button the agent points at (the first of these on the page) */
   welcome?: boolean; lit?: string[] | null
   /** when an agent was sent to look for the first move on ~me's map; 1 once that is over, found or not */
@@ -177,8 +185,8 @@ export type App = {
   addFilter?: string
   // updates (hooks/update.ts): the installed and newest CLI and 3rdI, when they were last checked, the update
   // running, and the versions whose banner was put away with Later
-  /** 3rdI opened above the prompt (Claude Code not in fullscreen): the notice offering to fix it */
-  dock?: 'ask' | 'fixing' | null
+  /** 3rdI opened above the prompt: its move to the side is under way or did not work, or the person wants it where it is */
+  dock?: 'moving' | 'failed' | 'no' | null
   /** the repository this session is in, offered to a goal until answered */
   repo?: { slug: string; dir: string } | null
   /** GitHub, one feed for each repository (github:<owner>/<repo>): what this machine lacks to read it, and the
@@ -190,6 +198,8 @@ export type App = {
   goalTyped?: boolean                  // ADD GOAL's field holds something, so Add is live
   addMode?: string | null              // the mode picked for a feed being connected (before #2578)
   trustPick?: string | null            // the feed (or 'folder') whose trust is being chosen before CONNECT
+  forget?: string | null               // the account whose texts DELETE was pressed for, asked once more: `<feed> <id>`
+  addLeft?: { feed: string; ids: string[] } | null   // the accounts of it not to be read, unticked before it is connected
   addTrust?: string | null             // the trust chosen for it: none, some or full
   folderPick?: string | null           // a folder picked, waiting for its trust and CONNECT
   modePick?: string | null             // the feed whose mode choices are open
@@ -259,6 +269,9 @@ export type App = {
   mappingId?: string | null
   /** goals and questions before the goal agent started, to say what it added */
   mapBase?: { goals: number; asks: number } | null
+  /** whose goals that agent writes, since when, from which feeds (and how much each brought); its status, and when
+   *  to ask again whether to go on waiting */
+  mapFor?: { face: string; sid: string; since: number; feeds: [string, number][]; status?: string; ask?: number } | null
   /** the faces (by alias) whose proposals are shown on Home */
   propsOpen?: string[]
   error: string | null

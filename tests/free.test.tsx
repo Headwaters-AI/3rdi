@@ -83,7 +83,7 @@ test('before joining, a press on the map puts in the chat what CHAT on its page 
   for (const r of [step, blocked]) expect([r.a.open, r.a.openFace, r.a.page]).toEqual([null, null, 'home'])
   // the same words as the page's own CHAT
   const page = await said({ free: false, working: {}, open: { state: 'fs_h', number: '2', key: 'I am strong and rested' }, selected: '2.1' }, x => x.k === 'discuss-premise')
-  expect(page.got).toBe(step.got)
+  expect(step.got.replace("I'm new to 3rdI. ", '')).toBe(page.got)
   // joined, the press opens the page with the step picked
   const paid = await said({ free: false, working: {} }, on('p-fs_h-2.1'))
   expect([paid.a.open?.number, paid.a.selected, paid.got]).toEqual(['2', '2.1', ''])
@@ -96,7 +96,7 @@ test('before joining, a feed opens its own box on Home, above the line', async (
 
 test('after the first goals, no UNBLOCK shows while the first task is looked for; one does once that ends with none', async () => {
   const next = { fs_h: { picks: [{ key: 'the oven is chosen', do: 'Choose the oven', frees: 'It can be ordered.' }], order: [] } }, none = { fs_h: null }
-  const has = async (o: any) => { const t = (await see(at({ working: none, next, ...o }))).s.map(x => x.t ?? '').join(''); return [t.includes('UNBLOCK'), t.includes('Your agent is looking'), t.includes('SPAWN AGENT')] }
+  const has = async (o: any) => { const t = (await see(at({ working: none, next, ...o }))).s.map(x => x.t ?? '').join(''); return [t.includes('UNBLOCK'), t.includes('An agent is identifying'), t.includes('SPAWN AGENT')] }
   NEWEST.set('fs_h', 1 as any)      // the goals were read
   expect(await has({})).toEqual([false, true, false])                       // about to be looked for
   expect(await has({ moved: Date.now() })).toEqual([false, true, false])    // being looked for

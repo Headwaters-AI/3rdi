@@ -2,6 +2,18 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.25.0
+
+Needs hwai 0.3.37.
+
+- Choose which of your mail accounts 3rdI reads: when you connect Apple Mail, and any time in its ⚙︎ settings. An account you add to your Mac later is not read until you tick it. For an account you leave out, DELETE takes away what it had already brought in.
+- A sync that fails tells you, and tells your agent, which looks into it and says what was wrong. A dropped connection is tried again by itself, without sorting everything over.
+- You can open another face while a sync runs, and two sessions no longer read the same feed at once.
+- When writing your goals takes long, 3rdI says so, and you can keep waiting, watch or stop it.
+- Your first goals come sooner: they are written from what the first sync read, with no searching.
+- When 3rdI opens above the prompt, one press moves it beside your chat.
+- While you are getting started there is no update banner, and CHAT gets you to your next step in a few words.
+
 ## 0.24.4
 
 - FACES, and a face's SOURCES, come in pages, with PREV and NEXT when the list is long. An account with hundreds of faces could not open it: the page was too big for the pane, which then went blank.
