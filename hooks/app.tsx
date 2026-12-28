@@ -308,6 +308,8 @@ async function keepFailure($: Api, at: At, feed: string, note: string, drops = 0
  * read (`step` other than 'goals'), or what it brought that could not be turned into goals */
 export async function syncFailed($: Api, x: { at: At; feed: string; step: 'connect' | 'plan' | 'sort' | 'upload' | 'pull' | 'reader' | 'goals'; error: string; tries: number; drops?: number }) {
   if (x.step === 'goals') return setFeed($, x.at, x.feed, { failed: true, unwritten: true, note: x.error })
+  // one that never got as far as a feed of theirs has no row to say it on
+  if (!rowsFor(await read($, app), x.at.face).some(f => f.feed === x.feed)) return
   await keepFailure($, x.at, x.feed, x.error, x.drops)
   await setFeed($, x.at, x.feed, { status: 'error', note: x.error })
 }
@@ -1310,6 +1312,7 @@ async function useConnector($: Api, c: Ctx, server: string) {
   await toHome($, { busy: 'Connecting…', error: null, addTrust: null, addFeed: false, addPick: null })
   const at = await atFace($)
   const r = await hwai($, ['feed:connect', `connector:${server}`, '--face', at.face, '--window', '30d'])
+  if (!r.ok) await syncFailed($, { at, feed: `connector:${server}`, step: 'connect', error: r.error, tries: 1 })
   if (r.ok) await hwai($, ['feed:goals', `connector:${server}`, ['ask', 'settle', 'edit'][i]!])
   const ours = TAKES_OVER[server]
   if (r.ok && ours && a0.feeds.some(f => f.feed === ours && f.status !== 'new' && f.status !== 'skipped')) await disconnect($, c, ours)
@@ -1349,7 +1352,7 @@ async function useRepo($: Api, c: Ctx) {
   const at = await atFace($)
   const r = await hwai($, ['feed:connect', `github:${gh.pick}`, '--face', at.face, '--window', '7d', '--trust', a0.addTrust ?? 'some', ...repoGoalArgs(gh.goal ?? null)], 90_000)
   await set($, { busy: null, error: r.ok ? null : r.error })
-  if (!r.ok) return
+  if (!r.ok) return syncFailed($, { at, feed: `github:${gh.pick}`, step: 'connect', error: r.error, tries: 1 })
   await toHome($, { addFeed: false, addTrust: null, addFilter: '' })
   await setGithub($, { open: false, pick: null, goal: null })
   await loadFeeds($, c)
