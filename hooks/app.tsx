@@ -3622,9 +3622,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const fly = FLIGHT, low: Row[] = fly ? held0(fly) : low0
     if (!fly) LOW = low0
 
-    // the map takes what is left
+    // the map takes what is left: what stands under it ends on the pane's last row
     // (with no goal there is no map: the first goals need only the room they take)
-    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - (live.length ? 3 : 2)), W = C
+    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - 2), W = C
     const goals = [...live].sort((p, q) => parseInt(p.number, 10) - parseInt(q.number, 10) || p.key.localeCompare(q.key)), makers: (Spot & { i: number })[] = []
     const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, H, z0)
     if (!goals.length) {
@@ -3822,8 +3822,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (e.change) return changeBox(e.change, w)
     const { line, ink } = lookOf(e.eyebrow, e.change), inner = w - 2, h = e.help!, wt = waitAt(h.key)
     const small = [h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
-    return box([pbtns(g(` ${e.eyebrow}`, ink, true), wt ? [...muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)), ...sp(1), ...unblockBtn('home-unblock', () => unblock(wt.y, [wt.q]), `Unblock ${h.do}`)] : [], inner), [],
-      ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(small ? ptext(small, inner, K.dim) : []), ...(wt && locked(wt.y) ? PAID : [])], w, line)
+    const bs: Row = wt ? [...muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)), ...sp(1), ...unblockBtn('home-unblock', () => unblock(wt.y, [wt.q]), `Unblock ${h.do}`)] : []
+    const room = inner - width(bs) - e.eyebrow.length - 6
+    return box([pbtns([...g(` ${e.eyebrow}`, ink, true), ...(small && room > 8 ? g(`  ${clip(small, room)}`, K.dark) : [])], bs, inner), [],
+      ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(wt && locked(wt.y) ? PAID : [])], w, line)
   }
   const goalAdder = (owner: string, gk: string) => async () => {
     const v = (DRAFT.get(gk) ?? '').trim(); if (!v) return false

@@ -2,6 +2,12 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.20.4
+
+- UNBLOCK says who or what it needs beside its name, not on a row of its own.
+- Home's box stands on the pane's last row, and the map has one row more.
+- The goal on the first screen is called "Your goal here", and its name gives way to what is happening as the ghosts work.
+
 ## 0.20.3
 
 - The first screen shows one goal and how it lives. A ghost sets out at once and makes it. Agents come while it is still at work: they turn grey steps into their color, then into white, and go. New premises are put in meanwhile, the goal's shape changes, and more agents come. Round after round it grows.

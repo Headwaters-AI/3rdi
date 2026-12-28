@@ -1,7 +1,7 @@
 import { test, expect } from 'claude-code/testing'
 import { WALK_TICKS } from '../hooks/blocks'
 import { TASKS } from '../hooks/app'
-import { askPage, exampleLine, formAt, grownMap, LAST, opening, planOf, playing, replay, welcomePage } from '../hooks/start'
+import { SAID_MS, STAGES, askPage, exampleLine, formAt, grownMap, LAST, opening, planOf, playing, replay, welcomePage } from '../hooks/start'
 
 const text = (rows: any[]) => rows.map(r => r.map((x: any) => x.t).join(''))
 test('the goals stay where they are as the first screen gives way to a box', async () => {
@@ -58,7 +58,9 @@ test('the ghosts of the first screen work at once, and none gets to a cell befor
     const makers = trips.filter(t => !HUES.has(t.color)), end = (t: { at: number[] }) => t.at[t.at.length - 1]!
     expect(trips.some(a => HUES.has(a.color) && a.at[0]! < end(makers[0]!))).toBe(true)
     const all = Math.max(...trips.map(end)), some = Array.from({ length: Math.floor(all / 500) }, (_, i) => trips.filter(t => t.at[0]! <= i * 500 && end(t) > i * 500).length)
-    expect([w, some.filter(n => n > 1).length / some.length > 0.7]).toEqual([w, true])
+    // (in the smallest pane they are soon done, and wait until what is said could be read)
+    const busy = some.filter(n => n > 1).length / some.length
+    expect([w, busy > (h > 16 ? 0.7 : 0.4) ? true : busy]).toEqual([w, true])
   }
 })
 test('the first screen: a ghost sets out at once, agents turn grey into their colour and then white, and it is given new premises meanwhile', () => {
@@ -116,4 +118,24 @@ test('↺ on the first screen plays the opening again from empty clouds', async 
 })
 test('the first screen and its boxes start on the top row, and fill the pane', () => {
   for (const [w, h] of [[110, 50], [80, 40], [62, 30]] as const) for (const p of [text(welcomePage(w, h, 0, L, L, null)), text(askPage('Who', [[]], w, h))]) expect([p.length, p[0]!.includes('∴ 3rdI'), /[\u2801-\u28ff█▀▄]/.test(p[1]!)]).toEqual([h, true, true])
+})
+
+test('the middle of the goal says what is happening: its name first, then seven things in turn, round after round, each long enough to be read', () => {
+  for (const [w, h] of [[110, 42], [81, 33], [60, 16]] as const) {
+    const plan = planOf(w, h, Infinity), at = plan.says, words = at.map(x => x.text.join(' '))
+    const all = STAGES.map(x => x.join(' '))
+    expect(words.slice(0, 15)).toEqual(['Your goal here', ...all, ...all])
+    expect([at[0]!.at, words[words.length - 1], at.length]).toEqual([0, 'Relentless execution', 1 + 7 * LAST + 6])
+    const least = Math.min(...at.slice(1).map((x, i) => x.at - at[i]!.at))
+    expect([w, least >= 999 ? true : least]).toEqual([w, true])
+    // it keeps up with the ghosts
+    expect(at.filter(x => x.text === STAGES[0]).slice(1).map(x => x.at)).toEqual(plan.rounds.slice(1).map(q => q.from))
+    // whole, in the same rows whatever is said, and over nothing of the goal
+    const y0 = Math.round((h - 3) / 2), x0 = Math.round((w - 11) / 2) - 1
+    for (const x of at.slice(0, 15)) {
+      const rows = text(grownMap(w, h, 0, h, x.at + 1))
+      expect([rows.length, x.text.every(l => rows.slice(y0, y0 + 3).some(r => r.includes(l)))]).toEqual([h, true])
+    }
+    for (let r = 0; r <= LAST; r++) for (const p of ['open', 'work', 'done'] as const) expect([w, r, [...formAt(w, h, r, p)].filter(([k, z]) => { const x = k % w, y = Math.floor(k / w); return y >= y0 && y < y0 + 3 && x >= x0 && x < x0 + 13 && z.text.trim() }).length]).toEqual([w, r, 0])
+  }
 })
