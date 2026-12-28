@@ -5449,7 +5449,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           const at = 27, rows = flow(EVERY.map(n => btn(`sync-default-${n}`, `${n === now ? '●' : '○'} ${everyWord(n)}`, false,
             async () => { if (n !== now) await setSyncDefault($, c, n) }, undefined, true)), C - 3, at)
           out.push([], ...rows.map((x, i): Row => i ? x : [...sp(3), ...g('Sync default'.padEnd(at - 3), K.text), ...x.slice(1)]),
-            ...wrap('how often a feed you connect is read; change one feed in its ⚙︎', Math.max(20, C - at - 3)).map((l): Row => [...sp(at), ...g(l, K.dim)]))
+            ...wrap('how often new feeds sync; tap ⚙︎ on any feed to give it its own pace', Math.max(20, C - at - 3)).map((l): Row => [...sp(at), ...g(l, K.dim)]))
         }
       }
     }
