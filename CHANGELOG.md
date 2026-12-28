@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.20.4
+
+- UNBLOCK says who or what it needs beside its name, not on a row of its own.
+
 ## 0.20.3
 
 - The first screen shows one goal and how it lives. A ghost sets out at once and makes it. Agents come while it is still at work: they turn grey steps into their color, then into white, and go. New premises are put in meanwhile, the goal's shape changes, and more agents come. Round after round it grows.

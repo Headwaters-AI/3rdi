@@ -3822,8 +3822,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (e.change) return changeBox(e.change, w)
     const { line, ink } = lookOf(e.eyebrow, e.change), inner = w - 2, h = e.help!, wt = waitAt(h.key)
     const small = [h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
-    return box([pbtns(g(` ${e.eyebrow}`, ink, true), wt ? [...muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)), ...sp(1), ...unblockBtn('home-unblock', () => unblock(wt.y, [wt.q]), `Unblock ${h.do}`)] : [], inner), [],
-      ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(small ? ptext(small, inner, K.dim) : []), ...(wt && locked(wt.y) ? PAID : [])], w, line)
+    const bs: Row = wt ? [...muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)), ...sp(1), ...unblockBtn('home-unblock', () => unblock(wt.y, [wt.q]), `Unblock ${h.do}`)] : []
+    const room = inner - width(bs) - e.eyebrow.length - 6
+    return box([pbtns([...g(` ${e.eyebrow}`, ink, true), ...(small && room > 8 ? g(`  ${clip(small, room)}`, K.dark) : [])], bs, inner), [],
+      ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(wt && locked(wt.y) ? PAID : [])], w, line)
   }
   const goalAdder = (owner: string, gk: string) => async () => {
     const v = (DRAFT.get(gk) ?? '').trim(); if (!v) return false

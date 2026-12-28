@@ -503,3 +503,11 @@ test('a proposal names a team it is held for, never the face it is shown in', as
   const see = async (o: any) => { const p = await page(at({ ...onlyChange(o), teams: [{ name: 'Bakers', states: [{ id: 'fs_t' }], goals: [], faces: [], members: [] }] })); return p.slice(p.indexOf('UPDATE GOAL')).split('\n')[0]! }
   expect([(await see({})).includes('~me'), (await see({ target: 'fs_t' })).includes('Bakers')]).toEqual([false, true])
 })
+
+test('UNBLOCK says what it costs and who it needs beside its name, on the same row at any width', async () => {
+  const see = async (o: any, cols: number) => { const pick = { ...PICK, ...o }, p = await page(at({ changes: { fs_h: [] }, next: { fs_h: { picks: [pick], order: [pick] } } }), cols); return p.slice(p.lastIndexOf('\n', p.indexOf(' CLEAR '))).split('\n').slice(1) }
+  const bare = await see({}, 108), full = await see({ needs: 'Ada', cost: '$40' }, 108)
+  expect([full[0]!.includes('UNBLOCK  $40 · needs Ada '), full.length]).toEqual([true, bare.length])
+  const long = await see({ needs: 'the insurer, the landlord and the whole of the bakery' }, 62)
+  expect([long[0]!.includes('…') && long[0]!.includes(' CLEAR ') && long[0]!.includes(' ᗣ UNBLOCK '), Math.max(...long.map(l => [...l].length)) <= 62]).toEqual([true, true])
+})
