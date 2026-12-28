@@ -358,6 +358,10 @@ export const welcomePage = (cols: number, rows: number, tick: number, buttons: R
 export const noteLines = (text: string, w: number): Row[] => evenly(text, Math.min(104, w - 4)).map(l => mid(g(l, K.accent), w))
 export const wide = (key: string, label: string, primary: boolean, on: () => unknown): Row =>
   btn(key, `  ${label}  `, false, on, label, false, primary ? K.ink : K.bright, primary ? K.wait : K.btn)
+/** what stands under a login's link: CANCEL dim, COPY LINK as any button, OPEN BROWSER white, the one to press */
+export const loginButtons = (cancel: () => unknown, copy: () => unknown, open: () => unknown): Row => [
+  ...muted('login-cancel', '  Cancel  ', cancel).map(x => ({ ...x, name: 'Cancel' })), ...sp(3), ...wide('login-copy', 'Copy link', false, copy),
+  ...sp(3), ...btn('login-open', '  Open browser  ', true, open, 'Open browser')]
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 const count = (n: number) => COUNT[n] ?? String(n)
 const Count = (n: number) => count(n).replace(/^./, c => c.toUpperCase())

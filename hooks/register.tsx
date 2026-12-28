@@ -12,7 +12,7 @@ import { chatOf, heard } from './chat'
 import { filmOpen, play as playFilm, stop as stopFilm } from './film'
 import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, type Ctx, type Row } from './app'
-import { askPage, opening, playing, replay, welcomePage, wide } from './start'
+import { askPage, loginButtons, opening, playing, replay, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
 const rpt = (x: string, n: number) => x.repeat(Math.max(0, Math.floor(n) || 0))
 import { ensureCli, hwai } from './cli'
@@ -459,7 +459,7 @@ export const register: Register = on => {
     const link = where === 'login' ? await read($, signin) : null
     const now = Date.now()
     if (where === 'login') return drawn('page-welcome', welcomePage(cols, rows, await read($, anim),
-      link ? [...wide('login-cancel', 'Cancel', false, cancelSignIn), ...g('   '), ...wide('login-copy', 'Copy link', false, () => copyUrl($, link)), ...g('   '), ...wide('login-open', 'Open browser', true, () => openUrl($, link))]
+      link ? loginButtons(cancelSignIn, () => copyUrl($, link), () => openUrl($, link))
         : [...wide('login', doing === 'login' ? 'Loading…' : 'Login', false, signIn), ...g('       '), ...wide('signup', 'Sign up', true, go('signup'))],
       said, opening(now), now, async () => { replay(); await update($, fast, n => n + 1) }, link))
 
