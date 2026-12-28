@@ -4,7 +4,8 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 ## 0.23.0
 
-- ⏵ ABOUT plays its film: two and a half minutes, silent, with captions. PAUSE and RESTART stand under it with the time, and it starts over at its end.
+- ⏵ ABOUT plays its film: two and a half minutes, silent, with captions, as wide as its box, on the pane's own ground. PAUSE and RESTART stand under it with the time, and it starts over at its end.
+- A task says its goal and its outcome, and nothing more. What the agent is to do stays in the proposal, and CHAT has it read.
 
 ## 0.22.1
 

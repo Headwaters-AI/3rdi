@@ -118,7 +118,7 @@ test('a task and an offer are rejected, discussed or taken where they are', asyn
   const none = { goals: [], next: {}, waiting: [] }
   const task = change({ id: 'prp_t', kind: 'task', what: 'the oven is chosen', goal: 'the bakery is on solid ground', task: { key: 'Compare the three oven quotes', prompt: 'Read them and set them side by side' } })
   const offer = change({ id: 'prp_o', kind: 'create_face', what: '', offer: 'A pastry chef who knows your bakery', about: 'Made from 40 recipes you sent yourself.' })
-  for (const [ch, eyebrow, take, says] of [[task, 'TASK', ' SPAWN AGENT ', '→ Read them and set them side by side'], [offer, 'CREATE FACE', ' CREATE FACE ', '→ Made from 40 recipes you sent yourself']] as const) {
+  for (const [ch, eyebrow, take, says] of [[task, 'TASK', ' SPAWN AGENT ', 'the oven is chosen'], [offer, 'CREATE FACE', ' CREATE FACE ', '→ Made from 40 recipes you sent yourself']] as const) {
     const a = at({ ...none, changes: { fs_h: [ch] }, faces: [face([])] })
     const open = spans(await draw(world(a).$, {} as any, 108, 'ada', 0, 48))
     expect(open.filter(x => [`dis-${ch.id}`, `chat-${ch.id}`, `acc-${ch.id}`].includes(x.k)).map(x => x.t)).toEqual([' REJECT ', ' ᗣ CHAT ', take])
@@ -260,8 +260,8 @@ test('a proposal shows only what a yes needs; CHAT has the agent read the rest',
   const ch = change({ id: 'prp_t', kind: 'task', what: 'the reply is drafted', goal: 'the bakery is on solid ground', note: 'the supplier asked twice', refs: ['gmail://1a2b/3c'],
     task: { key: 'the reply is drafted', prompt: 'Read the supplier thread (messages 1a2b, 3c4d) and draft a reply; send nothing.\nUse the quotes in 1a2b.' }, says: [{ key: 'the reply is drafted', changes: [{ what: 'task', text: 'start work on it' }] }] })
   const a = at({ goals: [], next: {}, waiting: [], changes: { fs_h: [ch] }, bottom: 'prp:prp_t', faces: [face([])] }), t = await page(a)
-  expect(['TASK', 'goal: the bakery is on solid ground', 'the reply is drafted', '→ Read the supplier thread and draft a reply'].every(x => t.includes(x))).toBe(true)
-  expect(['start work', 'because', 'asked twice', '1a2b', 'send nothing', "for ~me's"].some(x => t.includes(x))).toBe(false)
+  expect(['TASK', 'goal: the bakery is on solid ground', 'the reply is drafted'].every(x => t.includes(x))).toBe(true)
+  expect(['→ ', 'Read the supplier thread', 'start work', 'because', 'asked twice', '1a2b', 'send nothing', "for ~me's"].some(x => t.includes(x))).toBe(false)
   const { $ } = world(a), got: string[] = []
   ;($ as any).prompt = { fill: async (p: any) => { got.push(p.text ?? p); return { isFilled: true } } }
   await spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === 'chat-prp_t')!.on()
