@@ -8,6 +8,11 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - FINISH SET-UP, WELCOME! and the set-up chat wait for that first goal.
 - An account that cannot be read as 3rdI opens says so, with TRY AGAIN. Before, it could open as a new account, and ~me could be given a new, empty map in place of its own.
 - A first feed that could not be connected leaves you choosing one, with the reason.
+- A sync that stops because the connection dropped is tried again in seconds, not in an hour, and says so in plain words.
+- Everyone is asked their name, age and gender once, also an account that already had a feed.
+- An account that has never paid and already made its one map with hwai gets that map in 3rdI. Before, it could not connect a first feed.
+- When 3rdI cannot tell whether an account has paid, only Home is open until it can. Before, a free account could look like a paid one.
+- Reloading 3rdI while goals are being written no longer holds back the next ones for up to half an hour.
 - A feed connected or removed on another computer is noticed while 3rdI is open, and so is another account signing in.
 
 ## 0.24.1

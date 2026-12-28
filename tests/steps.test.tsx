@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, AT_BOTTOM, FIRST_SYNC, draw, enterApp, goalsOf, poll, resetApp, started } from '../hooks/app'
+import { APP0, AT_BOTTOM, FIRST_SYNC, draw, enterApp, goalsOf, isDue, loadFeeds, poll, resetApp, setMeName, started, syncNow } from '../hooks/app'
 import { sameAccount } from '../hooks/register'
 
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.block ? flat(x.block.rows) : x.input ? x.input.value : x.t).join('')).join('\n')
@@ -68,10 +68,10 @@ test('a first feed that could not be connected leaves the person choosing one, w
   expect(t.includes('The sign-in was not approved') && t.includes('GMAIL') && !t.includes('CREATE GOAL')).toBe(true)
 })
 test('the step follows the account while 3rdI is open: a feed connected elsewhere goes on, the only one gone comes back', async () => {
-  const one = world({ stage: 1, page: 'feeds', stateId: 'fs_s', faces: me([]) }, { 'state:get': { data: [...goal, ...fed('Gmail')] } }); await resetApp({ ...one.$, state: { get: async () => ({ value: APP0, version: 1 }), set: async () => ({ isSet: true }) } })
+  const one = world({ stage: 1, page: 'feeds', stateId: 'fs_s', about: { name: 'Ada', age: '34', gender: 'woman' }, faces: me([]) }, { 'state:get': { data: [...goal, ...fed('Gmail')] } }); await resetApp({ ...one.$, state: { get: async () => ({ value: APP0, version: 1 }), set: async () => ({ isSet: true }) } })
   await poll(one.$, c)
   expect([one.a().stage, one.a().page]).toEqual([3, 'home'])
-  const two = world({ stage: 2, page: 'home', stateId: 'fs_s', faces: me(goalsOf('fs_s', goal as any)) }, { 'state:get': { data: goal } }); await resetApp({ ...two.$, state: { get: async () => ({ value: APP0, version: 1 }), set: async () => ({ isSet: true }) } })
+  const two = world({ stage: 2, page: 'home', stateId: 'fs_s', about: { name: 'Ada', age: '34', gender: 'woman' }, faces: me(goalsOf('fs_s', goal as any)) }, { 'state:get': { data: goal } }); await resetApp({ ...two.$, state: { get: async () => ({ value: APP0, version: 1 }), set: async () => ({ isSet: true }) } })
   await poll(two.$, c)
   expect([two.a().stage, two.a().page, started(two.a())]).toEqual([1, 'feeds', false])
 })
@@ -79,4 +79,55 @@ test('another account signed in outside 3rdI starts from its own beginning', asy
   const { w, $, a } = world({ stage: 3, page: 'home', filter: 'faces', stateId: 'fs_old', faces: me(goalsOf('fs_s', goal as any)) }, { 'account:whoami': { username: 'bo' }, 'face:get': { ...ada, name: 'Bo', state: 'fs_b' } })
   await sameAccount($)
   expect([w.held.me, a().stage, a().stateId, a().faces.length, started(a())]).toEqual(['bo', 1, 'fs_b', 0, false])
+})
+
+test('an account with a feed and a goal is still asked who it is, once, and then goes to its map', async () => {
+  const { w, $, a } = world({}, { 'face:get': { ...ada, attributes: {} }, 'state:get': { data: [...goal, ...fed('Gmail')] } }); await fresh($)
+  await enterApp($, c)
+  expect([a().stage, a().page]).toEqual([0, 'about'])
+  // what is typed is not given until NEXT: the step does not move on under the person's hands
+  await $.state.set({ key: 'app' }, { ...a(), about: { name: 'Ada', age: '34', gender: 'woman' } }); w.n = 1
+  await poll($, c)
+  expect(a().stage).toBe(0)
+  await spans(await see($)).find(x => x.k === 'about-continue')!.on()
+  expect([a().stage, a().page, w.calls.some(x => /^face:edit .*age=34/.test(x))]).toEqual([3, 'home', true])
+})
+test('while nobody can say if an account has paid, only Home is open', async () => {
+  const { w, $, a } = world({}, { 'state:get': { data: [...goal, ...fed('Gmail')] } }, { 'account:balance': 'HTTP 500' }); await fresh($)
+  await enterApp($, c)
+  const keys = async () => spans(await see($)).filter(x => x.on && x.k).map(x => x.k)
+  expect([a().free, a().stage]).toEqual([null, 3])
+  const k = await keys(); expect(k.includes('new') || k.includes('search')).toBe(false)
+  // one failed look later does not take a known answer away
+  await $.state.set({ key: 'app' }, { ...a(), free: false })
+  expect((await keys()).includes('new')).toBe(true)
+})
+test('the one state a never-paid account made with hwai becomes the state of ~me', async () => {
+  setMeName('ada')
+  const no = 'HTTP 402: An account that has never paid has one state. Add $5 of credits or choose a plan to lift this.'
+  const st = (id: string, o: any = {}) => ({ id, owner: 'ada', belongs_to: null, ...o })
+  const one = world({}, { 'face:get': { ...ada, state: null }, 'state:list': { data: [st('fs_shared', { owner: 'bo' }), st('fs_mine')] } }, { 'state:create': no }); await fresh(one.$)
+  await enterApp(one.$, c)
+  expect([one.a().stateId, one.w.calls.filter(x => x.startsWith('face:edit'))]).toEqual(['fs_mine', ['face:edit me --state fs_mine --json']])
+  // only someone else's: nothing is taken, and the reason shows
+  const two = world({}, { 'face:get': { ...ada, state: null }, 'state:list': { data: [st('fs_shared', { owner: 'bo' })] } }, { 'state:create': no }); await fresh(two.$)
+  await enterApp(two.$, c)
+  expect([two.a().stateId, two.w.calls.some(x => x.startsWith('face:edit'))]).toEqual([null, false])
+})
+test('a sync the connection cut off is tried again in seconds, twice, then waits the hour; any other failure waits the hour', async () => {
+  // a feed of its own each time: what failed before is remembered
+  const at = async (error: string, times: number) => {
+    const feed = `mail${error.length}`
+    const { $, a } = world({ stage: 3, page: 'home', stateId: `fs_${error.length}`, faces: me([]), feeds: [{ ...gmail, feed, status: 'connected', due: true }], feedsLoaded: true }, {}, { 'feed:pull': error, 'feed:status': 'no', 'feed:list': 'no' })
+    for (let i = 0; i < times; i++) await syncNow($, c, feed)
+    const f = a().feeds[0]
+    return { f, soon: isDue(f, Date.now() + 61_000) }
+  }
+  const drop = 'Gmail: the pull stopped: HTTP 0: Could not reach https://api.headwaters.ai (UND_ERR_SOCKET) for /v1/x.'
+  const one = await at(drop, 1)
+  expect([one.f.status, one.soon, /dropped. Trying again in a moment/.test(one.f.note), /UND_ERR/.test(one.f.note)]).toEqual(['error', true, true, false])
+  expect((await at(`${drop} `, 2)).soon).toBe(true)
+  const three = await at(`${drop}  `, 3)
+  expect([three.soon, /Trying again in a moment/.test(three.f.note)]).toEqual([false, false])
+  expect((await at('Gmail: the sign-in has ended.', 1)).soon).toBe(false)
 })

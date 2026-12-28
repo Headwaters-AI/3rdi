@@ -72,8 +72,8 @@ export const started = (a: App): boolean => a.stage > STAGES || a.stage === STAG
 const hasGoal = (gs: readonly GoalInfo[]): boolean => gs.some(y => y.purpose === undefined ? !y.proposed : (y.goals ?? []).some(z => !z.proposed))
 /** what only opens after the way in, put away: kept by a press that came too early, it would open by itself later */
 const SHUT: Partial<App> = { filter: 'home', openFace: null, openTeam: null, open: null, openSource: null, newPick: null, newFace: false, search: null, selected: null }
-/** Home is all there is: before the way in is over, and for an account that has never paid */
-const onlyHome = (a: App): boolean => isFree(a) || !started(a)
+/** Home is all there is: before the way in is over, for an account that has never paid, and while nobody could say if it has */
+const onlyHome = (a: App): boolean => a.free === null || isFree(a) || !started(a)
 // before #2840 set-up was kept as a goal in ~me's state: never shown, and deleted where one is still found
 const SETUP_GOAL = '3rdI set-up is finished'
 const SETUP_STEPS = ['set-up: about you is filled in', 'set-up: a feed is connected', 'set-up: the goals are looked over', 'set-up: every source text is compiled or deleted']
@@ -102,10 +102,12 @@ async function setupStage($: Api, c: Ctx): Promise<number | null> {
   if (!items) return null
   if (items.some(x => x.type === 'premise' && x.key === SETUP_GOAL))
     void (async () => { for (const k of [...SETUP_STEPS, SETUP_GOAL]) await hwai($, ['state:delete', k, '--state-id', sid]) })().catch(() => undefined)
+  // who they are comes first, whatever the account already holds
+  const ab = (await read($, app)).about
+  if (!ab.name.trim() || !ab.age.trim() || !ab.gender.trim()) return 0
   // a folder is not a feed, and neither is a feed that was disconnected (its record stays, to resume from)
   if (items.some(x => x.type === 'premise' && /^the (?!Files ).+ feed is up to date$/.test(x.key) && !(x.value as { disconnected?: boolean } | null | undefined)?.disconnected)) return hasGoal(goalsOf(sid, items)) ? STAGES + 1 : STAGES
-  const ab = (await read($, app)).about
-  return ab.name.trim() && ab.age.trim() && ab.gender.trim() ? 1 : 0
+  return 1
 }
 // ---- what is free (#2840): an account that has never paid has one working goal, and what needs a plan opens JOIN
 let FREE_AT = 0
@@ -115,7 +117,11 @@ async function loadFree($: Api) {
 }
 // paid, by a plan or a first top-up: nothing is held to one goal any more
 async function paidOr($: Api, bal: Awaited<ReturnType<typeof hwai>>) {
-  if (!bal.ok || typeof bal.data?.is_active !== 'boolean') return
+  // no answer is not "paid": until there is one, only Home is open, and it is asked again in a moment
+  if (!bal.ok || typeof bal.data?.is_active !== 'boolean') {
+    if (typeof (await read($, app)).free !== 'boolean') { await set($, { free: null }); FREE_AT = Date.now() - 10 * 60_000 + 20_000 }
+    return
+  }
   await set($, bal.data.is_active ? { free: false, working: {} } : { free: true })
   await welcome($, bal.data.is_active)
 }
@@ -235,14 +241,18 @@ export async function openUrl($: Api, url: string) {
   if (!(await tryOpen(['open', url]) || await tryOpen(['xdg-open', url]))) $.ui.toast('Could not open a browser: copy the link instead')
 }
 export async function copyUrl($: Api, url: string) { const r = await $.ui.copy({ text: url }); $.ui.toast(r.isCopied ? 'Link copied' : 'Could not copy the link') }
+// a connection that dropped is usually back in a moment: that read is tried again soon, twice, before the hour's wait
+const DROPPED = /Could not reach https?:/, SOON = [10_000, 60_000]
+type Failed = { at: number; note: string; drops?: number }
 // a feed whose last read failed: when and why. Kept with the account's state, so a reload neither forgets the reason nor
 // tries it again at once: by itself it is tried again after an hour
-const FAILED = new Map<string, { at: number; note: string }>(), RETRY = 3600_000
+const FAILED = new Map<string, Failed>(), RETRY = 3600_000
+const holdFor = (x: Failed) => SOON[(x.drops ?? 0) - 1] ?? RETRY
 let FAILED_OF: string | null = null
 const failKey = (sid: string) => `feed-failed:${sid}`
 async function readFailed($: Api, sid: string | null) {
   if (!sid || FAILED_OF === sid) return
-  const kept = await $.store.get(failKey(sid)) as Record<string, { at: number; note: string }> | undefined
+  const kept = await $.store.get(failKey(sid)) as Record<string, Failed> | undefined
   FAILED_OF = sid; FAILED.clear()
   for (const [f, x] of Object.entries(kept ?? {})) FAILED.set(f, x)
 }
@@ -252,7 +262,11 @@ async function keepFailed($: Api) {
 }
 async function setFeed($: Api, feed: string, f: Partial<FeedRow>) {
   // a read that failed says so until it is dismissed or read again, and is not tried again by itself for an hour
-  if (f.status === 'error') { f = { failed: true, ...f }; FAILED.set(feed, { at: Date.now(), note: clean(f.note ?? '') }); await keepFailed($).catch(() => undefined) }
+  if (f.status === 'error') {
+    const drops = DROPPED.test(f.note ?? '') ? (FAILED.get(feed)?.drops ?? 0) + 1 : 0
+    if (drops) f = { ...f, note: `the connection to Headwaters dropped.${drops <= SOON.length ? ' Trying again in a moment.' : ' SYNC tries again now.'}` }
+    f = { failed: true, ...f }; FAILED.set(feed, { at: Date.now(), note: clean(f.note ?? ''), ...(drops ? { drops } : {}) }); await keepFailed($).catch(() => undefined)
+  }
   // its reason dismissed, it is gone for good
   if (f.note === '' && FAILED.get(feed)?.note) { FAILED.set(feed, { ...FAILED.get(feed)!, note: '' }); await keepFailed($).catch(() => undefined) }
   if (typeof f.note === 'string') f = { failed: false, ...f, note: clean(f.note) }
@@ -851,7 +865,7 @@ const keptOf = (d: Record<string, unknown>) => {
 export async function loadAbout($: Api, c: Ctx) {
   const alias = await who($)
   const f = await hwai($, ['face:get', alias])
-  if (!f.ok || !f.data) { await set($, { error: f.error }); return }
+  if (!f.ok || !f.data) { await set($, { error: f.error }); return false }
   const a = (f.data.attributes ?? {}) as Record<string, string>
   const st = f.data.state as { id?: string } | string | null
   const attrs: Record<string, string> = {}
@@ -865,6 +879,7 @@ export async function loadAbout($: Api, c: Ctx) {
     face: { specialty: String(f.data.specialty ?? ''), description: String(f.data.description ?? ''), attributes: attrs, locked: !!f.data.read_only, ...kept },
     stateId: (typeof st === 'string' ? st : st?.id) ?? null,
   })
+  return true
 }
 async function saveAbout($: Api, c: Ctx) {
   const a = (await read($, app)).about
@@ -893,6 +908,11 @@ async function ensureState($: Api, c: Ctx): Promise<string | null> {
   // made, but its face does not point at it yet: point it, since a never-paid account gets no second state
   const left = made.ok ? undefined : made.error?.match(/Created (fs_[\w-]+)/)?.[1]
   if (left && (await hwai($, ['face:edit', await who($), '--state', left])).ok) { made.ok = true; id = left }
+  // a never-paid account has one state, and may have made it with hwai: that one is ~me's then
+  if (!made.ok && !left && /has one state/i.test(made.error)) {
+    const all = await hwai($, ['state:list']), mine = ((all.data?.data ?? []) as { id: string; owner?: string; belongs_to?: unknown }[]).filter(x => !x.belongs_to && x.owner === ME_NAME)
+    if (mine.length === 1 && (await hwai($, ['face:edit', await who($), '--state', mine[0]!.id])).ok) { made.ok = true; id = mine[0]!.id }
+  }
   if (!made.ok || typeof id !== 'string') { await set($, { error: made.error }); return null }
   await set($, { stateId: id })
   if (a.openFace) void loadHome($, c)
@@ -1622,17 +1642,20 @@ async function disconnect($: Api, c: Ctx, feed: string) {
 // store, taken by compare-and-set and given up when the run ends (or lapsing after LEASE_MS, should a session
 // die holding it)
 const SESSION = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+// a reload of 3rdI is still the same session: it can give up what it held before
+async function holder($: Api) { try { return String(await $.session.id()) || SESSION } catch { return SESSION } }
 const LEASE_MS = 30 * 60_000
 const leaseKey = (sid: string) => `mapper:${sid}`
 async function takeLease($: Api, sid: string): Promise<boolean> {
+  const by = await holder($)
   const held = await $.store.get(leaseKey(sid), { isVersioned: true }) as { value: { by: string; until: number } | undefined; version: number }
-  if (held.value && held.value.by !== SESSION && held.value.until > Date.now()) return false
-  const r = await $.store.set(leaseKey(sid), { by: SESSION, until: Date.now() + LEASE_MS }, { ifVersion: held.version }) as { isSet: boolean }
+  if (held.value && held.value.by !== by && held.value.until > Date.now()) return false
+  const r = await $.store.set(leaseKey(sid), { by, until: Date.now() + LEASE_MS }, { ifVersion: held.version }) as { isSet: boolean }
   return r.isSet
 }
 async function dropLease($: Api, sid: string) {
   const held = await $.store.get(leaseKey(sid), { isVersioned: true }) as { value: { by: string } | undefined; version: number }
-  if (held.value?.by === SESSION) await $.store.delete(leaseKey(sid), { ifVersion: held.version }).catch(() => undefined)
+  if (held.value && held.value.by === await holder($)) await $.store.delete(leaseKey(sid), { ifVersion: held.version }).catch(() => undefined)
 }
 let mapping = false
 let mapAgain = false
@@ -2896,7 +2919,7 @@ async function repoAnswer($: Api, c: Ctx, yes: boolean) {
   await openGithub($, r.slug.split('/').slice(1).join('/'))
 }
 // SYNC, by hand: now, whatever is due when. One that fails does not hold back the next one that is due
-async function syncNow($: Api, c: Ctx, feed: string) {
+export async function syncNow($: Api, c: Ctx, feed: string) {
   if (running.has(feed)) return
   holdTime(feed, (await read($, app)).feeds.find(f => f.feed === feed)?.at)
   const had = FAILED.get(feed)
@@ -2906,9 +2929,11 @@ async function syncNow($: Api, c: Ctx, feed: string) {
 }
 // what ↺ on Home syncs: every connected feed, but one being read, one switched off, and one whose sign-in has ended
 const canSync = (f: FeedRow) => ['done', 'connected', 'error', 'paused'].includes(f.status) && !/sign-in|feed:connect/i.test(f.note)
-// when a feed is read next by itself: at its time, and one that failed no sooner than an hour after
-const turnOf = (f: FeedRow) => Math.max(f.due ? 0 : f.at ?? Infinity, FAILED.has(f.feed) ? FAILED.get(f.feed)!.at + RETRY : 0)
-const isDue = (f: FeedRow, now = Date.now()) => (f.status === 'done' || f.status === 'connected') && !running.has(f.feed) && turnOf(f) <= now
+// when a feed is read next by itself: at its time, and one that failed no sooner than its wait after
+const turnOf = (f: FeedRow) => Math.max(f.due ? 0 : f.at ?? Infinity, FAILED.has(f.feed) ? FAILED.get(f.feed)!.at + holdFor(FAILED.get(f.feed)!) : 0)
+// a read the connection cut off is due once its short wait is over, whatever its time
+const cutOff = (f: FeedRow, now: number) => { const x = FAILED.get(f.feed); return !!x?.drops && x.drops <= SOON.length && x.at + holdFor(x) <= now }
+export const isDue = (f: FeedRow, now = Date.now()) => ['done', 'connected', 'error'].includes(f.status) && !running.has(f.feed) && (cutOff(f, now) || f.status !== 'error' && turnOf(f) <= now)
 let DUE_AT = 0
 // with the pane open a sync starts when its time comes, not at the next five-minute look; the feeds are read again
 // first, as another session may have synced them
@@ -3101,10 +3126,10 @@ export async function enterApp($: Api, c: Ctx) {
   void loadAlerts($); void loadFacesFilter($)
   try {
     void loadFree($)
-    await loadAbout($, c)
+    const known = await loadAbout($, c)
     const a = await read($, app)
     // the step comes from the account, so every computer signed in to it opens on the same one
-    const st = await setupStage($, c)
+    const st = known ? await setupStage($, c) : null
     // not read: say so and offer to try again, rather than take a finished account for a new one
     if (st === null) await set($, { unread: a.stage < STAGES })
     else { const s2 = Math.max(a.stage, st); await set($, { stage: s2, ...(s2 >= STAGES ? { page: 'home' } : {}) }) }
@@ -3134,11 +3159,13 @@ async function stepAgain($: Api, c: Ctx) {
   const st = await setupStage($, c), x = await read($, app)
   if (st === null || x.stage > STAGES || x.entering || x.unread) return
   const stay = x.page === 'account'
+  // being typed is not yet given: NEXT reads the account again
+  if (!x.stage) return
   if (x.stage < STAGES) { if (st >= STAGES) await set($, { stage: st, ...SHUT, ...(stay ? {} : { page: 'home' }) }) }
   else if (st > STAGES) await set($, { stage: st })
   // the only feed is gone before there was a goal: choosing one comes first again. Not while one is being connected or read
   else if (st < STAGES && !FIRST_SYNC.on && !x.busy && !x.mapping && !x.feeds.some(f => f.status === 'running'))
-    await set($, { stage: 1, ...SHUT, ...(stay ? {} : { page: 'feeds' }) })
+    await set($, { stage: st, ...SHUT, ...(stay ? {} : { page: st ? 'feeds' : 'about' }) })
 }
 async function look($: Api, c: Ctx) {
   {
@@ -5374,7 +5401,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           void keep(v).then(async () => c.focus(await nextKey())).catch(() => undefined)
         } } }], 11 + FW)
     }
-    const next = async () => { if (await saveAbout($, c)) { await go('feeds', { stage: Math.max(a.stage, 1) })(); await openChooser($) } }
+    // an account that has its feed already goes on to its map
+    const next = async () => {
+      if (!await saveAbout($, c)) return
+      const st = Math.max(a.stage, await setupStage($, c) ?? 1, 1)
+      if (st >= STAGES) { await go('home', { stage: st })(); void loadHome($, c).then(() => loadFeeds($, c)); return }
+      await go('feeds', { stage: st })(); await openChooser($)
+    }
     // every answer is required: until all three are in, NEXT is dim text the cursor cannot reach
     return askPage('Your agents work for you. Tell them who you are.', [field('Name', 'name', 'Ada Ruiz'), [], field('Age', 'age', '34'), [], field('Gender', 'gender', 'woman'), [],
       ...(a.error ? wrap(a.error, 50).map(t => g(t, K.alert)) : [[]]), [],
