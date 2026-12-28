@@ -842,7 +842,7 @@ export async function openFaceAt($: Api, c: Ctx, alias: string | null) {
   const was = await read($, app), known = alias ? was.faces.find(x => x.alias === alias) : undefined
   if (known) for (const k of ['name', 'age', 'gender']) GEN.set(k, (GEN.get(k) ?? 0) + 1)
   await set($, { openFace: alias, open: null, selected: null, addFeed: false, addPick: null, addGoal: false, faceBox: null, ...(alias ? { faceTab: 'goals' } : {}),
-    ...(alias ? { sources: [], feeds: [], feedsLoaded: false, face: null, stateId: null } : {}),
+    ...(alias ? { pages: { ...was.pages, texts: 0 }, sources: [], feeds: [], feedsLoaded: false, face: null, stateId: null } : {}),
     // closed: HOME's feeds line is ~me's, never the face's just left
     ...(!alias && was.openFace && was.openFace !== 'me' ? { feeds: [], feedsLoaded: false, sources: [] } : {}),
     ...(known ? {
@@ -2975,7 +2975,7 @@ export async function loadFacesFilter($: Api) {
   const v = (await $.store.get(FACES_FILTER)) as FaceFilter | undefined
   await set($, { facesFilter: { vis: v?.vis ?? [], tags: v?.tags ?? [], without: v?.without === true } })
 }
-async function setFacesFilter($: Api, v: FaceFilter) { await $.store.set(FACES_FILTER, v); await set($, { facesFilter: v }) }
+async function setFacesFilter($: Api, v: FaceFilter) { await $.store.set(FACES_FILTER, v); await set($, { facesFilter: v, pages: {} }) }
 type Vis = FaceFilter['vis'][number]
 const visOf = (f: FaceInfo): Vis => f.published ? 'public' : f.shared.length ? 'shared' : 'private'
 // what the SHARE box last read of a face is newer than the list
@@ -3644,6 +3644,21 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     return rows
   }
   // the FACES home's FILTER: on the left under the top row; its box lists visibility, then every tag
+  /** a long list in pages: the items of the one shown, and the line that says which they are and goes to the others (the
+   *  same above and below them; nothing when there is one page) */
+  const paged = <T,>(id: string, xs: readonly T[], size: (x: T) => number, room: number) => {
+    const lists = inPages(xs, size, room), n = Math.max(0, Math.min(a.pages?.[id] ?? 0, lists.length - 1)), here = lists[n] ?? []
+    const pager = (at: 'top' | 'end'): Row[] => {
+      if (lists.length < 2) return []
+      const from = lists.slice(0, n).reduce((k, l) => k + l.length, 0), go = (to: number) => async () => {
+        await update($, app, x => ({ ...x, pages: { ...x.pages, [id]: to } }))
+        await $.ui.scroll({ in: '3rdi', to: { key: `${id}-${to ? 'prev' : 'next'}-top` }, block: 'start' }).catch(() => undefined)
+      }
+      const side = (key: string, label: string, to: number): Row => lists[to] ? btn(`${id}-${key}-${at}`, label, false, go(to)) : g(` ${label.toUpperCase()} `, K.dark, false, K.field)
+      return [[], right(g(`${from + 1}-${from + here.length} of ${xs.length}`, K.dim), [...side('prev', '‹ Prev', n - 1), ...sp(1), ...side('next', 'Next ›', n + 1)], C)]
+    }
+    return { here, pager }
+  }
   const facesFilterSect = () => {
     const ff = a.facesFilter ?? { vis: [], tags: [] }
     // visibility counts the options turned off (none chosen: all on, nothing filtered); tags count each chosen
@@ -5352,11 +5367,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const BW = 6, tw = Math.max(12, C - 3 - 8 - 8 - 2 - (2 + BW + 2 + 3))
     // no source texts: no table, only Add source above and a line saying so
     if (!a.sources.length && withAdd && !a.addSource) out.push([], [...sp(4), ...g('No source texts yet.', K.dark)])
+    const texts = paged('texts', a.sources, () => 1, 50)
     if (a.sources.length) {
+      out.push(...texts.pager('top'))
       out.push([], [...sp(3), ...g(`${a.sources.length} SOURCE TEXT${a.sources.length === 1 ? '' : 'S'}`.padEnd(tw), K.dim), ...g('KIND'.padEnd(8), K.dim), ...g('TOKENS'.padStart(8), K.dim)])
       out.push([...sp(3), ...g(rp('─', C - 6), K.rule)])
     }
-    for (const s of a.sources) {
+    for (const s of texts.here) {
       const t = len(s.title) <= tw - 2 ? s.title : `${[...s.title].slice(0, tw - 3).join('')}…`
       const left = [...sp(3), ...g(t.padEnd(tw), K.text), ...g(s.kind.padEnd(8), K.dim), ...g(`${(s.tokens / 1000).toFixed(1)}k`.padStart(8), K.dim)]
       let rt: Row
@@ -5371,6 +5388,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       rt = [...sp(1), ...view, ...rt, ...sp(3)]
       out.push(right(left, rt, C))
     }
+    out.push(...texts.pager('end'))
   }
 
   // ---------------- set-up
@@ -5831,11 +5849,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const focus = a.openFace ?? (og0 ? a.faces.find(f => f.stateId === og0.state)?.alias ?? null : null)
   // FACES: the faces with goals, each a board, then every other face as a card. An open face is a board either way
   const view = homeView(a)
-  const boards = a.faces.filter(f => focus ? f.alias === focus : view === 'faces' && f.goals.length > 0 && passes(f, a.facesFilter))
-    .sort((p, q) => latest(q.goals).localeCompare(latest(p.goals)))
+  const mine = view === 'faces' && !focus ? a.faces.filter(f => passes(f, a.facesFilter)) : []
+  const { here: listed, pager } = paged('faces', [...mine.filter(f => f.goals.length).sort((p, q) => latest(q.goals).localeCompare(latest(p.goals))), ...mine.filter(f => !f.goals.length)], f => f.goals.length ? 3 : 1, 24)
+  const boards = focus ? a.faces.filter(f => f.alias === focus) : listed.filter(f => f.goals.length > 0)
   if (view === 'faces' && !focus && a.faces.length) {
     facesFilterSect()
-    if (!a.faces.some(f => passes(f, a.facesFilter))) out.push([], [...sp(4), ...g('No face matches the filter.', K.dark)])
+    if (!mine.length) out.push([], [...sp(4), ...g('No face matches the filter.', K.dark)])
+    out.push(...pager('top'))
   }
   if (view === 'home' && !focus && !np && !a.search && !a.newFace && a.faces.length) homeSect()
   for (const f of boards) {
@@ -6176,8 +6196,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }
   }
   if (view === 'faces' && !focus && a.faces.length) {
-    const rest = a.faces.filter(f => !f.goals.length && passes(f, a.facesFilter))
+    const rest = listed.filter(f => !f.goals.length)
     if (rest.length) out.push([], ...grid(rest.map(f => card(f, 25, true)), C, 3))
+    out.push(...pager('end'))
   }
   err()
   return asking ? lockBut(out, 'leave-') : out
@@ -6189,6 +6210,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
 let LEAVE: (() => Promise<void>) | null = null
 // what each goals filter is called on screen: a goal that is true is done
 const FNAME = { all: 'all', blocked: 'blocked', open: 'open', achieved: 'done' } as const
+// a list in pages of `room`, each item taking `size` of it
+export const inPages = <T,>(xs: readonly T[], size: (x: T) => number, room: number): T[][] => {
+  const out: T[][] = []
+  let left = 0
+  for (const x of xs) { if (size(x) > left) { out.push([]); left = room } out[out.length - 1]!.push(x); left -= size(x) }
+  return out
+}
 // home's view; an older saved one (goals, all, open, done) reads as home, the map of ~me's goals
 const homeView = (a: App) => a.filter === 'teams' || a.filter === 'faces' ? a.filter : 'home'
 const DRAFT = new Map<string, string>()
@@ -6306,8 +6334,7 @@ const paintOnce = (ui: any, rows: Row[], cols: number, ring: string | null, focu
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 // Claude Code refuses a pane of more than 20,000 pieces, and then the whole pane is gone. A page near that (a wide
-// window, many faces) is drawn with less: first only what is near the part that shows, then the clouds in one shade, then
-// without what lights up together
+// window over a map of many goals) is drawn with less: the clouds in one shade, then without what lights up together
 const MOST = 17_000
 const pieces = (n: unknown): number => n == null || typeof n === 'boolean' ? 0 : typeof n !== 'object' ? 1
   : Array.isArray(n) ? n.reduce((s: number, x) => s + pieces(x), 0) : 1 + pieces((n as { children?: unknown }).children ?? (n as { props?: { children?: unknown } }).props?.children)
@@ -6322,25 +6349,14 @@ const plainer = (r: Row, how: number): Row => {
   }
   return out
 }
-/** the rows within three windows of what shows; the others keep their height and are empty (a scroll draws the page again) */
-const nearby = (rows: Row[], offset: number, seen: number): Row[] => {
-  let y = 0
-  return rows.map((r): Row => {
-    const h = rowH(r), at = y
-    y += h
-    return at + h > offset - 3 * seen && at < offset + 4 * seen ? r : h > 1 ? [{ t: '', block: { w: 1, rows: Array.from({ length: h }, (): Row => []) } }] : []
-  })
-}
-/** a page as the pane takes it: whole, or if that is too much, what is near the part that shows; and the rows drawn */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const fitted = (ui: any, rows: Row[], cols: number, ring: string | null, paneFocused: boolean, offset: number, seen: number) => {
-  let rs = rows, all = paint(ui, rs, cols, ring, paneFocused)
-  if (pieces(all) > MOST) all = paint(ui, rs = nearby(rows, offset, seen), cols, ring, paneFocused)
-  for (let how = 1; how < 3 && pieces(all) > MOST; how++) all = paint(ui, rs.map(r => plainer(r, how)), cols, ring, paneFocused)
-  return { all, rs }
-}
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = null, paneFocused = true) => {
+  let all = painted(ui, rows, cols, ring, paneFocused)
+  for (let how = 1; how < 3 && pieces(all) > MOST; how++) all = painted(ui, rows.map(r => plainer(r, how)), cols, ring, paneFocused)
+  return all
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const painted = (ui: any, rows: Row[], cols: number, ring: string | null, paneFocused: boolean) => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { Box, Text, Button, Input } = ui as Record<string, any>
   return rows.map((r, i) => {

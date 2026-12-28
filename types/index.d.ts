@@ -224,6 +224,7 @@ export type App = {
   changes?: Record<string, Change[]>
   fileBusy?: string | null             // a folder being added or removed: what is happening
   tagsEdit?: string | null             // the face whose EDIT TAGS box is open
+  pages?: Record<string, number>      // the page shown of each long list (faces, a face's source texts)
   facesFilter?: FaceFilter             // the FACES home's filter, kept across sessions
   filterPop?: boolean                  // its FILTER box open
   tagModePop?: boolean                 // its Any / None of these choice open
