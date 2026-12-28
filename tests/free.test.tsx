@@ -180,7 +180,11 @@ test('ABOUT stands left of JOIN; its film takes the place of the page under the 
   const j = await page(), jt = text(j), h = jt.findIndex(l => l.includes('JOIN HEADWATERS'))
   expect(j[0]!.filter((q: any) => q.k).map((q: any) => q.k)).toEqual(['back-home', 'close-join'])
   expect(jt[0]!.trimEnd().endsWith('JOIN ✕')).toBe(true)
-  expect(jt[h]!.trimEnd().endsWith('⏵ ABOUT')).toBe(true)
+  expect(jt[h]).toContain('JOIN HEADWATERS   ⏵ ABOUT ')     // two cells, then the button's own
+  // ABOUT is the page's one yellow button; both plans are the app's primary
+  const look = (k: string) => spans(j).find(q => q.k === k)!.bg
+  expect(look('plan-connect')).toBe(look('plan-pro'))
+  expect(look('plan-connect') === look('about-film')).toBe(false)
   await spans(j).find(q => q.k === 'about-film')!.on()
   const film = await page()
   expect(text(film).some(l => l.includes('╔═ ABOUT')) && !text(film).some(l => l.includes('CHOOSE A PLAN'))).toBe(true)

@@ -5235,15 +5235,14 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         pbtns([], [...muted('link-skip', 'Skip', () => leaveJoin($, c)), ...sp(2), ...(link?.error ? btn('link-again', 'Try again', true, () => { void linkChatGPT($, c) }) : link?.url ? btn('link-open', 'Open browser', true, () => openUrl($, link.url), 'Open browser', false, K.ink, K.wait) : [])], inner), []], bw, K.wait)),
         'Bring your ChatGPT plan along, or link it later from your account.')
     }
-    // its film right under JOIN ✕
-    out.push([], [], right([...sp(3), ...g('JOIN HEADWATERS', K.bright, true)], [...aboutBtn, ...sp(1)], C), [])
+    out.push([], [], [...sp(3), ...g('JOIN HEADWATERS', K.bright, true), ...sp(2), ...aboutBtn], [])
     for (const l of wrap('Your map, your feeds and one working goal are free, and stay free. Joining gives you:', C - 6)) out.push([...sp(3), ...g(l, K.text)])
     for (const [t, about] of GIVES) wrap(about, Math.max(20, C - 34)).forEach((l, i) => out.push(...(i ? [] : [[] as Row]), [...sp(5), ...g((i ? '' : t).padEnd(28), K.bright, true), ...g(l, K.dim)]))
     sect('CHOOSE A PLAN')
     // the two side by side, near square; one under the other where they do not fit
     const across = C >= 70, cw = Math.min(36, across ? Math.floor((C - 6) / 2) : C - 4)
     const cards = PLANS.map((q, i): Row[] => {
-      const w = cw - 2, line = (k: string, v: string): Row => right(g(` ${k}`, K.dim), g(`${v} `, K.text), w), b = btn(`plan-${q.id}`, 'Select', false, () => startPay($, q.id), `Select ${q.id}`, false, i ? K.bright : K.ink, i ? K.btn : K.wait)
+      const w = cw - 2, line = (k: string, v: string): Row => right(g(` ${k}`, K.dim), g(`${v} `, K.text), w), b = btn(`plan-${q.id}`, 'Select', true, () => startPay($, q.id), `Select ${q.id}`)
       return box([[], right(g(` ${q.id.toUpperCase()}`, K.bright, true), [...g(q.price, K.bright, true), ...g(` ${q.per} `, K.dim)], w), [],
         line('Maestro', `${q.maestro} tokens`), line('Compile', `${q.compile} source tokens`), line('Requests', `${q.rpm} a minute`), line('ChatGPT', q.gpt), [],
         [...sp(Math.floor((w - width(b)) / 2)), ...b], []], cw, K.line)
