@@ -1117,6 +1117,9 @@ export const trustHint = (t: string, kind: 'send' | 'files' | 'read' | 'face' | 
     : kind === 'files' ? 'Agents edit the files in place (never deleting or running them), change your goals and start ready tasks without asking unless they require additional info.'
     : 'Agents change your goals and start ready tasks without asking unless they require additional info.',
 } as Record<string, string>)[t] ?? ''
+/** the levels the person chooses from at a place, in the words its box has, for the agent to explain */
+export const levelsAt = (p: Place): string => p !== 'live' && p !== 'files' ? '' :
+  ` The box there offers: ${TRUST.filter(t => p === 'files' || t !== 'none').map(t => `${TRUST_WORD[t]}: ${trustHint(t, p === 'live' ? 'face' : 'files')}`).join(' ')}`
 // set a feed's or folder's trust: the mode first (a mail feed may ask the browser to sign in again, and a sign-in
 // left unfinished keeps the old trust), then the goals setting
 async function setTrust($: Api, c: Ctx, feed: string, t: string, path?: string) {

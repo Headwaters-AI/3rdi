@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 import type { App, Field, Screen, SignupForm } from '../types'
 
-import { inFaces, APP0, stream, halt, type Halt, copyUrl, openUrl } from './app'
+import { inFaces, APP0, levelsAt, stream, halt, type Halt, copyUrl, openUrl } from './app'
 import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
 import { SETUP_TOOL, PLACES, isPlace } from './setup'
 import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending as updPending, setMeName } from './app'
@@ -174,7 +174,7 @@ export async function answerSetup($: Api, e: { agentId?: string }) {
   await $.ui.open({ id: PANE, title: '3rdI', backgroundColor: GROUND })
   await showPlace($, ctxOf(), show)
   const p = PLACES[show]
-  return { result: `Shown: ${p.says}.${p.theirs ? ' Only the person can do this one: ask them to press it.' : ''}` }
+  return { result: `Shown: ${p.says}.${p.theirs ? ' Only the person can do this one: ask them to press it.' : ''}${levelsAt(show)}` }
 }
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
