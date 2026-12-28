@@ -1,7 +1,7 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
 import { clearGarden } from '../hooks/flowers'
-import { evenly, wrap, heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
+import { evenly, NEWEST, READING, wrap, heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -604,4 +604,17 @@ test('the text under the map has two rows, right under it: one line leaves the s
     const short = rs.flatMap((r: any, y: number) => r.flatMap((q: any) => q.reveals ?? []).filter((q: any) => q.scope === 'p-fs_h-2.1' && flat(q.rows).trim()).map(() => y))
     expect([short, rs.length]).toEqual([[box < 0 ? foot - 1 : foot - 2], 48])
   }
+})
+
+test('while the proposals are first read something yellow stirs where their flowers will stand, and it is said under the legend', async () => {
+  clearWeather(); clearGarden()
+  const a = at({ changes: {}, next: { fs_h: { picks: [], order: [] } }, faces: [face(goalsOf('fs_h', (items as any[]).filter((x: any) => x.status !== 'proposed') as any))] }), t = Date.now() + 9e7
+  const see = async (now: number) => { const rs = await draw(world(a).$, {} as any, 90, 'ada', 0, 48, now), ls = flat(rs).split('\n'); return { ls, y: ls.findIndex(l => l.includes('Loading proposals…')), rs } }
+  NEWEST.set('fs_h', 1 as any); const none = await see(t); READING.add('fs_h')
+  try {
+    const one = await see(t), two = await see(t + 900), ground = (x: { ls: string[]; y: number }) => x.ls.slice(x.y - 4, x.y - 1).join('\n')
+    expect([one.ls[one.y]!.trim(), one.y, one.ls[46]!.trim() !== '', one.ls.length, lively(t + 900)]).toEqual(['Loading proposals…', 47, true, 48, true])
+    expect([ground(one) === ground(two), Math.max(...two.ls.map(l => [...l].length)) <= 90]).toEqual([false, true])
+    expect(none.y).toBe(-1)
+  } finally { READING.clear(); NEWEST.delete('fs_h') }
 })

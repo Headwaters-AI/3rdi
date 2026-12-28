@@ -3,7 +3,7 @@ import { clearWeather } from '../hooks/weather'
 import { clearGarden, standsAt } from '../hooks/flowers'
 import { draw as drawMap } from '../hooks/blocks'
 import { actsOf, chatOf, chatWord, closeChat, commandsIn, failedIn, heard, proposedIn } from '../hooks/chat'
-import { APP0, AT_BOTTOM, doneInChat, draw, drew, goalsOf, launch, lively, redone, rests } from '../hooks/app'
+import { loadHome, READING, APP0, AT_BOTTOM, doneInChat, draw, drew, goalsOf, launch, lively, redone, rests } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -171,4 +171,14 @@ test('a flower pressed brings its proposal; pressed again, what was there before
   await tap('prp_2'); expect(await box()).toEqual(['a walk every evening'])
   await tap('prp_1'); expect(await box()).toEqual(['a walk every evening'])                         // its own, never brought: it stays
   await tap('prp_2'); await tap('prp_3'); await tap('prp_3'); expect(await box()).toEqual(['a walk every evening'])   // by way of another
+})
+
+test('after login the proposals are read beside the goals, once, and the loader ends even when that read fails', async () => {
+  for (const fails of [false, true]) {
+    const s = await stage({ faces: [], changes: undefined }, a => a[0] === 'face:list' ? [{ alias: 'me', name: 'Ada', state: { id: 'fs_h' }, trust: 'some' }] : a[0] === 'state:proposals' ? (fails ? 'no' : { proposals: [] }) : a[0] === 'state:get' ? { data: items } : a[0] === 'me:inbox' ? { changes: [{ state_id: 'fs_h', goal: { key: 'I am strong and rested' } }] } : {})
+    await loadHome(s.$ as any, {} as any).catch(() => undefined)
+    for (let k = 0; k < 50 && READING.size; k++) await Promise.resolve()
+    const at = (w: string) => s.ran.findIndex(x => x.startsWith(w))
+    expect([at('state:proposals') > 0, at('state:proposals') < at('state:get') + 2, READING.size]).toEqual([true, true, 0])
+  }
 })

@@ -14,7 +14,7 @@ import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
 import { isAir } from './sky'
 import { actsOf, chatOf, chatting, chatWord, closeChat, failedIn, askChat, proposedIn } from './chat'
-import { type Petal, became, GROUND, growing, leftFrom, petals, standsAt, tend } from './flowers'
+import { type Petal, became, GROUND, growing, leftFrom, petals, standsAt, stir, tend } from './flowers'
 import { alongAt, breath, flightMs, glowOf, landOn, mix, BITE_MS, rainFrom, raining, SPREAD_MS, typed, wayTo, wetAir, wetCells, WET, type Bite, type Spot } from './weather'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
@@ -506,7 +506,7 @@ let REDO: Redo | null = null
 /** (`of`: the update it was; one accepted since then is not touched) the change was saved and its goals are about to show (true), or it was not: the map is as it was */
 export const redone = (ok: boolean, of: object | null = REDO) => { if (of !== REDO) return; if (!ok) { if (FLIGHT?.goal === 'redo') FLIGHT = null; REDO = null } else if (REDO) REDO.saved = true }
 /** does Home's map move now more than its ghosts do: it is then drawn more often */
-export const lively = (now = Date.now()): boolean => now - DRAWN_AT < 1000 && (raining(now) || growing(now) || !!FLIGHT || !!REDO || BUILDS.length > 0)
+export const lively = (now = Date.now()): boolean => now - DRAWN_AT < 1000 && (raining(now) || growing(now) || READING.size > 0 || !!FLIGHT || !!REDO || BUILDS.length > 0)
 // the app is never drawn back to back: a press waits for the drawing to end, and one drawn without a pause never hears it
 let RESTS_TILL = 0
 export const drew = (began: number, now = performance.now()) => { RESTS_TILL = now + 3 * (now - began) }
@@ -1808,6 +1808,13 @@ const changeOf = (sid: string, p: Record<string, unknown>): Change => {
     ...(ops.length === 1 && ops[0]!.op === 'offer' ? { offer: String(ops[0]!.name ?? ''), about: ops[0]!.text ?? '' } : {}),
     ...(ops.some(o => o.op === 'add' && o.item?.kind === 'purpose') ? { purpose: true } : {}) }
 }
+// the states whose proposals are being read for the first time: the slowest read there is, so Home shows it is under way
+export const READING = new Set<string>()
+async function firstChanges($: Api, sid: string) {
+  if (READING.has(sid) || (await read($, app)).changes?.[sid]) return
+  READING.add(sid)
+  try { await loadChanges($, sid) } finally { READING.delete(sid); await set($, {}) }
+}
 export async function loadChanges($: Api, sid: string) {
   const r = await hwai($, ['state:proposals', '--state-id', sid])
   if (!r.ok) return
@@ -2359,6 +2366,9 @@ async function readHome($: Api, c: Ctx) {
   // until each face is read again it keeps its state and goals from the last read, so nothing on screen flickers
   const prev = new Map((await read($, app)).faces.map(f => [f.alias, f]))
   await set($, { faces: faces.map(f => ({ ...f, goals: prev.get(f.alias)?.stateId === f.stateId ? prev.get(f.alias)?.goals ?? [] : [] })) })
+  // ~me's proposals are read beside its goals, not after everything else
+  const mine = faces.find(f => f.alias === 'me')?.stateId
+  if (mine) void firstChanges($, mine).catch(() => undefined)
   const todo = faces.filter(f => f.stateId)
   await Promise.all(Array.from({ length: Math.min(8, todo.length) }, async () => {
     for (let f = todo.shift(); f; f = todo.shift()) {
@@ -2865,7 +2875,7 @@ export async function loadInbox($: Api) {
   await set($, { inbox: { blocked: list('blocked'), proposed: list('proposed'), changes } })
   // a state with changes waiting: its changes are read, so home and its face list them
   const had = (await read($, app)).changes ?? {}
-  for (const sid of new Set([...changes.map(x => x.state), ...Object.keys(had).filter(k => had[k]!.length)])) void loadChanges($, sid)
+  for (const sid of new Set([...changes.map(x => x.state), ...Object.keys(had).filter(k => had[k]!.length)])) if (!READING.has(sid)) void loadChanges($, sid)
   await alertNew($)
 }
 /** the proposals for a state, wherever they were found: one read from ~me's feeds that changes a team's goals is the
@@ -3775,7 +3785,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const why = ill.length ? evenly(`${ill.length > 2 ? `${ill.length} feeds` : ill.map(f => f.title).join(' and ')} could not be read: ${ill[0]!.note}`, C - 6) : []
     const sick = why.slice(0, 2).map((l, i) => mid(g(i && why.length > 2 ? clip(`${l} …`, C - 4) : l, K.alert), C))
     const slot: Row[] = said.length || !live.length ? said : ill.length ? sick : key0
-    const head: Row[] = slot.length ? inTwo(slot) : box1.length ? [[]] : []
+    // the proposals still being read: said under it, and seen where their flowers will stand
+    const awaits = !!sid && live.length > 0 && goalsRead(sid) && READING.has(sid)
+    const head: Row[] = awaits ? [slot[0] ?? [], mid(g('Loading proposals…', K.wait), C)] : slot.length ? inTwo(slot) : box1.length ? [[]] : []
     const low0: Row[] = [...head, ...box1.map(r => [...sp(1), ...r])]
     // a flight that found no way in time, or is over, gives the page back
     if (FLIGHT?.goal && FLIGHT.t0 !== undefined && now - FLIGHT.t0 >= FLIGHT.ms!) {
@@ -3987,6 +3999,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     for (const p of petals(now).filter(q => q.x >= 0 && q.x < W).sort((q, z) => q.row - z.row || q.x - z.x)) {
       const l = runs[runs.length - 1]
       if (l && l.row === p.row && l.end === p.x && l.id === p.id && l.color === p.color && !!l.bold === !!p.bold) { l.ch += p.ch; l.end++ } else runs.push({ ...p, end: p.x + 1 })
+    }
+    if (awaits) for (let row = 0; row < GROUND; row++) {
+      const at = stir(now, W, K.wait).filter(p => p.row === row), y = m0 - GROUND + row
+      for (const p of at) if (y >= 0) out[y] = overAt(out[y]!, p.x, g(p.ch, p.color))
     }
     for (const p of runs) {
       const y = m0 - GROUND + p.row, x = p.there && !holds && !firsts.length ? of.get(p.id) : undefined

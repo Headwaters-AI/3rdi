@@ -6,6 +6,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 - CHAT only writes the message. The button turns to CHATTING once you send it; delete the message instead and nothing has changed.
 - While you chat, the ghost in the button keeps opening and closing its mouth.
+- After you sign in your proposals come sooner: they are read beside your goals, not after everything else. Until they are there, something yellow stirs where their flowers will stand, and the line under the map says so.
 - The text under Home's map stands right under it and takes two rows, not three: the map is a row taller. Text that needs two lines is split into two of about the same length.
 
 ## 0.21.2
