@@ -13,6 +13,7 @@ import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_H
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
 import { isAir } from './sky'
+import { GROUND, growing, leftFrom, petals, standsAt, tend } from './flowers'
 import { alongAt, breath, flightMs, glowOf, landOn, mix, BITE_MS, rainFrom, raining, SPREAD_MS, typed, wayTo, wetAir, wetCells, WET, type Bite, type Spot } from './weather'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
@@ -23,7 +24,7 @@ export type Ctx = { logout: () => Promise<void>; focus: (key: string) => Promise
 export const K = {
   bg: '#1c262a', text: '#a4a8aa', bright: '#dfe1e1', dim: '#82888a', dark: '#60676a', accent: '#c9d7dc', ink: '#1c262a',
   btn: '#334248', line: '#40494c', rule: '#354044', field: '#2a383e', wait: '#c8ff37', alert: '#e08a76', white: '#eef1f2',
-  share: '#7f9cf5', face: '#534c4c', faceText: '#cbc8c7', prog: '#56676e', track: '#323d42',
+  share: '#7f9cf5', face: '#534c4c', bloom: '#b08d7a', faceText: '#cbc8c7', prog: '#56676e', track: '#323d42',
   feedLine: '#5e6a6e',
 }
 export const TASKS = ['#8fc1a9', '#9a8fd1', '#b77a9c', '#c3a9d9', '#a9c48a', '#d9a86c']
@@ -51,9 +52,10 @@ export function taskSlots(state: string, keys: string[]): Map<string, number> {
   return now
 }
 // the colour the next task in a state would take: shown on a selected premise on the map and its TASK button
-export const nextTaskColor = (state: string): string => {
+// (`after`: the one after so many more)
+export const nextTaskColor = (state: string, after = 0): string => {
   const used = new Set(TASK_SLOTS.get(state)?.values() ?? [])
-  let n = 0; while (used.has(n)) n++
+  let n = 0; while (used.has(n) || after-- > 0) n++
   return taskColor(n)
 }
 const FEEDS_GOAL = 'all feeds up to date'
@@ -466,7 +468,7 @@ export async function unblockDraft($: any, x: GoalInfo, ws = x.waits) {
 export const xBtn = (k: string, on: () => unknown, fg: string = K.bright, bg: string = K.btn): Row => [{ t: ' ✕ ', fg, bg, b: true, k, name: 'Close', on }]
 // the animation's tick for what draw() calls (a card's map turns its tasked premises from ghost to pac-man)
 let TICK = 0
-// SPAWN AGENT and CREATE GOAL's ACCEPT on Home: the ghost on its way from the button to its step, or to where it
+// SPAWN AGENT and CREATE GOAL's ACCEPT on Home: the ghost on its way from the proposal's flower to its step, or to where it
 // builds the goal. What was under the map (`low`) stays until it
 // is there, so nothing moves meanwhile. `t0`: when its way was known; `asked`: when it was pressed
 type Flight = { btn: string; state: string; key: string; goal: boolean | 'redo'; asked: number; low: Row[]; t0?: number; way?: Spot[]; ms?: number; hue?: string }
@@ -492,7 +494,7 @@ let REDO: Redo | null = null
 /** the change was saved and its goals are about to show (true), or it was not: the map is as it was */
 export const redone = (ok: boolean) => { if (!ok) { if (FLIGHT?.goal === 'redo') FLIGHT = null; REDO = null } else if (REDO) REDO.saved = true }
 /** does Home's map move now more than its ghosts do: it is then drawn more often */
-export const lively = (now = Date.now()): boolean => now - DRAWN_AT < 1000 && (raining(now) || !!FLIGHT || !!REDO || BUILDS.length > 0)
+export const lively = (now = Date.now()): boolean => now - DRAWN_AT < 1000 && (raining(now) || growing(now) || !!FLIGHT || !!REDO || BUILDS.length > 0)
 let DRAWN_AT = 0                                      // when Home was last drawn: on any other page nothing is drawn faster
 // a drawn map without its empty rows above and below
 const trimmed = (lines: ReturnType<typeof drawBlocks>['lines']) => {
@@ -3634,21 +3636,31 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const fly = FLIGHT, low: Row[] = fly ? held0(fly) : low0
     if (!fly) LOW = low0
 
+    // a flower for each proposal, in the colour of its box; the one in the box is in bloom. None for a step blocked on
+    // the person: its diamond is on the map. While a ghost is on its way the box is still the one just answered
+    let tasksOn = 0
+    const waits = all.filter(x => !x.help), blooms = fly || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
+    tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
+    // a press brings its proposal into the box; with the first goals every one of them is there already
+    const bring = (id: string) => async () => { AT_BOTTOM.id = id; await set($, {}) }
+
     // the map takes what is left: what stands under it ends on the pane's last row
     // (with no goal there is no map: the first goals need only the room they take)
     // the map is laid out for H rows; what stands under it may cover its last ones (`shown` are left) but never moves it
     const rowsFor = (n: number) => Math.max(live.length || !firsts.length ? 12 : 1, n - over0 - low.length - 2)
-    const H = rowsFor(Math.max(paneRows, layRows)), shown = Math.min(H, rowsFor(paneRows)), W = C
+    // the last rows are the flowers' ground: clouds, and no goal behind them
+    const H = rowsFor(Math.max(paneRows, layRows)) - GROUND, shown = Math.min(H, rowsFor(paneRows) - GROUND), W = C
     const goals = [...live].sort((p, q) => parseInt(p.number, 10) - parseInt(q.number, 10) || p.key.localeCompare(q.key)), makers: (Spot & { i: number })[] = []
-    const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, H, z0)
+    const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, Math.max(1, H), z0)
+    let mapTop = out.length
     if (!goals.length) {
       // what the sync has found, from the first find until the goals made from it are there
       const src = making ? reading.find(f => f.bears) ?? on.find(f => f.bears) : undefined, hits = making && !reading.length ? cur?.found ?? cur?.hits ?? 0 : 0
       const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
         : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
       const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? found : ''
-      const wet = wetCells(now, W, H + 2, 0, 0)
-      out.push(...emptySky(W, H + 2, say, y => wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color }))).slice(0, shown + 2))
+      const wet = wetCells(now, W, H + GROUND + 2, 0, 0)
+      out.push(...emptySky(W, H + GROUND + 2, say, y => wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color }))).slice(0, shown + GROUND + 2))
     } else {
       const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
       // a flight whose step is out of sight moves the map to its goal first; the map stays there until it is moved
@@ -3713,15 +3725,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         for (const key of new Set(fresh.map(x => x.goal!))) { const t = stepAt(goals, key), p = t && middleIn(win, t); if (p) landOn(key, p.x, p.y, now) }
       }
       const glows = [...new Set((cs ?? []).flatMap(x => x.goal && glowOf(x.goal, now) > 0 ? [x.goal] : []))].flatMap(key => { const t = stepAt(goals, key); return t ? [{ ...t, k: glowOf(key, now) }] : [] })
-      // the ghost's way: from its button straight up to the map, then around every goal but its own, to where it will work
+      // the ghost's way: up from its flower to the map, then around every goal but its own, to where it will work
       if (fly && fly.t0 === undefined && to && (fly.goal || to.color)) {
-        const end = fly.goal ? typed(cellsIn(win, to), W)[0] : spotIn(win, to), r0 = low.findIndex(r => r.some(x => x.k === fly.btn)), row = low[r0]
-        if (end && row) {
-          const bx = Math.min(W - 2, row.slice(0, row.findIndex(x => x.k === fly.btn)).reduce((n, x) => n + width([x]), 0) - 1)
+        const end = fly.goal ? typed(cellsIn(win, to), W)[0] : spotIn(win, to), bx = Math.max(0, Math.min(W - 2, leftFrom() ?? W >> 1))
+        if (end) {
           const mine = (x: number, y: number) => fly.goal ? ofGoal(win[y]![x]!, to) : within(win[y]![x]!, to)
           const cost = (x: number, y: number) => isAir(win[y]![x]!) && (x + 1 >= W || isAir(win[y]![x + 1]!)) || mine(x, y) ? 1 : win[y]![x]!.goal === to.goal ? 3 : 40
-          const up = Array.from({ length: r0 + 1 }, (_, i): Spot => ({ x: bx, y: shown + 1 + r0 - i }))
-          fly.way = [...up, ...wayTo(W, H, { x: bx, y: shown - 1 }, { x: Math.min(end.x, W - 2), y: end.y }, cost)]
+          fly.way = [{ x: bx, y: shown + 1 }, { x: bx, y: shown }, ...wayTo(W, H, { x: bx, y: shown - 1 }, { x: Math.min(end.x, W - 2), y: end.y }, cost)]
           fly.ms = flightMs(fly.way); fly.t0 = now; fly.hue = fly.goal ? K.wait : to.color
         }
       }
@@ -3762,7 +3772,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         dressed.set(z.of, kinds)
         return { ...z, text, color: fg, bg, of: kinds.get(k) as Cell['of'], ...(text !== z.text ? { sprite: undefined } : {}) }
       }
-      const wet = wetCells(now, W, H, corner.x, corner.y)
+      const wet = wetCells(now, W, H + GROUND, corner.x, corner.y)
       const sky = (x: number, y: number, n: number): Row => {
         if (!eaten.size) return wetAir(wet, x, y, n, corner.x, corner.y).map(z => ({ t: z.text, fg: z.color }))
         const row: Row = []
@@ -3788,22 +3798,36 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         }
         return row
       })
-      out.push(...drawn.slice(0, shown))
+      mapTop = out.length
+      out.push(...drawn.slice(0, shown), ...Array.from({ length: GROUND }, (_, i) => sky(0, shown + i, W)))
       // as many lines as the note has, and the blank one after it
       const most = slot.length + (box1.length ? 1 : 0), says = (text: string, mark: Row): Row[] => {
         const ls = wrap(text, Math.min(104, W - 8)), cut = ls.length > most ? [...ls.slice(0, most - 1), clip(ls.slice(most - 1).join(' '), Math.min(104, W - 8))] : ls
         return Array.from({ length: Math.max(slot.length, cut.length) }, (_, i) => cut[i] === undefined ? [] : mid([...(i ? [] : mark), ...g(cut[i]!, K.bright, true)], W))
       }
-      low[0] = [{ t: '', reveals: [...seen].map(([scope, { y, n }]) => { const p = y.nodes.find(q => q.number === n); return { scope, w: W, rows: says(`${n} ${p?.key ?? y.key}`, p ? markOf(p) : []) } }) }, ...low[0]!]
+      low[0] = [{ t: '', reveals: [...seen].map(([scope, { y, n }]) => { const p = y.nodes.find(q => q.number === n); return { scope, w: W, rows: says(`${n} ${p?.key ?? y.key}`, p ? markOf(p) : []) } }).concat(waits.map(x => ({ scope: `fl-${x.id}`, w: W, rows: says(`${x.eyebrow}: ${x.line}`, []) }))) }, ...low[0]!]
     }
-    const m0 = out.length
+    // the flowers, over their ground
+    const m0 = out.length, of = new Map(waits.map(x => [x.id, x]))
+    for (const p of petals(now)) {
+      const y = m0 - GROUND + p.row, x = p.there && !fly && !firsts.length ? of.get(p.id) : undefined
+      if (y >= 0 && p.x >= 0 && p.x < W) out[y] = overAt(out[y]!, p.x, [{ t: p.ch, fg: p.color, b: p.bold, ...(x ? { k: `fl-${p.id}-${p.row}-${p.x}`, name: `${x.eyebrow}: ${x.line}`, on: bring(p.id), scope: `fl-${p.id}`, lit: { fg: K.white } } : {}) }])
+    }
     out.push([], ...low)
+    // the stem of the one in the box runs down into it, behind the words on its way
+    const stemAt = blooms[0] ? standsAt(blooms[0].id) : null, edge = m0 + 1 + slot.length + (slot.length ? 1 : 0)
+    if (stemAt !== null && box1.length) {
+      const ink = petals(now).find(p => p.id === blooms[0]!.id)!.color, cells = (y: number) => [...(out[y] ?? []).map(x => x.reveals ? '' : x.t).join('')]
+      for (let y = m0; y < edge; y++) if ([-1, 0, 1].every(d => (cells(y)[stemAt + d] ?? ' ') === ' ')) out[y] = overAt(out[y]!, stemAt, g('│', ink))
+      const line = out[edge]?.find(x => x.t.includes('═'))
+      if (line && cells(edge)[stemAt] === '═') out[edge] = overAt(out[edge]!, stemAt, g('╧', line.fg))
+    }
     // the ghost itself, over whatever it passes: it opens and shuts its mouth as it goes
     if (fly?.way && fly.t0 !== undefined && now - fly.t0 < fly.ms!) {
-      const i = alongAt(fly.way, (now - fly.t0) / fly.ms!), p = fly.way[i]!, y = m0 - shown + p.y
+      const i = alongAt(fly.way, (now - fly.t0) / fly.ms!), p = fly.way[i]!, y = mapTop + p.y
       if (out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(i / 2) % 2 ? AGENT : 'ᗧ'} `, fly.hue!, true))
     }
-    for (const p of makers) { const y = m0 - shown + p.y; if (p.y < shown && out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(p.i / 4) % 2 ? AGENT : 'ᗧ'} `, K.wait, true)) }
+    for (const p of makers) { const y = mapTop + p.y; if (p.y < shown && out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(p.i / 4) % 2 ? AGENT : 'ᗧ'} `, K.wait, true)) }
   }
   // a step blocked on the person, and the goal it is in
   const waitAt = (key: string) => eachGoal(a.faces.flatMap(f => f.goals)).flatMap(y => y.waits.filter(q => q.what === key).map(q => ({ y, q })))[0]
