@@ -20,6 +20,10 @@ hwai state:thing:list --state-id <fs_...>                      # its #things and
 hwai <command> --help                                          # how any command works
 ```
 
+**Sign and place what you write.** Every write carries `--author <your name>`, the same name a task uses (your
+harness and model, e.g. `claude-code`). Every premise you add has a parent (`--and` or `--or`) unless it is a goal:
+one under nothing is on no map, and the person never sees it.
+
 **Keys are statements.** Every key says what would be true ("the lease is signed"), never a command or
 a question, including a premise that waits on the person: their answer verifies it (yes) or refutes it
 (no). Rename a question-shaped key as you touch it (`--key`). A thing is named `#handle` in a key, a

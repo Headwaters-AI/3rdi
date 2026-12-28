@@ -18,7 +18,7 @@ const feed = (title: string, o: any = {}) => ({ feed: title.toLowerCase(), title
 const face = (goals: any[]) => ({ alias: 'me', name: 'Ada', specialty: '', stateId: 'fs_h', shared: [], goals })
 const change = (o: any = {}) => ({ state: 'fs_h', id: 'prp_1', kind: 'new_step', note: null, author: null, goal: 'I am strong and rested', what: 'a walk every evening', refs: [], applies: true, whyNot: null, says: [], ...o })
 const PICK = { key: 'the oven is chosen', do: 'Choose the oven', frees: 'Your agent can order it.', minutes: 5 }
-const at = (o: any = {}) => ({ ...APP0, page: 'home', stage: 4, feedsLoaded: true, feeds: [feed('Gmail'), feed('Signal')], faces: [face(goalsOf('fs_h', items))],
+const at = (o: any = {}) => ({ ...APP0, page: 'home', stage: 4, free: false, feedsLoaded: true, feeds: [feed('Gmail'), feed('Signal')], faces: [face(goalsOf('fs_h', items))],
   next: { fs_h: { picks: [PICK], order: [PICK, { goal: 'The garden feeds us' }] } }, changes: { fs_h: [change()] }, ...(AT_BOTTOM.id = o.bottom ?? null, o) })
 // where the map starts: its first row of clouds
 const mapAt = (t: string) => t.search(/\n[^\n]*[\u2801-\u28ff]{5}/)

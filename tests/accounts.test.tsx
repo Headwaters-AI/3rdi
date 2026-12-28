@@ -80,3 +80,23 @@ test('an account left out says what it had brought in; DELETE asks once more, th
   expect(asked()).toEqual(['feed:accounts mail --texts --forget ada@work.example --face me --json'])
   expect(flat(await see($)).includes('still on your face')).toBe(false)
 })
+
+test("Google Calendar's calendars are asked for when its settings open, and each can be left out", async () => {
+  const id = 'connector:claude_ai_Google_Calendar', cal = { ...gmail, feed: id, title: 'Google Calendar', accounts: [], status: 'done', phase: 3, goals: 'settle', mode: 'read', every: 14400 }
+  const { w, $, a } = world({ page: 'home', stage: 4, openFace: 'me', filter: 'faces', faceTab: 'feeds', stateId: 'fs_s', feeds: [cal], feedsLoaded: true, faces: me([]), face: { specialty: '', description: '', attributes: {} } })
+  // hwai asks for the listing, then answers from it; the connector is asked once each time
+  const run = $.process.run, made: string[] = []; let left: string[] = []
+  $.process.run = async (x: any, o: any) => { const v = Array.isArray(x) ? x : x.argv
+    if (v[1] !== 'feed:accounts') return run(x, o)
+    w.calls.push(v.slice(1).join(' '))
+    if (!JSON.parse(o.stdin).length) return { exitCode: 0, stdout: JSON.stringify({ calls: [{ tool: 'list_calendars', args: {} }] }), stderr: '' }
+    const i = v.indexOf('--remove'); if (i > 0) left = [...left, v[i + 1]]
+    return { exitCode: 0, stdout: JSON.stringify({ accounts: ['Ada', 'Bakery'].map(n => ({ id: n, name: n, read: !left.includes(n) })) }), stderr: '' } }
+  $.mcp = { call: async (_s: string, t: string) => { made.push(t); return { isError: false, content: [{ type: 'text', text: '{"calendars":[]}' }] } } }
+  await press($, `feed-set-${id}`)
+  const t = flat(await see($))
+  expect([t.includes('CALENDARS'), t.includes('✓ Ada'), t.includes('✓ Bakery'), made]).toEqual([true, true, true, ['list_calendars']])
+  await press($, `acct-${id}-Bakery`)
+  expect([a().feeds[0].accounts.map((x: any) => x.read), flat(await see($)).includes('✓ Bakery')]).toEqual([[true, false], false])
+  expect(w.calls.some(x => x.includes('--texts'))).toBe(false)
+})

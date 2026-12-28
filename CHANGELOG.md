@@ -2,6 +2,31 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.25.1
+
+- A draft is sent once, however often you press SEND. If its step could not be marked done, pressing again only marks it.
+- ADD SOURCE on another of your faces adds to that face. It went to ~me.
+- What a sync finds while another session writes your goals waits its turn instead of being dropped.
+- Agents that read a connector for you can only do what is known to read, plus drafts at SOME. Anything else is refused.
+- UNBLOCK records your answer in every case: yes, no, news from someone else, a test, or work an agent gave back.
+- Deleting a team works, and a team whose goals could not be read keeps showing them.
+- Titles with emoji or Japanese no longer push the boxes out of line.
+- A step shows what it holds: your answer, or what an agent gave back.
+- A step a team is waiting on you for opens in that team, and its alert names the team.
+- A proposed goal can be accepted into any team you are on.
+- A goal accepted into a team never adds its steps to a teammate's goal of the same name.
+- Google Calendar's settings list your calendars, and you choose which are read (with hwai 0.3.38).
+- Someone who comes back with a first task done is no longer treated as new: updates show again, and CHAT stops explaining 3rdI.
+- During your first steps an update that is needed asks in one line, on the first page, without the release notes.
+- An error on the first screen is shown whole, and a sign-in that fails shows one message with TRY AGAIN.
+- REJECT pressed twice rejects once.
+- CONNECT on a feed whose sign-in ended keeps its trust and its accounts as you chose them. Before, it read every account again and set its trust to SOME.
+- What a feed brought always becomes goals: also when another feed fails beside it, when you press PAUSE while it is being sent, and after a restart.
+- A sync that fails says so until the feed is read again, on every face, and your agent is told once each time it breaks. A long chat no longer holds a feed up.
+- Agents at TRUST NONE or SOME can read more connectors, and a change that is named like a read no longer passes.
+- A draft that may have gone out is never sent a second time.
+- In a narrow pane every SYNC EVERY choice shows, and long titles end in … instead of being cut.
+
 ## 0.25.0
 
 Needs hwai 0.3.37.

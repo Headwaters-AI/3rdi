@@ -6,7 +6,7 @@ import { cellsOf, freeSlot, GONE_MS, GROUND, GROWN_MS, roomFor, xOf, type Bed } 
 import type { Entry } from './hopper'
 import { air, isAir } from './sky'
 import { BITE_MS, breath, flightMs, mix, rainFrom, raining, stepsOf, typed, wayTo, WET, wetAir, wetCells, type Bite, type Spot } from './weather'
-import { AGENT, atWork, btn, evenly, g, K, muted, pad, TASKS, taskColor, width, type Row, type Sg } from './app'
+import { AGENT, atWork, btn, evenly, g, K, muted, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
 
 const sp = (n: number): Row => (n > 0 ? [{ t: ' '.repeat(n) }] : [])
 export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floor((n - width(r)) / 2)); return pad([...sp(l), ...r], n) }
@@ -358,9 +358,10 @@ const loginLines = (link: string, cols: number): Row[] => [[],
 export const welcomePage = (about: Row, cols: number, rows: number, tick: number, buttons: Row, said: string | null, at = Infinity, now?: number, again?: () => unknown, link?: string | null): Row[] => {
   // while a login waits, the tagline's place says what to do with its link; the map stays where it is
   const says = link ? loginLines(link, cols) : TAGLINE.map(t => g(t, K.wait, true))
-  const under = said ? g(said, K.alert) : []
-  const foot: Row[] = [[], ...says.map(l => mid(l, cols)), mid(under, cols), mid(buttons, cols), []]
-  const h = Math.max(0, rows - 1 - FOOT)
+  // an error is said whole: the map gives up a row for each line past the first
+  const under = said ? wrap(said, Math.max(20, cols - 8)).map(l => g(l, K.alert)) : [[]]
+  const foot: Row[] = [[], ...says.map(l => mid(l, cols)), ...under.map(l => mid(l, cols)), mid(buttons, cols), []]
+  const h = Math.max(0, rows - 1 - FOOT - (under.length - 1))
   return [...exampleLine(about, cols, tick, at, now, h, again), ...grownMap(cols, h, tick, h, at, now), ...foot]
 }
 /** the one line 3rdI speaks on, at the foot of a page */
