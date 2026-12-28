@@ -40,24 +40,24 @@ test('login: shows the link and opens no browser until it is asked to', async ($
   const { ui, ran, copied, sees } = await first($, on)
   await ui.press({ key: 'login' })
   const p = await sees(/OPEN BROWSER/)
-  for (const t of [/Open this link in the browser you use/, /https:\/\/api\.example/, /COPY LINK/, /CANCEL/]) expect(p).toMatch(t)
+  for (const t of [/Open this link in the browser you use/, /https:\/\/api\.example/, /COPY LINK/, /BACK/]) expect(p).toMatch(t)
   for (const t of [/Give your agents/, /SIGN UP/]) expect(p).not.toMatch(t)
   expect(ran.find(v => v[1] === 'account:login')).toContain('--no-browser')
   expect(ran.some(v => v[0] === 'open')).toBe(false)
   await ui.press({ key: 'login-copy' }); expect(copied).toEqual([LINK])
   await ui.press({ key: 'login-open' }); expect(ran.find(v => v[0] === 'open')).toEqual(['open', LINK])
-  await ui.press({ key: 'login-cancel' })
+  await ui.press({ key: 'login-back' })
 })
 
-test('login: CANCEL goes back to the first screen, and LOGIN works again after it', async ($, on) => {
+test('login: BACK goes back to the first screen, and LOGIN works again after it', async ($, on) => {
   const { ui, ran, sees } = await first($, on)
-  await ui.press({ key: 'login' }); await sees(/CANCEL/)
-  await ui.press({ key: 'login-cancel' })
+  await ui.press({ key: 'login' }); await sees(/BACK/)
+  await ui.press({ key: 'login-back' })
   const p = await sees(/Give your agents/)
   expect(p).toMatch(/LOGIN/); expect(p).not.toMatch(/OPEN BROWSER/)
   await ui.press({ key: 'login' }); await sees(/OPEN BROWSER/)
   expect(ran.filter(v => v[1] === 'account:login').length).toBe(2)
-  await ui.press({ key: 'login-cancel' })
+  await ui.press({ key: 'login-back' })
 })
 
 test('login: a refusal on the website is said, with LOGIN there to try again', async ($, on) => {

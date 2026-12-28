@@ -343,7 +343,7 @@ export const askPage = (title: string, body: Row[], cols: number, rows: number, 
 const cut = (t: string, w: number) => t.length > w ? `${t.slice(0, Math.max(0, w - 1))}…` : t
 /** a login's link and what to do with it, in as many lines as the tagline has */
 const loginLines = (link: string, cols: number): Row[] => [[],
-  g(cols < 58 ? 'Open this link in your browser.' : 'Open this link in the browser you use for Headwaters.', K.wait, true),
+  g(cols < 58 ? 'Open this link in your browser.' : 'Open this link in the browser you use for Headwaters.', K.white, true),
   g(cut(link, Math.min(54, cols - 4)), K.dim)]
 /** the first screen: the map, the tagline, LOGIN and SIGN UP, or a login's link and what to do with it */
 export const welcomePage = (cols: number, rows: number, tick: number, buttons: Row, said: string | null, at = Infinity, now?: number, again?: () => unknown, link?: string | null): Row[] => {
@@ -358,9 +358,9 @@ export const welcomePage = (cols: number, rows: number, tick: number, buttons: R
 export const noteLines = (text: string, w: number): Row[] => evenly(text, Math.min(104, w - 4)).map(l => mid(g(l, K.accent), w))
 export const wide = (key: string, label: string, primary: boolean, on: () => unknown): Row =>
   btn(key, `  ${label}  `, false, on, label, false, primary ? K.ink : K.bright, primary ? K.wait : K.btn)
-/** what stands under a login's link: CANCEL dim, COPY LINK as any button, OPEN BROWSER white, the one to press */
-export const loginButtons = (cancel: () => unknown, copy: () => unknown, open: () => unknown): Row => [
-  ...muted('login-cancel', '  Cancel  ', cancel).map(x => ({ ...x, name: 'Cancel' })), ...sp(3), ...wide('login-copy', 'Copy link', false, copy),
+/** what stands under a login's link: BACK small and dim, COPY LINK as any button, OPEN BROWSER white, the one to press */
+export const loginButtons = (back: () => unknown, copy: () => unknown, open: () => unknown): Row => [
+  ...muted('login-back', 'Back', back), ...sp(3), ...wide('login-copy', 'Copy link', false, copy),
   ...sp(3), ...btn('login-open', '  Open browser  ', true, open, 'Open browser')]
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 const count = (n: number) => COUNT[n] ?? String(n)

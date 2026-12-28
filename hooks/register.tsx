@@ -56,7 +56,7 @@ const loadMe = async ($: Api) => {
 // what the CLI is doing now ('login', 'create'), and what it said went wrong, in its words
 const busy = atom({ plugin: '3rdi', key: 'busy' } as const, null as string | null)
 const serverError = atom({ plugin: '3rdi', key: 'serverError' } as const, null as string | null)
-// the link that approves a login, while one waits; the command that waits for the answer ends with CANCEL
+// the link that approves a login, while one waits; the command that waits for the answer ends with BACK
 const signin = atom({ plugin: '3rdi', key: 'signin' } as const, null as string | null)
 let LOGIN: Halt | null = null
 
