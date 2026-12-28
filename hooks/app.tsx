@@ -220,11 +220,11 @@ async function leaveJoin($: Api, c: Ctx) {
   if (a.join?.step === 'link') await cancelLink($)
   await set($, { join: null, error: null, page: a.join?.step === 'link' || !a.prev || a.prev === 'join' ? (a.stage >= STAGES ? 'home' : 'feeds') : a.prev })
 }
-async function openUrl($: Api, url: string) {
+export async function openUrl($: Api, url: string) {
   const tryOpen = async (argv: string[]) => { try { return (await $.process.run(argv, { timeoutMs: 10_000 })).exitCode === 0 } catch { return false } }
   if (!(await tryOpen(['open', url]) || await tryOpen(['xdg-open', url]))) $.ui.toast('Could not open a browser: copy the link instead')
 }
-async function copyUrl($: Api, url: string) { const r = await $.ui.copy({ text: url }); $.ui.toast(r.isCopied ? 'Link copied' : 'Could not copy the link') }
+export async function copyUrl($: Api, url: string) { const r = await $.ui.copy({ text: url }); $.ui.toast(r.isCopied ? 'Link copied' : 'Could not copy the link') }
 // a feed whose last read failed: when and why. Kept with the account's state, so a reload neither forgets the reason nor
 // tries it again at once: by itself it is tried again after an hour
 const FAILED = new Map<string, { at: number; note: string }>(), RETRY = 3600_000
@@ -1321,7 +1321,7 @@ export async function setMode($: Api, c: Ctx, feed: string, mode: string) {
   const want = mode === 'read' ? 'reading only' : 'drafting'
   await setFeed($, feed, { note: browser ? `In your browser, allow ${want}. ${title} stays on ${MODE_WORD[was]} until you do.` : 'Saving…' })
   const lines: string[] = []
-  const code = await stream($, c, ['feed:mode', feed, mode, '--face', await who($), '--json'], l => { lines.push(l) }, flag)
+  const code = await stream($, ['feed:mode', feed, mode, '--face', await who($), '--json'], l => { lines.push(l) }, flag)
   if (flag.stop) return
   MODE_WAIT.delete(feed)
   await set($, { modePick: null })
@@ -1384,8 +1384,12 @@ export async function sendDraft($: Api, c: Ctx, sid: string, key: string, ref: s
 }
 // one pull at a time per feed; pausing ends its loop, which stops the CLI
 const running = new Map<string, { stop: boolean }>()
-async function stream($: Api, c: Ctx, args: readonly string[], onLine: (l: string) => unknown, flag?: { stop: boolean }) {
+// a command that can be stopped: `end` kills it at once, also while it says nothing
+export type Halt = { stop: boolean; end?: () => unknown }
+export const halt = (f: Halt | null) => { if (f) { f.stop = true; f.end?.() } }
+export async function stream($: Api, args: readonly string[], onLine: (l: string) => unknown, flag?: Halt) {
   const it = $.process.spawn({ argv: [await hwPath($), ...args] })[Symbol.asyncIterator]()
+  if (flag) flag.end = () => { void it.return?.(undefined as never)?.catch(() => undefined) }
   let rest = ''
   for (;;) {
     if (flag?.stop) { await it.return?.(undefined as never); return null }
@@ -1549,8 +1553,8 @@ async function pull($: Api, c: Ctx, feed: string) {
     // a connector hwai has no reader for: an agent reads it through the connector, and the poll sees it finish
     if (feed.startsWith('connector:')) { await readConnector($, c, feed); return }
     // --stage keeps what is worth compiling for the person to answer; a CLI without it reports instead
-    let code = await stream($, c, ['feed:pull', feed, '--face', await who($), '--stage'], onLine, flag)
-    if (code !== 0 && !flag.stop) code = await stream($, c, ['feed:pull', feed, '--face', await who($)], onLine, flag)
+    let code = await stream($, ['feed:pull', feed, '--face', await who($), '--stage'], onLine, flag)
+    if (code !== 0 && !flag.stop) code = await stream($, ['feed:pull', feed, '--face', await who($)], onLine, flag)
     if (flag.stop) { await setFeed($, feed, { status: 'paused' }); return }
     if (code === 0) await feedDone($, feed)
     else await setFeed($, feed, { status: 'error', note: 'The pull stopped. Sync to try again.' })
@@ -3030,15 +3034,15 @@ async function accountAct($: Api, c: Ctx, args: string[], busy: string) {
 }
 // LINK CHATGPT on the account page: the CLI's device code (a page and a code), as in set-up; the page is
 // shown with Copy and Open browser, and Cancel stops waiting. Linked, the account is read again
-let LINKING: { stop: boolean } | null = null
+let LINKING: Halt | null = null
 type ChatLink = { url: string; code: string; error?: string } | null
 async function setLink($: Api, link: ChatLink) { await set($, { account: { ...((await read($, app)).account ?? {}), chatLink: link } }) }
 async function linkChatGPT($: Api, c: Ctx) {
-  if (LINKING) LINKING.stop = true
-  const flag = { stop: false }; LINKING = flag
+  halt(LINKING)
+  const flag: Halt = { stop: false }; LINKING = flag
   await setLink($, { url: '', code: '' })
   let url = '', code = '', said = ''
-  const exit = await stream($, c, ['account:connect', 'openai'], async l => {
+  const exit = await stream($, ['account:connect', 'openai'], async l => {
     if (/error|refused|requires|failed/i.test(l)) said = l.replace(/^\s*(›\s*)?(Error:\s*)?/i, '').trim()
     const u = l.match(/https:\/\/\S+/); if (u && !url) url = u[0]
     const m = l.match(/Enter this code:\s*(\S+)/); if (m) code = m[1]!
@@ -3055,7 +3059,7 @@ async function linkChatGPT($: Api, c: Ctx) {
   await setLink($, { url: '', code: '', error: /connect plan|connect_plan/i.test(said)
     ? 'Linking ChatGPT needs the Connect or Pro plan.' : `ChatGPT was not linked${said ? `: ${said}` : '.'}` })
 }
-async function cancelLink($: Api) { if (LINKING) LINKING.stop = true; LINKING = null; await setLink($, null) }
+async function cancelLink($: Api) { halt(LINKING); LINKING = null; await setLink($, null) }
 // entering the app: a face with goals already goes Home; otherwise set-up starts (or goes on)
 export async function enterApp($: Api, c: Ctx) {
   await set($, { entering: true })

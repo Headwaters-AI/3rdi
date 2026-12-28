@@ -2,6 +2,14 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.24.1
+
+LOGIN lets you pick the browser, and so the account.
+
+- LOGIN shows a link with COPY LINK, OPEN BROWSER and CANCEL. No browser opens by itself.
+- To log in with another account, choose "Not you?" on the page the link opens.
+- CANCEL ends the login: its link no longer works. The same goes for linking ChatGPT.
+
 ## 0.24.0
 
 Your agent sets 3rdI up with you, once you have a plan.
