@@ -33,13 +33,17 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
 export type Folder = { path: string; mode: string; goals: string }
 /** a change proposed to a goal that exists (hwai state:proposals): accepted, it is written; dismissed, it is not */
 export type Change = { state: string; id: string; kind: string; note: string | null; author: string | null
+  /** the first premise it changes, or adds a part to: where it is on the map */
+  at?: string
   goal: string | null; what: string; refs: string[]; applies: boolean; whyNot: string | null
   /** a proposal held in your own state for another state (a team's): that state's id */
   target?: string | null
   /** set when it is a consolidation: the goal, and the tree it takes in (moved there, or new) */
   broad?: { into: string; isNew: boolean; about: string | null; parts: { key: string; depth: number; isNew: boolean }[] } | null
   /** for each op, the premise and what each change does in words (#2578) */
-  says: { key: string | null; changes: { what: string; text: string }[] }[]
+  says: { key: string | null; changes: { what: string; text: string }[]
+    /** when it marks the step done: why, to be read after "because" */
+    because?: string }[]
   /** a task proposal: the step to work on and what to do */
   task?: { key: string; prompt: string | null }
   /** it would give the state its purpose */

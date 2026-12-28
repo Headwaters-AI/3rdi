@@ -3,7 +3,7 @@
 // read this list, so they never disagree. Pure: nothing here reads or writes anything.
 import type { Change, GoalInfo, Help } from '../types'
 
-export type Eyebrow = 'CREATE GOAL' | 'UPDATE GOAL' | 'EXPAND GOAL' | 'DEFINE PURPOSE' | 'UNBLOCK' | 'TASK'
+export type Eyebrow = 'CREATE GOAL' | 'UPDATE GOAL' | 'COMPLETE GOAL' | 'COMPLETE STEP' | 'EXPAND GOAL' | 'DEFINE PURPOSE' | 'UNBLOCK' | 'TASK'
   | 'CONNECT FEED' | 'AWAKEN ~ME' | 'UPDATE FACE' | 'CREATE FACE' | 'CREATE TEAM'
 export type Entry = {
   /** the same between two reads, so what is shown stays */
@@ -34,8 +34,17 @@ const OFFER: Record<string, Eyebrow> = { connect_feed: 'CONNECT FEED', create_fa
 const ALWAYS_PAID = new Set<Eyebrow>(['EXPAND GOAL', 'DEFINE PURPOSE', 'AWAKEN ~ME', 'UPDATE FACE', 'CREATE FACE', 'CREATE TEAM'])
 const ALWAYS_FREE = new Set<Eyebrow>(['CREATE GOAL', 'CONNECT FEED'])
 
+/** it only marks one step, or a goal, as done (what comes with that, a wait that ends and a new detail, is part of it) */
+const completes = (ch: Change): boolean => ch.says?.length === 1 && ch.says[0]!.changes.some(x => x.what === 'done') && ch.says[0]!.changes.every(x => ['done', 'unblock', 'detail'].includes(x.what))
+/** why a step is done, to be read after "because": what happened, without the date or the word before its colon
+ *  ("accepted on 21 May: the school took the deposit"), else the proposal's own reason */
+export const becauseOf = (value: unknown, note?: string | null): string | null => {
+  const v = typeof value === 'string' ? value.trim() : '', t = (/\s/.test(v) ? v.replace(/^[^:.]{1,40}:\s+(?=\S+\s)/, '') : note?.trim() ?? '')
+    .replace(/^because\s+/i, '').replace(/([a-z0-9)]{3,}[.!?])\s+[A-Z].*$/s, '$1').replace(/[.\s]+$/, '')
+  return t ? t.replace(/^(The|A|An|Your|You|It|Its|They|Their|He|She|His|Her|We|Our|This|That|There|Both|All|No|In|On|At)\b/, w => w.toLowerCase()) : null
+}
 export const eyebrowOf = (ch: Change): Eyebrow => ch.purpose ? 'DEFINE PURPOSE' : ch.broad ? 'EXPAND GOAL' : ch.task ? 'TASK'
-  : OFFER[ch.kind] ?? (ch.kind === 'new_goal' ? 'CREATE GOAL' : 'UPDATE GOAL')
+  : OFFER[ch.kind] ?? (ch.kind === 'new_goal' ? 'CREATE GOAL' : completes(ch) ? ch.says[0]!.key === ch.goal ? 'COMPLETE GOAL' : 'COMPLETE STEP' : 'UPDATE GOAL')
 
 /** would accepting it open JOIN? `goal`: the goal it is in */
 export const needsPlan = (e: Eyebrow, goal: string | null | undefined, working: string | null | undefined): boolean =>

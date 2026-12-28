@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
-import { launch, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
+import { launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -182,8 +182,8 @@ test('feeds that do not fit are behind ..., which shows them all above the map a
   expect(names.every(n => { const i = t.indexOf(` ${n.toUpperCase()} `); return i > 0 && i < line })).toBe(true)
   expect(Math.max(...t.split('\n').map(l => [...l].length))).toBeLessThanOrEqual(80)
   expect(open.length).toBeGreaterThan(shut.length)      // the map keeps its size: it moves down
-  // ... has become LESS, after the last feed; every feed is as quiet as it is, and and so is ADD FEED
-  expect([t.includes(' ... '), t.indexOf(' LESS ') > t.indexOf(' DRIVE ') && t.indexOf(' LESS ') < line]).toEqual([false, true])
+  // ... has become ...LESS, after the last feed; every feed is as quiet as it is, and and so is ADD FEED
+  expect([t.includes(' ... '), t.indexOf(' ...LESS ') > t.indexOf(' DRIVE ') && t.indexOf(' ...LESS ') < line]).toEqual([false, true])
   const look = (ls: any, k: string) => { const x = spans(ls).find(y => y.k === k)!; return [x.fg, x.bg] }
   expect(look(shut, 'home-feed-gmail')).toEqual(look(shut, 'home-feeds'))
   expect(look(open, 'home-feed-drive')).toEqual(look(open, 'home-feeds'))
@@ -233,7 +233,7 @@ test('a proposal shows only what a yes needs; CHAT has the agent read the rest',
   const ch = change({ id: 'prp_t', kind: 'task', what: 'the reply is drafted', goal: 'the bakery is on solid ground', note: 'the supplier asked twice', refs: ['gmail://1a2b/3c'],
     task: { key: 'the reply is drafted', prompt: 'Read the supplier thread (messages 1a2b, 3c4d) and draft a reply; send nothing.\nUse the quotes in 1a2b.' }, says: [{ key: 'the reply is drafted', changes: [{ what: 'task', text: 'start work on it' }] }] })
   const a = at({ goals: [], next: {}, waiting: [], changes: { fs_h: [ch] }, bottom: 'prp:prp_t', faces: [face([])] }), t = await page(a)
-  expect(['TASK  ~me', 'goal: the bakery is on solid ground', 'the reply is drafted', '→ Read the supplier thread and draft a reply'].every(x => t.includes(x))).toBe(true)
+  expect(['TASK', 'goal: the bakery is on solid ground', 'the reply is drafted', '→ Read the supplier thread and draft a reply'].every(x => t.includes(x))).toBe(true)
   expect(['start work', 'because', 'asked twice', '1a2b', 'send nothing', "for ~me's"].some(x => t.includes(x))).toBe(false)
   const { $ } = world(a), got: string[] = []
   ;($ as any).prompt = { fill: async (p: any) => { got.push(p.text ?? p); return { isFilled: true } } }
@@ -251,7 +251,7 @@ test('what a sync does is said at the right, after every feed; the figure beside
   for (const [cols, homeFeeds] of [[108, false], [70, false], [70, true], [52, true]] as const) {
     const p = await page(at({ feeds: running, homeFeeds }), cols), said = 'syncing 2', y = line(p, said), l = p.split('\n')[y]!
     expect([...l.trimEnd()].length).toBe(cols - 2)
-    const last = p.includes(' LESS ') ? ' LESS ' : p.includes(' ... ') ? ' ... ' : ' FIGMA ', at_ = line(p, last)
+    const last = p.includes(' ...LESS ') ? ' ...LESS ' : p.includes(' ... ') ? ' ... ' : ' FIGMA ', at_ = line(p, last)
     expect(y > at_ || (y === at_ && l.indexOf(said) > l.indexOf(last))).toBe(true)
     expect(Math.max(...p.split('\n').map(x => [...x].length))).toBeLessThanOrEqual(cols)
   }
@@ -376,7 +376,7 @@ test('a sync by hand leaves the next one where it was, even when it runs past it
 test('↺ stands last beside the feeds and syncs every one that can be', async () => {
   clearWeather()
   const names = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma', 'Outlook', 'Messages', 'Notes', 'Linear', 'Drive']
-  for (const [cols, homeFeeds, before] of [[80, false, ' ... '], [80, true, ' LESS '], [52, false, ' ... ']] as const) {
+  for (const [cols, homeFeeds, before] of [[80, false, ' ... '], [80, true, ' ...LESS '], [52, false, ' ... ']] as const) {
     const p = await page(at({ feeds: names.map(t => feed(t)), homeFeeds }), cols)
     expect(p.indexOf(' ↺ ') > p.indexOf(before) && p.indexOf(' ↺ ') < mapAt(p)).toBe(true)
     expect(Math.max(...p.split('\n').map(l => [...l].length))).toBeLessThanOrEqual(cols)
@@ -435,4 +435,71 @@ test('an accepted goal is typed onto the map: row by row, one way and then back,
   // it goes both ways
   const ways = new Set(on.slice(1).flatMap((x, i) => x.ghost![0] === on[i]!.ghost![0] ? [Math.sign(x.ghost![1]! - on[i]!.ghost![1]!)] : []))
   expect([ways.has(1), ways.has(-1)]).toEqual([true, true])
+})
+
+const grown = [...items.map((x: any) => x.key === 'I am strong and rested' ? { ...x, children: [...x.children, 'a walk every evening'] } : x), P('2.4', 'a walk every evening', { parent: 'I am strong and rested' })] as any
+const onlyChange = (o: any = {}) => ({ next: { fs_h: { picks: [], order: [{ proposal: 'prp_1' }] } }, changes: { fs_h: [change({ at: 'I am strong and rested', ...o })] } })
+const YELLOW = '#c8ff37', ghostsOf = (rs: any[]) => rs.reduce((n, r) => n + r.filter((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === YELLOW).length, 0)
+const mapText = (rs: any[]) => flat(rs.slice(0, 40)).slice(mapAt(flat(rs))).replace(/[\u2800-\u28ffᗣᗧ ]/g, '')
+test('UPDATE GOAL: ACCEPT lets a ghost go; the map stays as it was until the change is saved, then ghosts redraw it', async () => {
+  clearWeather()
+  const t0 = Date.now() + 9e7, was = at(onlyChange()), calm = await drawAt(was, t0)
+  expect(flat(calm).includes('UPDATE GOAL')).toBe(true)
+  launch('acc-prp_1', 'fs_h', 'I am strong and rested', 'redo', t0)
+  const none = { changes: { fs_h: [] }, next: { fs_h: { picks: [], order: [] } } }, old = at(none), a = at({ ...none, faces: [face(goalsOf('fs_h', grown))] })
+  const has = (rs: any[]) => spans(rs).some(x => x.k?.startsWith('hm-fs_h-2.4-'))
+  const fly = await drawAt(old, t0 + 900), busy = [await drawAt(old, t0 + 4000), await drawAt(old, t0 + 9000)]
+  expect([ghostsOf(fly), ...busy.map(ghostsOf), lively(t0 + 9000)]).toEqual([1, 1, 1, true])      // saving takes long: it keeps at it
+  redone(true)
+  const first = await drawAt(a, t0 + 9100)
+  expect([ghostsOf(first) > 0, has(first)]).toEqual([true, false])
+  let ms = 9200, now = first
+  for (; ms < 60_000 && ghostsOf(now = await drawAt(a, t0 + ms)); ms += 200);
+  clearWeather()
+  expect([ghostsOf(now), has(now), ms > 10_000 && ms < 50_000]).toEqual([0, true, true])
+  expect(mapText(now)).toBe(mapText(await drawAt(a, t0 + ms + 9000)))
+})
+test('UPDATE GOAL: a change the map does not draw still has its ghost go over the step, and one not saved leaves no ghost', async () => {
+  clearWeather()
+  const t0 = Date.now() + 1.1e8, none = at({ changes: { fs_h: [] }, next: { fs_h: { picks: [], order: [] } } })
+  for (const saved of [true, false]) {
+    const t = t0 + (saved ? 0 : 1e6)
+    await drawAt(at(onlyChange({ at: 'the knee is looked at' })), t); launch('acc-prp_1', 'fs_h', 'the knee is looked at', 'redo', t)
+    for (const ms of [100, 3200]) await drawAt(none, t + ms)
+    redone(saved)
+    expect(ghostsOf(await drawAt(none, t + 3300))).toBe(saved ? 1 : 0)
+    for (let ms = 3400; ms < 30_000; ms += 400) await drawAt(none, t + ms)
+    expect([ghostsOf(await drawAt(none, t + 30_000)), lively(t + 30_000)]).toEqual([0, false])
+  }
+})
+test('ACCEPT and REJECT answer at the press; what was not saved comes back with the reason', async () => {
+  for (const [k, ok] of [['acc-prp_1', false], ['acc-prp_1', true]] as const) {
+    clearWeather()
+    const { w, $ } = world(at(onlyChange({ id: 'prp_1' }))); let done: (v: any) => void = () => undefined; const ran: string[][] = []
+    Object.assign($, { process: { run: (args: string[]) => { ran.push(args); return args.includes('--accept') ? new Promise(r => { done = r }) : Promise.resolve({ exitCode: 1, stdout: '{"error":"no"}', stderr: '' }) } }, ui: { toast: () => undefined }, clock: { sleep: async () => undefined }, store: { get: async () => undefined, set: async () => undefined } })
+    const b = spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === k)!
+    void Promise.resolve(b.on()).catch(() => undefined)
+    const tick = async () => { for (let i = 0; i < 60; i++) await Promise.resolve() }
+    await tick()
+    expect([w.a.changes.fs_h.length, ran.some(x => x.includes('--accept'))]).toEqual([0, true])
+    done(ok ? { exitCode: 0, stdout: '{}', stderr: '' } : { exitCode: 1, stdout: '{"error":"It was changed meanwhile."}', stderr: '' }); await tick()
+    expect([w.a.changes.fs_h.length, w.a.error ?? null]).toEqual(ok ? [0, null] : [1, 'It was changed meanwhile.'])
+    redone(false)
+  }
+})
+
+test('a step found done: COMPLETE STEP and why, in one sentence; CHAT gives the agent the rest', async () => {
+  const says = [{ key: 'the knee is looked at', because: 'the doctor saw it and sent the report', changes: [{ what: 'done', text: 'mark it done' }, { what: 'unblock', text: 'it no longer waits on anyone' }, { what: 'detail', text: 'new detail: "seen on 3 May: the doctor saw it and sent the report"' }] }]
+  const a = at(onlyChange({ kind: 'changed_step', what: 'the knee is looked at', says })), rs = await rowsOf(a), p = flat(rs)
+  expect(['COMPLETE STEP ', 'goal: I am strong and rested', 'the knee is looked at', 'because the doctor saw it and sent the report'].every(t => p.includes(t))).toBe(true)
+  expect(['UPDATE GOAL', '~me', '· done', 'mark it done', 'no longer waits', 'new detail', '→'].some(t => p.slice(p.indexOf('COMPLETE STEP')).includes(t))).toBe(false)
+  let sent = ''; const { $ } = world(a); Object.assign($, { ui: { toast: () => undefined }, prompt: new Proxy({}, { get: () => async (x: any) => { sent = JSON.stringify(x); return { isFilled: true } } }) })
+  await Promise.resolve(spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === 'chat-prp_1')!.on()).catch(() => undefined)
+  if (sent) expect(['mark it done', 'it no longer waits on anyone', 'seen on 3 May'].every(t => sent.includes(t))).toBe(true)
+  else throw new Error('CHAT wrote nothing')
+})
+
+test('a proposal names a team it is held for, never the face it is shown in', async () => {
+  const see = async (o: any) => { const p = await page(at({ ...onlyChange(o), teams: [{ name: 'Bakers', states: [{ id: 'fs_t' }], goals: [], faces: [], members: [] }] })); return p.slice(p.indexOf('UPDATE GOAL')).split('\n')[0]! }
+  expect([(await see({})).includes('~me'), (await see({ target: 'fs_t' })).includes('Bakers')]).toEqual([false, true])
 })

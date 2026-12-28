@@ -63,5 +63,7 @@ async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdi
   const lines = raw.split('\n').map(x => x.trim()).filter(x => x && !/^at /.test(x) && !/^[{}\[\],]+$|^"[a-z_]+":/.test(x))
   const line = lines.find(x => !x.startsWith('›')) ?? lines.find(x => /^›\s*Error:/.test(x))?.replace(/^›\s*/, '') ?? 'Something went wrong.'
   const error = line.replace(/^(Error|›)\s*:?\s*/, '').replace(/^[^:]*\(\d{3}\):\s*/, '').replace(/^HTTP \d{3}:\s*/, '')
+    // what 3rdI handed over was not understood ("--given: could not read …"): ours to fix, not the person's
+    .replace(/^--[a-z-]+: (.*)$/, 'Something went wrong on our side. Try again. ($1)')
   return { ok: res.exitCode === 0 && !data?.error && !stopped, data, error }
 }

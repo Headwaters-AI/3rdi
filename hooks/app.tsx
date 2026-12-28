@@ -5,7 +5,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks, TRUTH_COLOR } from './blocks'
-import { eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked } from './hopper'
+import { becauseOf, eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked } from './hopper'
 import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type Tapestry, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
@@ -13,7 +13,7 @@ import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_H
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
 import { isAir } from './sky'
-import { alongAt, breath, flightMs, glowOf, landOn, mix, BITE_MS, rainFrom, raining, SPREAD_MS, typed, wayTo, wetAir, wetCells, WET, type Spot } from './weather'
+import { alongAt, breath, flightMs, glowOf, landOn, mix, BITE_MS, rainFrom, raining, SPREAD_MS, typed, wayTo, wetAir, wetCells, WET, type Bite, type Spot } from './weather'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
 // unring: no button looks focused (after a box that held the focus closes, the ring lands on whatever is near)
@@ -469,22 +469,30 @@ let TICK = 0
 // SPAWN AGENT and CREATE GOAL's ACCEPT on Home: the ghost on its way from the button to its step, or to where it
 // builds the goal. What was under the map (`low`) stays until it
 // is there, so nothing moves meanwhile. `t0`: when its way was known; `asked`: when it was pressed
-type Flight = { btn: string; state: string; key: string; goal: boolean; asked: number; low: Row[]; t0?: number; way?: Spot[]; ms?: number; hue?: string }
+type Flight = { btn: string; state: string; key: string; goal: boolean | 'redo'; asked: number; low: Row[]; t0?: number; way?: Spot[]; ms?: number; hue?: string }
 let FLIGHT: Flight | null = null
 let LOW: Row[] = []                                   // what Home last drew under its map
 // the map moved by a flight to show its step, for as long as nobody moves it again
 let LOOK: { was: View | null | undefined; v: View } | null = null
 // the proposals already seen, and when a sync (reading, then writing goals) was last under way
 let SEEN_CHANGES: Set<string> | null = null, SYNCED_AT = 0
-export const launch = (btn: string, state: string, key: string, goal = false, now = Date.now()) => {
+export const launch = (btn: string, state: string, key: string, goal: Flight['goal'] = false, now = Date.now()) => {
   if (!LOW.some(r => r.some(x => x.k === btn))) return
-  if (FLIGHT?.goal) BUILDS.push({ state: FLIGHT.state, key: FLIGHT.key, t0: now })      // one still on its way builds from now
+  if (FLIGHT?.goal === true) BUILDS.push({ state: FLIGHT.state, key: FLIGHT.key, t0: now })      // one still on its way builds from now
+  REDO = goal === 'redo' ? { state, key, asked: now } : null                                     // an update still being drawn is done at once
   FLIGHT = { btn, state, key, goal, asked: now, low: LOW }
 }
 // the goals being made on Home's map: accepted, and their ghost there since `t0`. What it has not come by yet is still clouds
 let BUILDS: { state: string; key: string; t0: number }[] = []
+// an accepted UPDATE GOAL: its ghost goes over the step it is about (`at`: since when) until the change is saved and
+// read back (`saved`). Then ghosts eat, from `t1`, every cell that is not as it was, and leave the new one: what they
+// have not come by yet is still the old map (`was`)
+type Redo = { state: string; key: string; asked: number; at?: number; was?: { cells: Cell[][]; view: string; corner: { x: number; y: number } }; saved?: boolean; t1?: number; parts?: Bite[][] }
+let REDO: Redo | null = null
+/** the change was saved and its goals are about to show (true), or it was not: the map is as it was */
+export const redone = (ok: boolean) => { if (!ok) { if (FLIGHT?.goal === 'redo') FLIGHT = null; REDO = null } else if (REDO) REDO.saved = true }
 /** does Home's map move now more than its ghosts do: it is then drawn more often */
-export const lively = (now = Date.now()): boolean => now - DRAWN_AT < 1000 && (raining(now) || !!FLIGHT || BUILDS.length > 0)
+export const lively = (now = Date.now()): boolean => now - DRAWN_AT < 1000 && (raining(now) || !!FLIGHT || !!REDO || BUILDS.length > 0)
 let DRAWN_AT = 0                                      // when Home was last drawn: on any other page nothing is drawn faster
 // a drawn map without its empty rows above and below
 const trimmed = (lines: ReturnType<typeof drawBlocks>['lines']) => {
@@ -651,6 +659,8 @@ const stepAt = (goals: readonly GoalInfo[], key: string): OnMap | undefined => {
   return undefined
 }
 const within = (z: Cell, t: OnMap) => z.goal === t.goal && z.node !== undefined && (!t.n || z.node === t.n || z.node.startsWith(`${t.n}.`))
+// do two cells look the same (a ghost at work is the same wherever it stands in its step)
+const alike = (p: Cell, q: Cell) => !!p.sprite || !!q.sprite ? (p.bg ?? p.color) === (q.bg ?? q.color) : p.text === q.text && p.color === q.color && p.bg === q.bg
 const ofGoal = (z: Cell, t: OnMap) => t.n ? within(z, t) : z.goal === t.goal
 const cellsIn = (win: Cell[][], t: OnMap): Spot[] => win.flatMap((r, y) => r.flatMap((z, x) => ofGoal(z, t) && !isAir(z) ? [{ x, y }] : []))
 // where it works: under its walking ghost, else on any cell of it
@@ -1715,6 +1725,8 @@ function changeLabel(ch: Change): string {
   if (has('detail')) return 'Update'
   return 'Change'
 }
+// the proposals answered here: a list read before the answer was saved does not bring them back
+const ANSWERED = new Set<string>()
 export async function loadChanges($: Api, sid: string) {
   const r = await hwai($, ['state:proposals', '--state-id', sid])
   if (!r.ok) return
@@ -1730,15 +1742,20 @@ export async function loadChanges($: Api, sid: string) {
   }
   const list = ((r.data?.proposals as Record<string, unknown>[] | undefined) ?? [])
     // a change that only cites a source decides nothing: it is not shown (the server no longer takes new ones)
-    .filter(p => p.kind !== 'cites')
+    .filter(p => p.kind !== 'cites' && !ANSWERED.has(String(p.id)))
     .map((p): Change => {
       const ops = (p.ops as Op[] | undefined) ?? []
       const t = ops.length === 1 && ops[0]!.op === 'task' ? ops[0]! : undefined
-      return { state: sid, id: String(p.id), kind: String(p.kind ?? ''), note: (p.note as string | null) ?? null, author: (p.author as string | null) ?? null,
+      const made = new Set(ops.filter(o => o.op === 'add').map(o => o.item?.key))
+      const at = ops.map(o => o.op === 'add' ? (o.item as { and?: unknown; or?: unknown } | undefined)?.and ?? (o.item as { or?: unknown } | undefined)?.or : o.key).find(k => typeof k === 'string' && !made.has(k)) as string | undefined
+      return { state: sid, id: String(p.id), kind: String(p.kind ?? ''), ...(at ? { at } : {}), note: (p.note as string | null) ?? null, author: (p.author as string | null) ?? null,
         goal: ((p.goal as { key?: string } | null)?.key) ?? null, what: what(ops), refs: ops.flatMap(o => uris(o.item?.refs ?? o.fields?.refs)),
         applies: p.applies !== false, whyNot: (p.why_not as string | null) ?? null, target: (p.target_state as string | null) ?? null,
         broad: ops.length > 1 ? takesIn(ops as TreeOp[]) : null,
-        says: Array.isArray(p.says) ? p.says as Said[] : ops.map(o => saysOf(o as Parameters<typeof saysOf>[0])),
+        says: (Array.isArray(p.says) ? p.says as Said[] : ops.map(o => saysOf(o as Parameters<typeof saysOf>[0]))).map((x, i) => {
+          const why = x.changes?.some(q => q.what === 'done') ? becauseOf(ops[i]?.fields?.value, p.note as string | null) : null
+          return why ? { ...x, because: why } : x
+        }),
         ...(t ? { task: { key: String(t.key ?? ''), prompt: t.prompt ?? null } } : {}),
         ...(ops.length === 1 && ops[0]!.op === 'offer' ? { offer: String(ops[0]!.name ?? ''), about: ops[0]!.text ?? '' } : {}),
         ...(ops.some(o => o.op === 'add' && o.item?.kind === 'purpose') ? { purpose: true } : {}) }
@@ -1792,23 +1809,39 @@ export async function endTask($: Api, c: Ctx, agentId: string | undefined) {
   await reloadGoals($, c, t.state)
   void loadInbox($)
 }
+/** ACCEPT on Home lets a ghost go: a task's to its step, an update's to what it changes. An offer changes nothing on the map */
+const launchChange = (btn: string, ch: Change, goals: readonly GoalInfo[]) => {
+  if (ch.task) return launch(btn, ch.state, ch.task.key)
+  if (ch.offer) return
+  const has = eachGoal([...goals]).filter(y => y.state === ch.state), key = [ch.at, ch.goal].find(k => k && has.some(y => y.key === k || y.nodes.some(n => n.key === k)))
+  if (key) launch(btn, ch.state, key, 'redo')
+}
 async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss') {
   if (ch.task && act === 'accept') return startTask($, c, ch)
-  await set($, { busy: act === 'accept' ? 'Accepting…' : 'Rejecting…', error: null })
+  // answered, it is gone at once; not saved, it is back where it was, with the reason
+  const was = (await read($, app)).changes?.[ch.state] ?? []
+  ANSWERED.add(ch.id)
+  await update($, app, x => ({ ...x, error: null, changes: { ...x.changes, [ch.state]: (x.changes?.[ch.state] ?? []).filter(q => q.id !== ch.id) } }))
   const r = await hwaiPressed($, ['state:proposals', act === 'accept' ? '--accept' : '--dismiss', ch.id, '--state-id', ch.state])
-  await set($, { busy: null, error: r.ok ? null : r.error })
+  if (!r.ok) {
+    ANSWERED.delete(ch.id); if (act === 'accept') redone(false)
+    await update($, app, x => { const l = (x.changes?.[ch.state] ?? []).filter(q => q.id !== ch.id); l.splice(Math.max(0, was.findIndex(q => q.id === ch.id)), 0, ch); return { ...x, error: r.error, changes: { ...x.changes, [ch.state]: l } } })
+    return
+  }
   if (r.ok && act === 'accept' && isTool(ch)) await buildTool($, ch)
   // an offer taken: a feed is chosen in ADD FEED; a face or a team is made with the agent, who offered it
   if (r.ok && act === 'accept' && ch.offer) {
     const f = ch.kind === 'connect_feed' ? null : await fillChat($, { text: `I accepted your proposal: ${ch.offer}.${ch.about ? ` ${ch.about}` : ''}${ch.goal ? ` It is for the goal "${ch.goal}" (state ${ch.state}).` : ''} Do it with me.` })
     if (!f) { await openFaceAt($, c, 'me'); await set($, { faceTab: 'feeds' }); await openChooser($) } else if (!f.isFilled) $.ui.toast('Could not reach the chat box')
   }
-  await reloadGoals($, c, ch.state)
+  await reloadGoals($, c, ch.state, () => { if (act === 'accept') redone(true) })
+  if (act === 'accept' && !ch.offer) $.ui.toast(`Updated: ${ch.at ?? ch.goal ?? ch.what}`)
   void loadInbox($)
 }
-async function reloadGoals($: Api, c: Ctx, sid: string) {
+async function reloadGoals($: Api, c: Ctx, sid: string, before?: () => void) {
   void loadChanges($, sid)
   const g2 = await loadGoals($, c, sid)
+  before?.()
   if (g2) await keepGoals($, sid, g2.goals)
 }
 // a state's goals as just read, wherever they show: ~me's, a face's, a team's
@@ -3305,7 +3338,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const takeWord = (e: Eyebrow, ch: Change) => e === 'TASK' ? 'Spawn agent' : FACE_KIND.has(e) ? e : isTool(ch) ? 'Build' : 'Accept'
   // what needs a plan opens JOIN instead: the server would refuse it
   const costs = (e: Eyebrow, ch: Change) => needsPlan(e, ch.goal, workingOf(a, ch.state))
-  const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => { if (costs(e, ch)) return goJoin($); if (atHome && ch.task) launch(`acc-${ch.id}`, ch.state, ch.task.key); return changeAct($, c, ch, 'accept') }, undefined, false, l.on, l.line) }
+  const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => { if (costs(e, ch)) return goJoin($); if (atHome) launchChange(`acc-${ch.id}`, ch, a.faces.flatMap(f => f.goals)); return changeAct($, c, ch, 'accept') }, undefined, false, l.on, l.line) }
   const PAID: Row[] = [[], g(' Requires paid plan.', K.dark)]
   // a goal's own steps: only the working goal's are free
   const locked = (y: GoalInfo) => needsPlan('TASK', y.key, workingOf(a, y.state))
@@ -3318,13 +3351,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const inner = w - 2, e = eyebrowOf(ch), look = lookOf(e, ch)
     // REJECT, CHAT, then what takes it at the right edge
     const bs: Row = [...muted(`dis-${ch.id}`, 'Reject', () => changeAct($, c, ch, 'dismiss')), ...sp(1),
-      ...talk(`chat-${ch.id}`, `I want to discuss a proposal before I take or reject it: ${e.toLowerCase()}, "${ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.what}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).\nRead it first (hwai state:proposals --state-id ${ch.state} --json): why it was proposed, what it was read from, and exactly what taking it would do. Tell me that in a few plain lines, then help me decide.`),
+      ...talk(`chat-${ch.id}`, `I want to discuss a proposal before I take or reject it: ${e.toLowerCase()}, "${ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.what}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).\nRead it first (hwai state:proposals --state-id ${ch.state} --json): why it was proposed, what it was read from, and exactly what taking it would do. ${ch.says?.some(x => x.changes?.length) ? ` Taking it would: ${ch.says.map(x => `${x.key ? `"${x.key}": ` : ''}${(x.changes ?? []).map(q => q.text).join('; ')}`).join('. ')}.` : ''} Tell me that in a few plain lines, then help me decide.`),
       ...(ch.applies ? [...sp(1), ...takeBtn(`acc-${ch.id}`, e, ch)] : [])]
-    // the kind, and beside it whose goals it changes (a team's when it is held for one, else the face whose state
-    // holds it) and where it was read. A new goal does not say whose: that is chosen when it is taken
+    // the kind, and beside it the team it is held for, if it is, and where it was read. Else it changes the goals of
+    // the face it is shown in, on Home as on that face's own page: that goes without saying
     const tgt = ch.target ? (a.teams ?? []).find(t => t.states.some(x => x.id === ch.target)) : undefined
-    const holder = a.faces.find(f => f.stateId === ch.state)
-    const whose = ch.kind === 'new_goal' || ch.offer ? '' : ch.target ? tgt?.name ?? 'a team' : holder ? `~${holder.alias}` : ''
+    const whose = ch.kind !== 'new_goal' && !ch.offer && ch.target ? tgt?.name ?? 'a team' : ''
     const beside = [whose, e === 'UPDATE GOAL' ? changeLabel(ch).toLowerCase() : '', from ? `from ${from}` : ''].filter(Boolean).join(' · ')
     const rows: Row[] = [pbtns([...g(` ${e}`, look.ink, true), ...(beside ? g(`  ${beside}`, K.dark) : [])], bs, inner), []]
     // only what is needed to say yes or no: the goal, the step, what happens to it. Why, where it was read and an
@@ -3337,12 +3369,17 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       for (const x of tops) wrap(x.key, Math.max(8, inner - 5)).forEach((l, i) => rows.push([...sp(1), ...g(i ? '  ' : x.isNew ? '+ ' : '· ', x.isNew ? K.dim : K.dark), ...g(l, K.text)]))
       if (under) rows.push(...ptext(`and ${plural(under, 'step')} under them`, inner, K.dim))
     } else {
-      if (ch.goal && ch.kind !== 'new_goal') rows.push(...ptext(`goal: ${ch.goal}`, inner, K.dim))
+      if (ch.goal && ch.kind !== 'new_goal' && e !== 'COMPLETE GOAL') rows.push(...ptext(`goal: ${ch.goal}`, inner, K.dim))
       const says = ch.says?.length ? ch.says : [{ key: ch.what, changes: [] }]
       if (ch.offer) rows.push(...ptext(ch.offer, inner, K.bright, true), ...(ch.about ? does(gist(ch.about)) : []))
       else for (const s of says.slice(0, 3)) {
         if (s.key) rows.push(...ptext(s.key, inner, K.bright, true))
-        for (const x of s.changes ?? []) if (x.what !== 'add' && x.what !== 'task') rows.push(...does(x.text))
+        // done: why, in a sentence. That it stops waiting, and its new detail, go without saying
+        if (s.changes?.some(x => x.what === 'done')) {
+          const only = e === 'COMPLETE STEP' || e === 'COMPLETE GOAL'
+          if (s.because || !only) rows.push(...ptext(clip([only ? '' : 'done', s.because ? `because ${s.because}` : ''].filter(Boolean).join(', '), 3 * inner - 12), inner, K.text))
+        }
+        for (const x of s.changes ?? []) if (x.what !== 'add' && x.what !== 'task' && !(s.changes.some(q => q.what === 'done') && ['done', 'unblock', 'detail'].includes(x.what))) rows.push(...does(x.text))
       }
       if (!ch.offer && says.length > 3) rows.push(...ptext(`and ${plural(says.length - 3, 'more change')}`, inner, K.dim))
       if (ch.task?.prompt) rows.push(...does(gist(ch.task.prompt)))
@@ -3510,7 +3547,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : !ats.length ? '' : left <= 0 ? 'sync due' : `in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
     const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? [...atWork(n, tick), ...sp(2)] : []
     // ADD FEED waits for the first goal on the map; with no feed at all it is the only way to one
-    // a feed is as quiet as what stands beside it: ADD FEED, and ... or LESS
+    // a feed is as quiet as what stands beside it: ADD FEED, and ... or ...LESS
     const quiet = (k: string, label: string, name: string, on: () => unknown): Row => muted(k, label, on).map(x => ({ ...x, name }))
     const adds = live.length || !on.length ? [quiet('home-add-feed', 'Add feed', 'Add a feed', add)] : []
     // one that syncs breathes in the colour of its rain; so does ... for one behind it
@@ -3523,12 +3560,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // ↺ syncs them all now; it rests while each is being read
     const able = a.feeds.filter(canSync), again: Row[] = !live.length || !on.length ? [] : [able.length ? quiet('home-sync-all', '↺', 'Sync all feeds now', async () => { await Promise.all(able.map(f => syncNow($, c, f.feed).catch(() => undefined))) }) : g(' ↺ ', K.dark, true, K.field)]
     // as many as fit on one row, a short status beside them; the rest is behind ..., which shows them all on as many
-    // rows as they need, and is then LESS, after the last one
+    // rows as they need, and is then ...LESS, after the last one
     const room = C - 4, wide = (xs: Row[]) => xs.reduce((w, x) => w + width(x) + 1, -1), beside = len(status) && len(status) <= 28 ? len(status) + 2 : 0
     let k = on.length
     while (k > 0 && wide([...adds, ...feeds.slice(0, k), ...(k < on.length ? [flip('...', '')] : []), ...again]) > room - beside) k--
     const more = k < on.length, rows: Row[] = [[...sp(2)]], places = new Map<string, { x: number; w: number }>()
-    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds'), ...again] : [...adds, ...feeds.slice(0, k), ...(more ? [(on.slice(k).some(f => syncs.has(f.feed)) ? wetBtn : on.slice(k).some(bad) ? badBtn : (r: Row) => r)(flip('...', 'All feeds'))] : []), ...again]) {
+    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('...LESS', 'Fewer feeds'), ...again] : [...adds, ...feeds.slice(0, k), ...(more ? [(on.slice(k).some(f => syncs.has(f.feed)) ? wetBtn : on.slice(k).some(bad) ? badBtn : (r: Row) => r)(flip('...', 'All feeds'))] : []), ...again]) {
       const last = rows[rows.length - 1]!
       if (width(last) > 2 && width(last) + 1 + width(b) > C - 2) rows.push([...sp(2), ...b]); else last.push(...(width(last) > 2 ? sp(1) : []), ...b)
       places.set(b.find(x => x.k)?.k ?? '', { x: width(rows[rows.length - 1]!) - width(b), w: width(b) })
@@ -3575,15 +3612,20 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const slot: Row[] = said.length || !live.length ? said : ill.length ? sick : key0
     const low0: Row[] = [...slot, ...(slot.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
     // a flight that found no way in time, or is over, gives the page back
-    if (FLIGHT?.goal && FLIGHT.t0 !== undefined && now - FLIGHT.t0 >= FLIGHT.ms!) { BUILDS.push({ state: FLIGHT.state, key: FLIGHT.key, t0: FLIGHT.t0 + FLIGHT.ms! }); FLIGHT = null }
+    if (FLIGHT?.goal && FLIGHT.t0 !== undefined && now - FLIGHT.t0 >= FLIGHT.ms!) {
+      const at = FLIGHT.t0 + FLIGHT.ms!
+      if (FLIGHT.goal === true) BUILDS.push({ state: FLIGHT.state, key: FLIGHT.key, t0: at }); else if (REDO) REDO.at = at
+      FLIGHT = null
+    }
     if (FLIGHT && (FLIGHT.state !== sid || (FLIGHT.t0 === undefined ? now - FLIGHT.asked > 1500 : now - FLIGHT.t0 > FLIGHT.ms! + SPREAD_MS))) FLIGHT = null
+    if (REDO && (REDO.state !== sid || (!FLIGHT && REDO.at === undefined) || (!REDO.saved && now - REDO.asked > 90_000))) REDO = null
     const fly = FLIGHT, low: Row[] = fly ? held0(fly) : low0
     if (!fly) LOW = low0
 
     // the map takes what is left
     // (with no goal there is no map: the first goals need only the room they take)
     const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - (live.length ? 3 : 2)), W = C
-    const goals = [...live].sort((p, q) => p.key.localeCompare(q.key)), makers: (Spot & { i: number })[] = []
+    const goals = [...live].sort((p, q) => parseInt(p.number, 10) - parseInt(q.number, 10) || p.key.localeCompare(q.key)), makers: (Spot & { i: number })[] = []
     const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, H, z0)
     if (!goals.length) {
       // what the sync has found, from the first find until the goals made from it are there
@@ -3623,7 +3665,32 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         left: map.w > W && v.x > 0 && move(-dx, 0), up: map.h > H && v.y > 0 && move(0, -dy), down: map.h > H && v.y < map.h - H && move(0, dy), right: map.w > W && v.x < map.w - W && move(dx, 0) },
         [...(W < 60 ? [] : work), ...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)]))
       const seen = new Map<string, { y: GoalInfo; n: string }>(), lights = new Map<GoalInfo, (n: string) => string>()
-      const corner = cornerOf(map, W, H, v), win = windowOf(map, W, H, v)
+      const now0 = windowOf(map, W, H, v), view = `${W}:${H}:${z0}:${JSON.stringify(a.homeAt ?? null)}`
+      if (REDO && !REDO.saved) REDO.was = { cells: now0, view, corner: cornerOf(map, W, H, v) }
+      else if (REDO && REDO.was?.view !== view) REDO = null
+      const redo = REDO, corner = redo?.was?.corner ?? cornerOf(map, W, H, v), redoAt = redo ? stepAt(goals, redo.key) : undefined
+      const still = new Set<number>(), worked: Bite[] = []       // what is still the old map, and what its ghosts just ate
+      if (redo?.saved && !redo.parts && redo.at !== undefined) {
+        const own = new Set(redoAt ? cellsIn(now0, redoAt).map(q => q.y * W + q.x) : [])
+        const bites = typed(now0.flatMap((row, y) => row.flatMap((z, x) => own.has(y * W + x) || !alike(redo.was!.cells[y]![x]!, z) ? [{ x, y }] : [])), W)
+        const n = Math.max(1, Math.min(4, Math.ceil(bites.length / 200))), size = Math.ceil(bites.length / n)
+        redo.parts = Array.from({ length: n }, (_, i) => bites.slice(i * size, (i + 1) * size)).filter(x => x.length)
+        redo.t1 = Math.max(now, redo.at)
+      }
+      if (redo?.parts) {
+        const k = Math.floor((now - redo.t1!) / BITE_MS)
+        if (redo.parts.every(q => k >= q.length)) REDO = null
+        else for (const q of redo.parts) {
+          for (const b of q.slice(k + 1)) for (const e of b.eats) still.add(e.y * W + e.x)
+          worked.push(...q.slice(Math.max(0, k - 5), k)); if (q[k]) makers.push({ ...q[k]!, i: k })
+        }
+      } else if (redo?.at !== undefined && redoAt) {
+        // nothing to draw yet: to and fro over the step
+        const q = typed(cellsIn(now0, redoAt), W), k = Math.max(0, Math.floor((now - redo.at) / BITE_MS)), i = q.length < 2 ? 0 : k % (2 * q.length - 2)
+        if (q.length) { const j = i < q.length ? i : 2 * q.length - 2 - i; makers.push({ ...q[j]!, i: k }) }
+      }
+      const kept = redo?.saved && REDO ? redo.was!.cells : undefined
+      const win = !kept ? now0 : now0.map((row, y) => row.map((z, x) => redo!.parts && !still.has(y * W + x) ? z : { ...kept[y]![x]!, goal: undefined, node: undefined } as Cell))
       // proposals new since the last look, while a sync runs or just after it: rain falls on the goals they are for
       const cs = sid ? a.changes?.[sid] : undefined
       if (cs) {
@@ -3647,11 +3714,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const gone1 = fly?.t0 === undefined ? 0 : now - fly.t0, landed = !!fly && fly.t0 !== undefined && gone1 >= fly.ms!
       const at1 = fly?.way && !landed ? alongAt(fly.way, gone1 / fly.ms!) : -1, end1 = fly?.way?.[fly.way.length - 1]
       // where it has just been the clouds are eaten, and close again behind it
-      const eaten = new Set(at1 < 0 ? [] : fly!.way!.slice(Math.max(0, at1 - 9), at1 + 1).flatMap(p => [`${p.x}:${p.y}`, `${p.x + 1}:${p.y}`]))
+      const eaten = new Set([...(at1 < 0 ? [] : fly!.way!.slice(Math.max(0, at1 - 9), at1 + 1)), ...worked].flatMap(p => [`${p.x}:${p.y}`, `${p.x + 1}:${p.y}`]))
       const reach = landed ? ((gone1 - fly!.ms!) / SPREAD_MS) * Math.max(8, W / 3) : -1
       // each goal being made: what its ghost has not eaten yet, and where the ghost is
       const unmade = new Set<number>()
-      if (fly?.goal && to) for (const c of cellsIn(win, to)) unmade.add(c.y * W + c.x)
+      if (fly?.goal === true && to) for (const c of cellsIn(win, to)) unmade.add(c.y * W + c.x)
       BUILDS = BUILDS.filter(b => {
         const t = b.state === sid ? stepAt(goals, b.key) : undefined
         if (!t) return now - b.t0 < 3000
