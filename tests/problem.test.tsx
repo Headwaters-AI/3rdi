@@ -81,7 +81,7 @@ test('what is tried again by itself, and what the person stopped, tells nobody',
   expect(sent.length).toBe(0)
 })
 
-const upd = { cli: { have: '0.3.36', latest: '0.3.37', notes: [] }, mod: null, skill: { dir: '/s', plugin: true, ready: true, have: '0.0.1', latest: '0.0.2' }, checked: Date.now() }
+const upd = { cli: { have: '9.0.0', latest: '9.0.1', notes: [] }, mod: null, skill: { dir: '/s', plugin: true, ready: true, have: '0.0.1', latest: '0.0.2' }, checked: Date.now() }
 test('no update is offered before onboarding is over; what 3rdI cannot go on without still is', async () => {
   const shows = async (o: any) => flat(await see(world('fs_u', { free: true, upd, ...o }).$)).includes(' UPDATE ')
   expect(await shows({})).toBe(false)
@@ -89,7 +89,7 @@ test('no update is offered before onboarding is over; what 3rdI cannot go on wit
   expect(await shows({ onboarded: ['fs_u'] })).toBe(true)
   expect(await shows({ free: false })).toBe(true)
   // too old an hwai, or no skill at all: nothing works, so it is said
-  expect(await shows({ upd: { ...upd, cli: { have: '0.3.1', latest: '0.3.37' } } })).toBe(true)
+  expect(await shows({ upd: { ...upd, cli: { have: '0.3.1', latest: '9.0.1' } } })).toBe(true)
   expect(await shows({ upd: { ...upd, skill: null } })).toBe(true)
 })
 test('onboarding ends once a proposal that needs a plan was in front of them, and stays ended', async () => {
