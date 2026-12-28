@@ -823,7 +823,8 @@ const legend = (w: number, names: { scope: string; mark: Row; name: string }[]):
 const goalCard = (x: GoalInfo, open: () => unknown, unblock?: () => unknown): Row[] => {
   const inner = 23, c = K.line
   const body = (r: Row) => [...g('│', c), ...pad(r, inner), ...g('│', c)]
-  const t = wrap(x.key, inner - 2).slice(0, 2)
+  // two lines of its name; a longer one says so
+  const all = wrap(x.key, inner - 2), t = all.length > 2 ? [all[0]!, `${cut(all[1]!, inner - 3)[0]}…`] : all
   // the + sits on the top edge, in the right corner: it opens the goal
   const plus: Row = [{ t: ' + ', fg: K.bright, bg: K.btn, b: true, k: `goal-${x.number}-${x.state}`, on: open, name: `Open ${x.key}` }]
   // while it waits, a lime UNBLOCK beside the + drafts a message about every premise it waits on
@@ -2045,11 +2046,12 @@ async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss'
 // accepting it writes them there in one go, as you (a key the team already has is refused before anything
 // is written; a retry writes nothing twice). Only then is the old proposal cleared from the face. What it
 // was read from (its refs, links to your own mail and messages) is not sent: none of your feeds reaches the team
-// what a spawn still has to send. A key the team already has counts as sent only when this spawn sent it
-// (a resume): the goal is there with the same value, and each part sits under the parent this spawn gives
-// it. A key anyone else wrote refuses the spawn, so no part lands under someone else's premise
+// what a spawn still has to send. A goal the team already has counts as sent only when this spawn was begun before
+// (`begun`, kept in the store until it is all there), and a part only under the parent this spawn gives it. A key
+// anyone else wrote refuses the spawn, so no part lands under someone else's premise
 export type SpawnOp = { op: 'add'; item: Record<string, unknown> }
-export function spawnPlan(ops: SpawnOp[], team: { key: string; parent: string | null; value?: unknown }[], where: string): { todo: SpawnOp[] } | { error: string } {
+export function spawnPlan(ops: SpawnOp[], team: { key: string; parent: string | null; value?: unknown }[], where: string, begun: boolean): { todo: SpawnOp[] } | { error: string } {
+  if (!ops.length) return { todo: [] }
   const have = new Map(team.map(x => [x.key, x]))
   const rootKey = String(ops[0]?.item.key ?? '')
   const root = have.get(rootKey)
@@ -2058,7 +2060,7 @@ export function spawnPlan(ops: SpawnOp[], team: { key: string; parent: string | 
     const k = ops.find(o => have.has(String(o.item.key)))
     return k ? clash(String(k.item.key)) : { todo: ops }
   }
-  if (root.parent || String(root.value ?? '') !== String(ops[0]!.item.value ?? '')) return clash(rootKey)
+  if (!begun || root.parent) return clash(rootKey)
   for (const o of ops.slice(1)) {
     const t = have.get(String(o.item.key))
     if (t && t.parent !== String(o.item.and ?? o.item.or ?? '')) return clash(String(o.item.key))
@@ -2096,8 +2098,10 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
   const there = await hwai($, ['state:get', '--state-id', at.sid])
   const has = itemsOf(there)
   if (!has) return fail(there.error || `Could not read ${where}.`)
-  const plan = spawnPlan(ops, has.filter(x => x.key), where)
+  const mark = `spawning:${at.sid}:${y.state}:${y.key}`
+  const plan = spawnPlan(ops, has.filter(x => x.key), where, !!(await $.store.get(mark)))
   if ('error' in plan) return fail(plan.error)
+  await $.store.set(mark, true)
   const todo = plan.todo
   const sent = ops.length - todo.length
   for (let i = 0; i < todo.length; i += 20) {
@@ -2114,6 +2118,7 @@ async function spawnToTeam($: Api, c: Ctx, y: GoalInfo, teamId: string) {
       return fail(part + (ok.error ?? `${where} did not take it.`))
     }
   }
+  await $.store.delete(mark).catch(() => undefined)
   const d = await hwai($, ['state:delete', y.key, '--state-id', y.state])
   // the goals and the team are read again while it still says Adding, so the page shows it in one step
   await set($, { busy: `Adding to ${where}: showing it…` })
