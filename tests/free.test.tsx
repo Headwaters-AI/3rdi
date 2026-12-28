@@ -11,7 +11,7 @@ const at = (o: any = {}) => ({ ...APP0, page: 'home', stage: 2, filter: 'home', 
   feeds: [{ feed: 'gmail', title: 'Gmail', blurb: '', problem: null, status: 'done', phase: 3, pct: 1, note: '' }], faces: [face()], next: { fs_h: { picks: [], order: [] } }, changes: { fs_h: [] }, ...o })
 const spans = (rs: any[]): any[] => rs.flatMap(r => r.flatMap((x: any) => x.block ? spans(x.block.rows) : [x]))
 const world = (a: any) => { const w = { a, n: 1, kept: {} as any, v: {} as any, spawned: [] as any[] }
-  return { w, $: { state: { get: async () => ({ value: w.a, version: w.n }), set: async (_: any, v: any, o: any) => { if (o?.ifVersion !== undefined && o.ifVersion !== w.n) return { isSet: false }; w.a = v; w.n++; return { isSet: true } } },
+  return { w, $: { plugin: { root: '/p' }, fs: { read: () => new Promise(() => undefined) }, state: { get: async () => ({ value: w.a, version: w.n }), set: async (_: any, v: any, o: any) => { if (o?.ifVersion !== undefined && o.ifVersion !== w.n) return { isSet: false }; w.a = v; w.n++; return { isSet: true } } },
     store: { get: async (k: string, o?: any) => o?.isVersioned ? { value: w.kept[k], version: w.v[k] ?? 0 } : w.kept[k], set: async (k: string, v: any, o?: any) => { if (o?.ifVersion !== undefined && o.ifVersion !== (w.v[k] ?? 0)) return { isSet: false }; w.kept[k] = v; w.v[k] = (w.v[k] ?? 0) + 1; return { isSet: true } } } } as any } }
 const see = async (a: any) => { const x = world(a); return { ...x, s: spans(await draw(x.$, {} as any, 108, 'ada', 0, 48)) } }
 

@@ -8,7 +8,8 @@ import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDed
 import { checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
 import { chatOf, heard } from './chat'
-import { REST, keysIn, heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
+import { filmOpen, play as playFilm, stop as stopFilm } from './film'
+import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, type Ctx, type Row } from './app'
 import { askPage, opening, playing, replay, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -181,7 +182,7 @@ export const register: Register = on => {
     $.clock.after(FIVE - (Date.now() % FIVE) + 5_000, () => { tick(); $.clock.every(FIVE, tick) })
     let moved = 0
     $.clock.every(Math.round(ANIM_MS / 3), () => {
-      if (!animOn || appOn && rests()) return
+      if (!animOn || filmOpen() || appOn && rests()) return
       const now = Date.now()
       if (now - moved > ANIM_MS * 0.9) { moved = now; void update($, anim, n => n + 1) }
       else if ((appOn ? lively() : playing()) && !typingNow()) void update($, fast, n => n + 1)
@@ -349,6 +350,12 @@ export const register: Register = on => {
     return moved
   })
 
+  // the pane closed: ABOUT's film stops, and is not there when it opens again
+  on('ui.close', async ($, e, next) => {
+    if (e.id === PANE) { stopFilm(); await update($, appAtom, a => (a.film ? { ...a, film: false } : a)).catch(() => undefined) }
+    return next(e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const cols = e.props.bodyColumns ?? 60
@@ -356,9 +363,10 @@ export const register: Register = on => {
     const ring = await read($, ringOn)
     const drawn = (key: string, rs: Row[]) => {
       const all = paint($.ui.resolve(e), rs, cols, ring, e.props.isFocused !== false)
-      for (let i = rs.length; i < rows; i++) all.push(<Box key={`f${i}`} width={cols} height={1}><Text> </Text></Box>)
+      for (let i = rs.reduce((n, r) => n + rowH(r), 0); i < rows; i++) all.push(<Box key={`f${i}`} width={cols} height={1}><Text> </Text></Box>)
       // what held the focus is gone (a field that was saved): it goes to rest, unless something new takes it first
       KEYS = keysIn(rs)
+      if (KEYS.has('about-close')) playFilm($, PANE); else stopFilm()
       if (ring && ring !== REST && !KEYS.has(ring) && e.props.isFocused !== false) void $.clock.sleep(60).then(async () => {
         const at = await read($, ringOn)
         if (at === ring && !KEYS.has(at)) await $.ui.focus({ requestId: PANE, key: REST })
