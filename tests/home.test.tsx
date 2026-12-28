@@ -295,6 +295,8 @@ test('back on Home, by any way, ADD FEED and ... are closed again', async () => 
     const back = left.filter ? 'top-filter' : ls.some(x => x.k === 'close-face') ? 'close-face' : 'back-home'
     let b = ls.find(x => x.k === back) ?? ls.find(x => /^(me-close|close-face|x-face)/.test(x.k ?? '')) ?? ls.find(x => x.k === 'top-filter')!
     await b.on()
+    // a face closed lands on FACES: Home is one press further
+    if (w.a.filter === 'faces' && !w.a.topFilterOpen) await spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === 'top-filter')!.on()
     if (w.a.topFilterOpen) await spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === 'f-home')!.on()
     expect([w.a.page, w.a.openFace ?? null, w.a.addFeed, w.a.homeFeeds]).toEqual(['home', null, ...shut])
   }
@@ -675,3 +677,16 @@ test('what stands above the map starts and ends where the boxes do; FILTER stand
   }
 })
 const spansAt = (rs: any[]): any[][] => rs.map(r => r.filter((x: any) => !x.block && !x.reveals && !x.input))
+
+test('a face opened from the map on Home is in FACES, and closing it stays there; one opened from TEAMS stays in TEAMS', async () => {
+  const run = { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) }, clock: { sleep: async () => undefined }, ui: { scroll: async () => ({}) } }
+  const { w, $ } = world(at({ filter: 'home' })); Object.assign($, run)
+  const see = async () => spans(await draw($, {} as any, 108, 'ada', 0, 48)), menu = async () => (await see()).find(x => x.k === 'top-filter')!.t.trim()
+  expect(await menu()).toBe('∴ HOME ▽')
+  await (await see()).find(x => x.k?.startsWith('hm-') && x.on)!.on()
+  expect([w.a.openFace, w.a.filter, await menu()]).toEqual(['me', 'faces', '∴ FACES ▽'])
+  await openFaceAt($ as any, {} as any, null)
+  expect([w.a.openFace, w.a.filter]).toEqual([null, 'faces'])
+  const t = world(at({ filter: 'teams' })); Object.assign(t.$, run)
+  await openFaceAt(t.$ as any, {} as any, 'me'); expect(t.w.a.filter).toBe('teams')
+})

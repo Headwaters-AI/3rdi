@@ -212,6 +212,8 @@ export type App = {
     content: string | null; msgs: { name: string; me: boolean; text: string }[]; compile: 'now' | 'later' | null; busy: string | null } | null
   /** the tab shown on an opened face: its goals, source texts, details or feeds */
   faceTab?: 'goals' | 'sources' | 'feeds' | 'files'
+  /** the account page's tab; none until the account is read, which picks the one it opens on */
+  accountTab?: AccountTab | null
   filePaths?: string[]                 // the folders and files the Files feed reads (feed:paths)
   folders?: Folder[]                   // the same, each with its own settings (feed:status)
   /** each state's changes proposed and not yet accepted, by state id */
@@ -262,6 +264,7 @@ export type App = {
   alerts?: Alerts
 }
 export type PlanId = 'connect' | 'pro'
+export type AccountTab = 'usage' | 'links' | 'credits' | 'settings'
 export type Screen = 'login' | 'signup' | 'app'
 export type Field = 'username' | 'email' | 'password'
 export type SignupForm = { username: string; email: string; password: string }
