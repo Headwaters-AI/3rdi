@@ -3279,21 +3279,20 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       K.line, g(' REPOSITORY ', K.bright, true)))
   }
   const sect = (t: string, rt: Row = []) => { out.push([], [], right([...sp(3), ...g(t, K.bright, true)], [...rt, ...sp(3)], C), []) }
-  // the alert settings: each on or off, and Try it, which plays both whatever they are set to
-  const tryAlert = () => btn('al-try', 'Try it', false, () => ring($, 'This is how 3rdI tells you something is blocked on you.', { notify: true, chime: true }))
   // a setting: its On/Off button, its name, and what it does, wrapped under itself
-  const optRow = (lead: Row, label: string, hint: string) => {
+  const optRow = (lead: Row, label: string, hint: string, end: Row = []) => {
     const head: Row = [...sp(3), ...lead, ...sp(2), ...g(label.padEnd(15), K.text)]
     const w = head.reduce((n, x) => n + [...x.t].length, 0)
-    const ls = wrap(hint, Math.max(20, C - w - 3))
-    out.push([...head, ...g(ls[0] ?? '', K.dim)], ...ls.slice(1).map(l => [...sp(w), ...g(l, K.dim)]))
+    const ls = wrap(hint, Math.max(8, C - w - 3 - (end.length ? width(end) + 2 : 0)))
+    out.push(right([...head, ...g(ls[0] ?? '', K.dim)], end.length ? [...end, ...sp(3)] : [], C), ...ls.slice(1).map(l => [...sp(w), ...g(l, K.dim)]))
   }
   const alertRows = () => {
     const s = a.alerts ?? { notify: false, chime: false }
-    const opt = (k: keyof Alerts, label: string, hint: string) =>
-      optRow(btn(`al-${k}`, s[k] ? '● On ' : '○ Off', s[k], () => setAlerts($, { ...s, [k]: !s[k] })), label, hint)
+    const opt = (k: keyof Alerts, label: string, hint: string, end?: Row) =>
+      optRow(btn(`al-${k}`, s[k] ? '● On ' : '○ Off', s[k], () => setAlerts($, { ...s, [k]: !s[k] })), label, hint, end)
     opt('notify', 'Notifications', 'when something is blocked on you, or a goal is proposed')
-    opt('chime', 'Chime', 'a soft sound with each one')
+    // the sound itself, on or off
+    opt('chime', 'Chime', 'a soft sound with each one', btn('al-play', 'Play it', false, () => ring($, '', { notify: false, chime: true })))
   }
   // an error, with a ✕ before it that clears it; long ones wrap under their first line. The one way an
   // error is shown, on the page or in a box
@@ -5342,11 +5341,11 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const beside = (text: string, fg: string, b: Row): Row[] =>
       wrap(text, Math.max(20, C - 6 - (b.length ? width(b) + 2 : 0))).map((l, i) => right([...sp(3), ...g(l, fg)], i || !b.length ? [] : [...b, ...sp(3)], C))
     const pr: Row[] = direct ? [
-      g(' DIRECT', K.bright, true).concat(g('   pay as you go from your API credits', K.dim)),
+      g(' DIRECT', K.bright, true).concat(g('   pay as you go from your API credits', K.dim)), [],
       ...gives(free ? '1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.' : 'No monthly plan. Link ChatGPT with Connect or Pro.', btn('change-plan', 'Upgrade plan', false, () => goJoin($))),
     ] : [
-      right([...g(` ${String(sub.plan ?? '').toUpperCase()}`, K.bright, true), ...g(`   ${plan ? `${plan.price} / month · ` : ''}${sub.cancel_at_period_end ? 'ends' : String(sub.status ?? '')}`, K.dim)],
-        g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), PW),
+      right([...g(` ${String(sub.plan ?? '').toUpperCase()}`, K.bright, true), ...g(`   ${plan ? `${plan.price} / month · ` : ''}plan ${sub.cancel_at_period_end ? 'ends' : String(sub.status ?? '').replace(/_/g, ' ')}`, K.dim)],
+        g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), PW), [],
       ...gives(chatgpt ? `Qualifying OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run qualifying OpenAI decoders on your own plan',
         planBtn(async () => { await set($, { account: { ...d, picking: !d.picking } }) })),
     ]
@@ -5372,7 +5371,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       }
       if (direct) for (const t of ['Inference', 'Compile']) out.push(right([...sp(3), ...g(t, K.text)], g('pay as you go   ', K.dim), C))
       if (plan || direct) out.push(right([...sp(3), ...g('Requests', K.text)], g(`up to ${plan?.rpm ?? 30} a minute   `, K.dim), C))
-      if (!direct) out.push([], [...sp(3), ...g('* choices/decisions only', K.dark)])
+      if (!direct) out.push([...sp(3), ...g('* choices/decisions only', K.dark)])
       // this month's usage, and what the account holds
       const t = (d.usage?.totals ?? {}) as Record<string, number>
       sect('USAGE', g(`since ${day(d.from)}`, K.dim))
@@ -5432,25 +5431,27 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       sect('VERSIONS', u?.busy ? g(u.busy, K.dim) : pending(u) ? btn('acct-upd', 'Update', true, () => doUpdate($)) : btn('acct-check', 'Check', false, () => checkUpdates($, true)))
       const ver = (name: string, p: { have: string; latest: string } | null | undefined) => p
         ? `${name} ${p.have}${behind(p) ? ` (${p.latest} is out)` : ''}` : `${name}: not checked`
-      out.push([...sp(3), ...g(`${ver('hwai CLI', u?.cli)} · ${u?.mod ? ver('3rdI', u.mod) : '3rdI: a working copy, updated by hand'}`, K.text)])
+      out.push(...beside(`${ver('hwai CLI', u?.cli)} · ${u?.mod ? ver('3rdI', u.mod) : '3rdI: a working copy, updated by hand'}`, K.text, []))
       if (u?.restart) out.push([...sp(3), ...g('Restart Claude Code to load the new 3rdI.', K.wait)])
       if (u?.error) out.push([...sp(3), ...g(u.error, K.alert)])
-      sect('3RDI SETTINGS', tryAlert())
+      sect('3RDI SETTINGS')
       {
         const on = isDedicated()
         optRow(btn('al-focus', on ? '● On ' : '○ Off', on, async () => { await setDedicated($, !on); await set($, { busy: null }) }), 'Focus',
           'make this a 3rdI session: its look, and your goals in what your agent knows')
       }
+      alertRows()
       // how often a new feed syncs (each feed keeps its own after, in its ⚙︎): shown once the server says it
       {
         const now = typeof d.prefs?.feed_sync_seconds === 'number' ? d.prefs.feed_sync_seconds as number : null
         if (now !== null) {
-          out.push([], [...sp(3), ...g('Sync feeds'.padEnd(15), K.text), ...EVERY.flatMap(n => [...btn(`sync-default-${n}`, `${n === now ? '●' : '○'} ${everyWord(n)}`, false,
-            async () => { if (n !== now) await setSyncDefault($, c, n) }, undefined, true), ...sp(1)])])
-          out.push([...sp(18), ...g('how often a feed you connect is read; change one feed in its ⚙︎', K.dim)], [])
+          // in line with what the settings above say, on as many lines as the pane needs
+          const at = 27, rows = flow(EVERY.map(n => btn(`sync-default-${n}`, `${n === now ? '●' : '○'} ${everyWord(n)}`, false,
+            async () => { if (n !== now) await setSyncDefault($, c, n) }, undefined, true)), C - 3, at)
+          out.push([], ...rows.map((x, i): Row => i ? x : [...sp(3), ...g('Sync default'.padEnd(at - 3), K.text), ...x.slice(1)]),
+            ...wrap('how often a feed you connect is read; change one feed in its ⚙︎', Math.max(20, C - at - 3)).map((l): Row => [...sp(at), ...g(l, K.dim)]))
         }
       }
-      alertRows()
     }
     if (a.busy) out.push([], [...sp(3), ...g(a.busy, K.dim)])
     err()
@@ -5816,7 +5817,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }
     if (invBtn.length && !invPlaced) out.push([], [...sp(4), ...invBtn])
     if (!ts) out.push([], [...sp(4), ...g('Loading your teams…', K.dark)])
-    else if (!ts.length) out.push([], [...sp(4), ...g('No teams yet. NEW, then TEAM, makes one.', K.dark)])
+    else if (!ts.length) out.push([], ...wrap('No teams yet. Tap NEW to create one or accept an invite by joining with a code.', C - 7).map((l): Row => [...sp(4), ...g(l, K.dark)]))
     for (const t of [...(invOpen && !openT ? invited : []), ...(ts ?? []).filter(y => !y.invite)]) {
       if (openT && openT !== t.id) continue
       const inner: Row[] = []

@@ -258,3 +258,23 @@ test('LINK CHATGPT is yellow and on the first line of its text, which is never c
     expect(Math.max(...t.map((l: string) => [...l].length))).toBeLessThanOrEqual(w)
   }
 })
+
+test('SETTINGS: alerts, then Sync default in line with them; PLAY IT is on the chime row and only plays the sound', async () => {
+  const o = { accountTab: 'settings' }, a = acct('pro', true, o); a.account.prefs = { feed_sync_seconds: 3600 }
+  const { $, s, t } = await lines(a), row = (x: string) => t.findIndex((l: string) => l.includes(x)), col = (x: string) => t[row(x)]!.indexOf(x)
+  const order = ['Focus', 'Notifications', 'Chime', 'Sync default', 'how often a feed'].map(row)
+  expect([order.every(n => n >= 0), [...order].sort((p, q) => p - q)]).toEqual([true, order])
+  // the hints, the first choice's button and the words under it start in one column
+  expect([col('make this a'), col('a soft sound'), col('how often'), t[row('Sync default')]!.search(/ [●○] /)]).toEqual([27, 27, 27, 27])
+  expect(t[row('Chime')]!.trimEnd().endsWith('PLAY IT')).toBe(true)
+  let played = 0, told = 0; ($ as any).audio = { play: async () => { played++ } }; ($ as any).process = { run: async () => { told++; return { exitCode: 0 } } }
+  await s.find(x => x.k === 'al-play')!.on(); expect([played, told]).toEqual([1, 0])
+  for (const w of [70, 50]) { const n = { ...a }; expect(Math.max(...(await lines(n, w)).t.map((l: string) => [...l].length))).toBeLessThanOrEqual(w) }
+})
+
+test('MY ACCOUNT: the box says how the plan stands, in words', async () => {
+  for (const [sub, say] of [[{ status: 'active' }, 'plan active'], [{ status: 'past_due' }, 'plan past due'], [{ status: 'active', cancel_at_period_end: true }, 'plan ends']] as const) {
+    const a = acct('pro', true); Object.assign(a.account.sub, sub)
+    expect((await lines(a)).t.find((l: string) => l.includes(' PRO '))).toContain(say)
+  }
+})
