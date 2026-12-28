@@ -76,7 +76,8 @@ export const APP0: App = {
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
 export async function resetApp($: Api) { FREE_AT = 0; await update($, app, () => APP0) }
-function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, { ...a, ...f }, f)) }
+// ABOUT's film closes when the page changes
+function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, { ...a, ...f, ...(f.page && f.page !== a.page ? { film: false } : {}) }, f)) }
 // whatever brings the person back to Home, its feeds are as they first were: ADD FEED, ... and a feed's box closed
 const onHome = (a: App) => a.page === 'home' && !a.open && !a.openFace && !a.newFace && !a.search && (isFree(a) || homeView(a) === 'home')
 const homeAnew = (was: App, now: App, f: Partial<App>): App => onHome(now) && (!onHome(was) || f.filter === 'home')
@@ -3104,7 +3105,18 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage >= STAGES ? 'home' : SETUP_PAGES[x.stage]!) : ['account', 'join'].includes(x.page) ? x.page : 'home'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
 export const AT_BOTTOM: { id: string | null } = { id: null }
+const ABOUT = '⏵ ABOUT'
+/** ABOUT: a film of what 3rdI does, 16:9 (a cell is about twice as tall as wide), never taller than the pane. Clouds until there is one */
+const aboutBox = (C: number, paneRows: number, close: () => unknown): Row[] => {
+  const inner = panelW(C, 'screen') - 2, h = Math.max(6, Math.min(Math.round(inner * 9 / 32), paneRows - 6)), w = Math.min(inner, Math.round(h * 32 / 9)), x = (inner - w) >> 1
+  return panel(C, 'screen', Array.from({ length: h }, (_, y) => [...sp(x), ...airRow(0, y, w)]), K.line, g(' ABOUT ', K.bright, true), xBtn('about-close', close))
+}
+/** a page, whole; ABOUT's film opens right under its top row and moves all the rest down as it is */
 export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now(), layRows = paneRows): Promise<Row[]> {
+  const rows = await drawPage($, c, cols, who, tick, paneRows, now, layRows)
+  return (await read($, app)).film && rows[0]?.some(x => x.t.includes(ABOUT)) ? [rows[0], [], ...aboutBox(Math.min(cols, 110), paneRows, () => set($, { film: false })), ...rows.slice(1)] : rows
+}
+async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows: number, now: number, layRows: number): Promise<Row[]> {
   TICK = tick
   EDITOR_ROWS = null
   const a0 = await read($, app)
@@ -3131,7 +3143,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const setupDone = a.stage >= STAGES, free = isFree(a)
   const joinBtn: Row = a.page === 'join' ? xBtn('close-join', () => leaveJoin($, c), K.faceText, K.face).map(x => ({ ...x, t: ' JOIN ✕ ', name: 'Close, and carry on for free' }))
     : btn('join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)
-  // JOIN waits for the first goal on the map: until then there is nothing yet to join for
+  const aboutBtn: Row = btn('about-film', ABOUT, false, () => set($, { film: !a.film }), 'What 3rdI does, in a short film')
+  // JOIN, and ABOUT beside it, wait for the first goal on the map: until then there is nothing yet to join for
   const begunMap = a.page === 'join' || !!a.faces.find(f => f.alias === 'me')?.goals.some(y => !y.proposed)
   // choosing the first feed, BACK beside HOME is the one way back: from a feed to the list, from the list to who you are
   const firstBack: Row = setupDone || a.page !== 'feeds' ? [] : [...sp(1), ...muted('first-back', '← Back', async () => {
@@ -3153,7 +3166,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const top: Row = free || !setupDone
     // before joining there is one place to be, with no FACES or TEAMS to go to: it carries 3rdI's name, and is the way back to it
     ? right([...sp(1), ...(atHome || !setupDone ? g(' ∴ 3rdI', K.bright, true) : link('back-home', ' ∴ 3rdI ', K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)), ...firstBack],
-      [...(free && begunMap ? [...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
+      [...(free && begunMap ? [...aboutBtn, ...sp(1), ...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
     // after it, the filter at the left, then home and the account
     // home and its view are one button at the far left (∴, 3rdI's mark, the view, ▽): bright on home itself, dim once a face,
     // a goal or the account is open. It opens to ∴ FACES TEAMS; picking one goes to that home

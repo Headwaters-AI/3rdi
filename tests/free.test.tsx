@@ -154,3 +154,35 @@ test('with nothing to say, the line under Home\'s map is the map\'s legend; a no
   expect((await words({ ...quiet, faces: [{ ...face(), goals: [] }] })).join('').includes('◆ blocked')).toBe(false)
   NEWEST.delete('fs_h')
 })
+
+test('ABOUT stands left of JOIN; its film opens under the top row, moves the rest down as it is, and closes', async () => {
+  const text = (rs: any[]) => rs.map(r => r.map((x: any) => x.t ?? '').join(''))
+  for (const cols of [60, 80, 108]) {
+    const x = world(at()), d = async () => await draw(x.$, {} as any, cols, 'ada', 0, 48, 1_000_000), before = await d()
+    const keys = before[0]!.filter((y: any) => y.k).map((y: any) => y.k)
+    expect(keys.indexOf('about-film')).toBe(keys.indexOf('join') - 1)
+    expect(text(before)[0]).toContain('⏵ ABOUT ')
+    await spans(before).find(y => y.k === 'about-film')!.on()
+    const open = await d(), n = open.length - before.length, t = text(open)
+    expect(n).toBeGreaterThan(8)
+    expect(t[2]).toContain('╔═ ABOUT')
+    expect(t[n]).toContain('╚')
+    // all of it on screen, and not a cell of the page under it changed
+    expect(n).toBeLessThan(48)
+    expect(t.slice(n + 1)).toEqual(text(before).slice(1))
+    expect(Math.max(...t.map(l => [...l].length))).toBeLessThanOrEqual(cols)
+    await spans(open).find(y => y.k === 'about-close')!.on()
+    expect((await d()).length).toBe(before.length)
+  }
+  // another page closes it; JOIN has it too
+  const y = world(at({ film: true }))
+  await spans(await draw(y.$, {} as any, 108, 'ada', 0, 48)).find(q => q.k === 'join')!.on()
+  expect([y.w.a.page, y.w.a.film]).toEqual(['join', false])
+  expect(spans(await draw(y.$, {} as any, 108, 'ada', 0, 48)).some(q => q.k === 'about-film')).toBe(true)
+  // not before the first goal, and not once joined
+  const none = { ...face(), goals: face().goals.map((g: any) => ({ ...g, proposed: true })) }
+  for (const o of [{ faces: [none], film: true }, { free: false, working: {}, film: true }]) {
+    const s = (await see(at(o))).s
+    expect(s.some(q => ['about-film', 'about-close'].includes(q.k))).toBe(false)
+  }
+})

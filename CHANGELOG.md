@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.22.0
+
+- Before joining, ⏵ ABOUT stands left of JOIN. It opens a film under the top row and moves the rest of the page down. The film is still to come: braille clouds hold its place.
+
 ## 0.21.4
 
 - What stands above Home's map, and ADD FEED's box, reach the same edges as the boxes below: no extra cell at the left and right. On FACES and TEAMS, FILTER and JOIN WITH CODE stand right over the boxes' titles.
