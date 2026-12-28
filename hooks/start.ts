@@ -288,8 +288,8 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
     return row
   })
 }
-// what a feed can be: mail, messages, time, code, notes, money, design, work chat, files
-const SHOWN = ['GMAIL', 'SIGNAL', 'CALENDAR', 'GITHUB ISSUES', 'NOTION', 'STRIPE', 'FIGMA', 'SLACK', 'GOOGLE DRIVE']
+// what a feed can be: mail, code, work chat, notes, design, files, messages, money. Short names, so many fit
+const SHOWN = ['GMAIL', 'GITHUB', 'SLACK', 'NOTES', 'FIGMA', 'DRIVE', 'SIGNAL', 'NOTION', 'STRIPE', 'LINEAR']
 /** our name and example feeds, as Home's own top line shows them: of these only ↺ and ABOUT can be pressed */
 export const exampleLine = (about: Row, w: number, tick = 0, at = Infinity, now?: number, h = 0, again?: () => unknown): Row[] => {
   // the agents of the goals that stand, and the ghosts on their way to build one
@@ -297,10 +297,10 @@ export const exampleLine = (about: Row, w: number, tick = 0, at = Infinity, now?
   const work = !plan || !going ? nodesOf(LAST, 'work').filter(n => n.sprite).length
     : plan.trips.filter(t => at >= t.at[0]! && at < t.at[t.at.length - 1]!).length + (plan.rounds[LAST]?.jobs.filter(j => at >= j.to).length ?? 0)
   const wets = going ? [0, 3, 5].map(k => k + 2 * Math.floor(at / 2100)) : []
-  const end = [...g(going ? 'syncing 3' : 'in 4m', K.dim), ...sp(3), ...(work ? atWork(work, tick) : sp(3)), ...sp(2), ...about]
+  const end = [...about, ...sp(2), ...g(going ? 'syncing 3' : 'in 4m', K.dim), ...sp(2), ...(work ? atWork(work, tick) : sp(3))]
   const row: Row = [...sp(2), ...g('∴ 3rdI', K.bright, true), ...sp(2)]
   // room for the longest it says at the right, so the feeds stay as they are when the sync ends
-  const room = w - 3 - 16 - 4 - width(about) - 2, places: { id: string; x: number; w: number }[] = []
+  const room = w - 2 - (width(about) + 2 + 'syncing 3'.length + 2 + 3) - 2 - 3, places: { id: string; x: number; w: number }[] = []
   for (const f of SHOWN) { if (width(row) + f.length + 3 > room) break; places.push({ id: `open:${f}`, x: width(row), w: f.length + 2 }); row.push(...g(` ${f} `, K.dim, true, K.field), ...sp(1)) }
   // three at a time rain, each lit as a feed that syncs is
   const from = places.length ? places.filter((_, i) => wets.some(k => k % places.length === i)) : []

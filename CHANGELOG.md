@@ -5,6 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.24.3
 
 - ABOUT, the short film, is at the top of every page from the login page on, also once you have a plan. Before, it came only after the first goal and left once you joined.
+- The login page shows more example feeds, with shorter names.
 
 ## 0.24.2
 
