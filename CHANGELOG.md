@@ -11,6 +11,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - UNBLOCK records your answer in every case: yes, no, news from someone else, a test, or work an agent gave back.
 - Deleting a team works, and a team whose goals could not be read keeps showing them.
 - Titles with emoji or Japanese no longer push the boxes out of line.
+- In a narrow pane every SYNC EVERY choice shows, and long titles end in … instead of being cut.
 
 ## 0.25.0
 

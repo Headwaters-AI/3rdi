@@ -118,7 +118,8 @@ export async function findSkill($: Api): Promise<SkillAt | null> {
   let at: { dir: string; plugin: boolean } | null = null
   try {
     const all = (JSON.parse(json) as { plugins?: Record<string, { installPath?: string; version?: string }[]> }).plugins ?? {}
-    const k = Object.keys(all).find(x => x.startsWith('headwaters-ai@'))
+    // ours by its whole name; another's of the same first name only when ours is not there
+    const k = all[SKILL_PLUGIN]?.length ? SKILL_PLUGIN : Object.keys(all).find(x => x.startsWith('headwaters-ai@'))
     const p = k ? all[k]?.[0]?.installPath : undefined
     if (p) at = { dir: `${p}/skills/headwaters-ai`, plugin: k === SKILL_PLUGIN, ...(all[k!]?.[0]?.version ? { have: all[k!]![0]!.version } : {}) }
   } catch { /* none installed as a plugin */ }
@@ -135,7 +136,8 @@ export const skillBehind = (s: SkillAt) => !!s.have && !!s.latest && later(s.lat
 /** Update what is behind: the CLI first, then 3rdI. 3rdI's new version loads when Claude Code restarts. */
 export async function runUpdate($: Api, v: Versions): Promise<{ ok: boolean; error: string }> {
   const steps: string[] = []
-  if (behind(v.cli)) steps.push('npm i -g @headwaters-ai/cli@latest >/dev/null 2>&1 || { echo "Could not update the hwai CLI: run npm i -g @headwaters-ai/cli"; exit 1; }')
+  // the version that was looked up and shown, not whatever is newest by then
+  if (behind(v.cli)) steps.push(`npm i -g @headwaters-ai/cli@${/^\d+\.\d+\.\d+$/.test(v.cli!.latest ?? '') ? v.cli!.latest : 'latest'} >/dev/null 2>&1 || { echo "Could not update the hwai CLI: run npm i -g @headwaters-ai/cli"; exit 1; }`)
   if (behind(v.mod)) steps.push('claude plugin update 3rdi@3rdi >/dev/null 2>&1 || { echo "Could not update 3rdI: run claude plugin update 3rdi@3rdi"; exit 1; }')
   // the Headwaters skill: installed as a plugin when missing, updated when it lacks what 3rdI's agents read
   if (v.skill === null) steps.push(`{ claude plugin marketplace add Headwaters-AI/skill >/dev/null 2>&1; claude plugin install ${SKILL_PLUGIN} >/dev/null 2>&1; } || { echo "Could not install the Headwaters skill: run claude plugin install ${SKILL_PLUGIN}"; exit 1; }`)

@@ -583,7 +583,9 @@ export const wrap = (text: string, n: number) => {
 }
 // a double-lined box `w` wide around rows, its line in `c`
 const box = (rows: Row[], w: number, c: string, title?: Row, tr?: Row): Row[] => {
-  const inner = w - 2
+  const inner = w - 2, room = inner - 2 - (tr ? width(tr) + 1 : 0)
+  // a title longer than its line ends in …, so the line stays as long as the box
+  if (title && width(title) > room && room > 2) title = [...pad(title, room - 2), ...g('… ', c)]
   const top: Row = title
     ? [...g('╔═', c), ...title, ...g(rp('═', Math.max(0, inner - 1 - width(title) - (tr ? width(tr) + 1 : 0))), c), ...(tr ? [...tr, ...g('═', c)] : []), ...g('╗', c)]
     : g(`╔${rp('═', inner)}╗`, c)
@@ -3915,8 +3917,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // TRUST: a line each, ✓ on the one chosen; then how often it syncs
     const trustRows = trustLines(key, trustNow, trustKind, inner, t => setTrust($, c, fo ? 'files' : f.feed, t, fo?.path))
     const everyNow = f.every ?? 0
-    const everyRow: Row = fo ? [] : [...sp(1), ...label('SYNC EVERY'), ...sp(1),
-      ...EVERY.flatMap(n => [...btn(`every-${key}-${n}`, `${n === everyNow ? '●' : '○'} ${everyWord(n)}`, false, async () => { if (n !== everyNow) await setEvery($, c, f.feed, n) }, undefined, true), ...sp(1)])]
+    // on one line with its name where they fit, else as many as they need, lined up under the first
+    const everyRows: Row[] = fo ? [] : flow(EVERY.map(n => btn(`every-${key}-${n}`, `${n === everyNow ? '●' : '○'} ${everyWord(n)}`, false, async () => { if (n !== everyNow) await setEvery($, c, f.feed, n) }, undefined, true)), inner, 12)
+      .map((r, i): Row => i ? r : [...sp(1), ...label('SYNC EVERY'), ...sp(1), ...r.slice(1)])
     const modeRows: Row[] = a.modePick === key && !busyNow ? [[],
       [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustRows,
       ...(fo ? [] : accountLines(key, f.accounts, inner, (id, on) => setAccount($, c, f, id, on), x => {
@@ -3926,7 +3929,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           [...sp(3), ...muted(`forget-no-${key}`, 'Cancel', () => to(null)), ...sp(2), ...btn(`forget-yes-${key}`, `Delete ${n}`, false, () => forgetAccount($, c, f.feed, x.id), undefined, false, K.ink, K.wait)]]
           : [[...sp(3), ...g(`${n} from it ${x.texts === 1 ? 'is' : 'are'} still on your face. `, K.dim), ...muted(`forget-${key}-${x.id}`, 'Delete', () => to(k))]]
       })),
-      ...(everyRow.length ? [[] as Row, everyRow] : []),
+      ...(everyRows.length ? [[] as Row, ...everyRows] : []),
       ...(repo ? [[], [...sp(1), ...label('GOAL')], ...goalLines(key, f.goal ?? null, inner, x => setRepoGoal($, c, f.feed, x))] : []),
       [], [...sp(1), ...muted(`disc-${key}`, 'Disconnect', drop)], []] : []
     return panel(C, 'screen', [...tops, ...noteRows, ...modeRows], K.feedLine)
@@ -4831,7 +4834,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         [...sp(1), ...g('TRUST LEVEL', K.text, true)],
         ...trustLines('new-folder', a.addTrust ?? 'none', 'files', inner, async t => { await set($, { addTrust: t }) })], K.feedLine), [])
     }
-    if (!paths.length && !busy) out.push([...sp(4), ...g('No folders yet. 3rdI reads the folders you add, and keeps up with what changes in them.', K.dark)])
+    if (!paths.length && !busy) out.push(...ptext('No folders yet. 3rdI reads the folders you add, and keeps up with what changes in them.', C - 8, K.dark).map((r): Row => [...sp(3), ...r]))
     for (const p of paths) {
       const fo = a.folders?.find(x => x.path === p) ?? { path: p, mode: ff?.mode ?? 'read', goals: ff?.goals ?? 'ask' }
       if (on && ff) out.push(...feedBox(ff, fo))
