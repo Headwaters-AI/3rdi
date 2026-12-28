@@ -8,7 +8,7 @@ import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDed
 import { checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
 import { chatOf, heard } from './chat'
-import { heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
+import { REST, keysIn, heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, type Ctx, type Row } from './app'
 import { askPage, opening, playing, replay, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -78,6 +78,8 @@ const shown = (k: Field) => (k === 'password' ? rpt('\u2022', typed.password.len
 
 // the key of the element holding the focus ring: the terminal inverts a focused button, so one
 // with the ring is drawn with its colors swapped, and shows as it should once inverted
+// the keys of what the page last drawn can focus
+let KEYS = new Set<string>()
 const ringOn = atom({ plugin: '3rdi', key: 'ringOn' } as const, null as string | null)
 // set while the cursor is sent back to a wrong field, so that move does not check the field it leaves
 let sendingBack = false
@@ -333,6 +335,7 @@ export const register: Register = on => {
     const moved = await next(e)
     try {
       await update($, ringOn, () => e.element ?? null)
+      if (e.element === REST) { await update($, inField, () => null); return moved }
       const was = await read($, inField)
       const now = fieldOf(e.element)
       await update($, inField, () => now)
@@ -347,13 +350,20 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
     const cols = e.props.bodyColumns ?? 60
     const rows = e.props.scroll?.bodyRows ?? 40
     const ring = await read($, ringOn)
     const drawn = (key: string, rs: Row[]) => {
       const all = paint($.ui.resolve(e), rs, cols, ring, e.props.isFocused !== false)
       for (let i = rs.length; i < rows; i++) all.push(<Box key={`f${i}`} width={cols} height={1}><Text> </Text></Box>)
+      // what held the focus is gone (a field that was saved): it goes to rest, unless something new takes it first
+      KEYS = keysIn(rs)
+      if (ring && ring !== REST && !KEYS.has(ring) && e.props.isFocused !== false) void $.clock.sleep(60).then(async () => {
+        const at = await read($, ringOn)
+        if (at === ring && !KEYS.has(at)) await $.ui.focus({ requestId: PANE, key: REST })
+      }).catch(() => undefined)
+      all.push(<Box key="rest" position="absolute" left={0} top={0} width={1} height={1}><Button key={REST} label=" " plain onPress={() => undefined}><Text color={AK.bg} backgroundColor={AK.bg}> </Text></Button></Box>)
       return <Box key={key} flexDirection="column" width={cols} backgroundColor={AK.bg}>{all as never}</Box>
     }
     const go = (to: Screen) => async () => {
@@ -499,7 +509,7 @@ export const register: Register = on => {
     const writing = !!HELD && rows < HELD.rows && !!(await $.prompt.read().catch(() => null))?.text
     HELD = heldRows(HELD, size, rows, writing)
     const began = performance.now()
-    const page = await drawApp($, ctxOf(logout, focusTo, async () => { await update($, ringOn, () => null) }), cols, who, await read($, anim), rows, Date.now(), HELD.rows)
+    const page = await drawApp($, ctxOf(logout, focusTo, async () => { await $.ui.focus({ requestId: PANE, key: REST }).catch(() => undefined) }), cols, who, await read($, anim), rows, Date.now(), HELD.rows)
     void fitEditor($, page.length, rows).catch(() => undefined)
     const tree = drawn('page-app', page)
     drew(began)

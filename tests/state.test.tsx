@@ -1,8 +1,13 @@
 import { test, expect } from 'claude-code/testing'
+import { keysIn } from '../hooks/app'
 import { grownMap, exampleLine, homeNote, type Now } from '../hooks/start'
 import type { Entry } from '../hooks/hopper'
 
 const words = (rows: readonly (readonly { t?: string }[])[]) => rows.map(r => r.map(x => x.t ?? '').join(''))
+test('every button and field of a page is known by its key, in boxes too', () => {
+  const f = { t: '', input: { key: 'a.1', w: 4, value: '' } } as any, b = { t: ' OK ', k: 'ok' } as any
+  expect([...keysIn([[b], [{ t: '', block: { w: 9, rows: [[f]] } } as any], [{ t: 'x' }]])].sort()).toEqual(['a.1', 'ok'])
+})
 test('the first screen: a grown map fills its room, and its line keeps ... when the feeds do not fit', () => {
   for (const [w, h] of [[60, 24], [90, 36], [140, 50]] as const) {
     const m = words(grownMap(w, h, 0))
@@ -21,7 +26,7 @@ test("Home's one line follows what happened, and is quiet once the map has grown
   expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live: 1 })).toBe('Your agent found three goals in Gmail. Select those you want to add to your map.')
   expect(homeNote({ ...n, failed: 'Gmail' })).toBe('Gmail could not be read this time. Press it above to see why and try again.')
   expect(homeNote({ ...n, rejected: 3 })).toBe('None of the three were right. Start with one of your own.')
-  expect(homeNote({ ...n, live: 3, e: e('TASK') })).toMatch(/This becomes the goal you work on for free\.$/)
+  expect(homeNote({ ...n, live: 3, e: e('TASK') })).toBe('Your agent sees a move it can make for you.')
   expect(homeNote({ ...n, live: 3, working: 'g', e: e('TASK') })).toBe('Your agent sees a move it can make for you.')
   expect(homeNote({ ...n, live: 3 })).toMatch(/looking for its first move/)
   expect(homeNote({ ...n, live: 3, looking: false })).toBe(null)

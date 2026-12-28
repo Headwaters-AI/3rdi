@@ -2,6 +2,14 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.22.1
+
+- During the first sync Home waits for it to end: it no longer asks for a goal of your own while the feed is still being connected.
+- What the first sync has found so far stands in a narrower space.
+- After an edit no button looks inside out: the focus the field had rests out of sight.
+- While a ghost builds a goal, the map fills the room the goals' boxes leave, down to the flowers.
+- The first task no longer says which goal is worked on for free.
+
 ## 0.22.0
 
 - Before joining, ⏵ ABOUT stands left of JOIN. It opens a film in the middle of the pane, in place of the map. JOIN's page has it too, beside its title, and only JOIN ✕ in its top row. The film is still to come: braille clouds hold its place.
