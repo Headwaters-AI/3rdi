@@ -850,8 +850,11 @@ export async function loadFeeds($: Api, c: Ctx) {
   // the newest feed first, so one just connected shows at the top; hwai lists them oldest first
   const nth = (feed: string) => on.findIndex(x => x.feed === feed)
   list.sort((x, y) => nth(y.feed) - nth(x.feed))
+  // read since it failed, by this session or another: its error is over
+  const over = on.filter(x => { const f = FAILED.get(x.feed); return !!f && !!x.last_pull && Date.parse(x.last_pull) > f.at }).map(x => x.feed)
+  if (over.length) { for (const f of over) FAILED.delete(f); await keepFailed($).catch(() => undefined) }
   const feeds: FeedRow[] = list.map(f => {
-    const old = was.find(x => x.feed === f.feed)
+    const had = was.find(x => x.feed === f.feed), old = had?.failed && over.includes(f.feed) ? { ...had, failed: false, note: '', status: 'done' as const } : had
     const conn = on.find(x => x.feed === f.feed)
     // the server says which feeds are connected: only a pull still running here, or a skip, outlives it
     const next = conn && !conn.disabled && conn.last_pull ? nextSync(nextAt(f.feed, conn)) : undefined
@@ -1377,6 +1380,8 @@ async function sortHere($: Api, c: Ctx, feed: string, flag: { stop: boolean }, a
   if (!a.ok && /--stage/.test(a.error)) a = await hwai($, ['feed:pull', feed, '--face', await who($), '--apply', '-'], 300_000, body)
   // the feed moved while it was being sorted (a message came in): read and sort it again, once
   if (!a.ok && again && /moved since --plan/.test(a.error)) return sortHere($, c, feed, flag, false)
+  // another session is syncing this feed: it does the work, and the feed's own record says when it is done
+  if (!a.ok && /another pull is running/.test(a.error)) { await setFeed($, feed, { status: 'done', note: '' }); return 'failed' }
   if (!a.ok) { await setFeed($, feed, { status: 'error', note: a.error }); return 'failed' }
   const f = ((a.data?.feeds as Record<string, unknown>[] | undefined)?.[0] ?? a.data ?? {}) as Record<string, unknown>
   await setFeed($, feed, { found: Number((f.counts as Record<string, number> | undefined)?.evidence ?? 0), note: String(f.summary ?? 'Sorted by your own model.').replace(/(\d{4}-\d\d-\d\d)T(\d\d:\d\d)[0-9:.]*Z/g, '$1 $2') })
