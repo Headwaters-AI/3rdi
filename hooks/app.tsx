@@ -5,7 +5,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks, TRUTH_COLOR } from './blocks'
-import { eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked } from './hopper'
+import { becauseOf, eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked } from './hopper'
 import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type Tapestry, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
@@ -1752,7 +1752,10 @@ export async function loadChanges($: Api, sid: string) {
         goal: ((p.goal as { key?: string } | null)?.key) ?? null, what: what(ops), refs: ops.flatMap(o => uris(o.item?.refs ?? o.fields?.refs)),
         applies: p.applies !== false, whyNot: (p.why_not as string | null) ?? null, target: (p.target_state as string | null) ?? null,
         broad: ops.length > 1 ? takesIn(ops as TreeOp[]) : null,
-        says: Array.isArray(p.says) ? p.says as Said[] : ops.map(o => saysOf(o as Parameters<typeof saysOf>[0])),
+        says: (Array.isArray(p.says) ? p.says as Said[] : ops.map(o => saysOf(o as Parameters<typeof saysOf>[0]))).map((x, i) => {
+          const why = x.changes?.some(q => q.what === 'done') ? becauseOf(ops[i]?.fields?.value, p.note as string | null) : null
+          return why ? { ...x, because: why } : x
+        }),
         ...(t ? { task: { key: String(t.key ?? ''), prompt: t.prompt ?? null } } : {}),
         ...(ops.length === 1 && ops[0]!.op === 'offer' ? { offer: String(ops[0]!.name ?? ''), about: ops[0]!.text ?? '' } : {}),
         ...(ops.some(o => o.op === 'add' && o.item?.kind === 'purpose') ? { purpose: true } : {}) }
@@ -3348,7 +3351,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const inner = w - 2, e = eyebrowOf(ch), look = lookOf(e, ch)
     // REJECT, CHAT, then what takes it at the right edge
     const bs: Row = [...muted(`dis-${ch.id}`, 'Reject', () => changeAct($, c, ch, 'dismiss')), ...sp(1),
-      ...talk(`chat-${ch.id}`, `I want to discuss a proposal before I take or reject it: ${e.toLowerCase()}, "${ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.what}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).\nRead it first (hwai state:proposals --state-id ${ch.state} --json): why it was proposed, what it was read from, and exactly what taking it would do. Tell me that in a few plain lines, then help me decide.`),
+      ...talk(`chat-${ch.id}`, `I want to discuss a proposal before I take or reject it: ${e.toLowerCase()}, "${ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.what}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).\nRead it first (hwai state:proposals --state-id ${ch.state} --json): why it was proposed, what it was read from, and exactly what taking it would do. ${ch.says?.some(x => x.changes?.length) ? ` Taking it would: ${ch.says.map(x => `${x.key ? `"${x.key}": ` : ''}${(x.changes ?? []).map(q => q.text).join('; ')}`).join('. ')}.` : ''} Tell me that in a few plain lines, then help me decide.`),
       ...(ch.applies ? [...sp(1), ...takeBtn(`acc-${ch.id}`, e, ch)] : [])]
     // the kind, and beside it whose goals it changes (a team's when it is held for one, else the face whose state
     // holds it) and where it was read. A new goal does not say whose: that is chosen when it is taken
@@ -3367,12 +3370,17 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       for (const x of tops) wrap(x.key, Math.max(8, inner - 5)).forEach((l, i) => rows.push([...sp(1), ...g(i ? '  ' : x.isNew ? '+ ' : '· ', x.isNew ? K.dim : K.dark), ...g(l, K.text)]))
       if (under) rows.push(...ptext(`and ${plural(under, 'step')} under them`, inner, K.dim))
     } else {
-      if (ch.goal && ch.kind !== 'new_goal') rows.push(...ptext(`goal: ${ch.goal}`, inner, K.dim))
+      if (ch.goal && ch.kind !== 'new_goal' && e !== 'COMPLETE GOAL') rows.push(...ptext(`goal: ${ch.goal}`, inner, K.dim))
       const says = ch.says?.length ? ch.says : [{ key: ch.what, changes: [] }]
       if (ch.offer) rows.push(...ptext(ch.offer, inner, K.bright, true), ...(ch.about ? does(gist(ch.about)) : []))
       else for (const s of says.slice(0, 3)) {
         if (s.key) rows.push(...ptext(s.key, inner, K.bright, true))
-        for (const x of s.changes ?? []) if (x.what !== 'add' && x.what !== 'task') rows.push(...does(x.text))
+        // done: why, in a sentence. That it stops waiting, and its new detail, go without saying
+        if (s.changes?.some(x => x.what === 'done')) {
+          const only = e === 'COMPLETE STEP' || e === 'COMPLETE GOAL'
+          if (s.because || !only) rows.push(...ptext(clip([only ? '' : 'done', s.because ? `because ${s.because}` : ''].filter(Boolean).join(', '), 3 * inner - 12), inner, K.text))
+        }
+        for (const x of s.changes ?? []) if (x.what !== 'add' && x.what !== 'task' && !(s.changes.some(q => q.what === 'done') && ['done', 'unblock', 'detail'].includes(x.what))) rows.push(...does(x.text))
       }
       if (!ch.offer && says.length > 3) rows.push(...ptext(`and ${plural(says.length - 3, 'more change')}`, inner, K.dim))
       if (ch.task?.prompt) rows.push(...does(gist(ch.task.prompt)))

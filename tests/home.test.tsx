@@ -484,5 +484,17 @@ test('ACCEPT and REJECT answer at the press; what was not saved comes back with 
     expect([w.a.changes.fs_h.length, ran.some(x => x.includes('--accept'))]).toEqual([0, true])
     done(ok ? { exitCode: 0, stdout: '{}', stderr: '' } : { exitCode: 1, stdout: '{"error":"It was changed meanwhile."}', stderr: '' }); await tick()
     expect([w.a.changes.fs_h.length, w.a.error ?? null]).toEqual(ok ? [0, null] : [1, 'It was changed meanwhile.'])
+    redone(false)
   }
+})
+
+test('a step found done: COMPLETE STEP and why, in one sentence; CHAT gives the agent the rest', async () => {
+  const says = [{ key: 'the knee is looked at', because: 'the doctor saw it and sent the report', changes: [{ what: 'done', text: 'mark it done' }, { what: 'unblock', text: 'it no longer waits on anyone' }, { what: 'detail', text: 'new detail: "seen on 3 May: the doctor saw it and sent the report"' }] }]
+  const a = at(onlyChange({ kind: 'changed_step', what: 'the knee is looked at', says })), rs = await rowsOf(a), p = flat(rs)
+  expect(['COMPLETE STEP  ~me ', 'goal: I am strong and rested', 'the knee is looked at', 'because the doctor saw it and sent the report'].every(t => p.includes(t))).toBe(true)
+  expect(['UPDATE GOAL', '· done', 'mark it done', 'no longer waits', 'new detail', '→'].some(t => p.slice(p.indexOf('COMPLETE STEP')).includes(t))).toBe(false)
+  let sent = ''; const { $ } = world(a); Object.assign($, { ui: { toast: () => undefined }, prompt: new Proxy({}, { get: () => async (x: any) => { sent = JSON.stringify(x); return { isFilled: true } } }) })
+  await Promise.resolve(spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === 'chat-prp_1')!.on()).catch(() => undefined)
+  if (sent) expect(['mark it done', 'it no longer waits on anyone', 'seen on 3 May'].every(t => sent.includes(t))).toBe(true)
+  else throw new Error('CHAT wrote nothing')
 })
