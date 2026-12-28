@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.23.1
+
+- ABOUT plays the film's second cut, 2:40 long, with new captions. It is drawn sharper: each window width has a film made
+  for it, so thin lines stay whole.
+
 ## 0.23.0
 
 - ⏵ ABOUT plays its film: two and a half minutes, silent, with captions, as wide as its box, on the pane's own ground. PAUSE and RESTART stand under it with the time, and it starts over at its end.

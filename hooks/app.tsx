@@ -3119,7 +3119,7 @@ const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
 export const AT_BOTTOM: { id: string | null } = { id: null }
 const ABOUT = '⏵ ABOUT'
-/** ABOUT: a film of what 3rdI does, as wide as its box; clouds while it is read */
+/** ABOUT: a film of what 3rdI does, in the middle of its box; clouds while it is read */
 function aboutBox($: Api, C: number, paneRows: number, close: () => unknown): Row[] {
   const inner = panelW(C, 'screen') - 2, fit = sizeFor(inner, paneRows - 4), film = fit && !filmFailed() ? filmNow($, fit, K.bg) : null
   const framed = (rows: Row[]) => panel(C, 'screen', rows, K.line, g(' ABOUT ', K.bright, true), xBtn('about-close', close))
