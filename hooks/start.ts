@@ -239,7 +239,7 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
   })
   // on the last row but one of the clouds, whole or not at all
   const say = whole ? whole.says.filter(x => at >= x.at).pop()?.text ?? '' : STAGES[4], bw = say.length + 4
-  return !say || seen < 8 || bw > w ? rows : over(rows, [mid(g(say, K.text), bw)], Math.floor((w - bw) / 2), seen - 2, w)
+  return !say || seen < 8 || bw > w ? rows : over(rows, [mid(g(say, K.white), bw)], Math.floor((w - bw) / 2), seen - 2, w)
 }
 // what a feed can be: mail, messages, time, code, notes, money, design, work chat, files
 const SHOWN = ['GMAIL', 'SIGNAL', 'CALENDAR', 'GITHUB ISSUES', 'NOTION', 'STRIPE', 'FIGMA', 'SLACK', 'GOOGLE DRIVE']
