@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 import type { App, Field, Screen, SignupForm } from '../types'
 
-import { inFaces, aboutLink, withFilm, APP0, levelsAt, started, stream, halt, type Halt, copyUrl, openUrl } from './app'
+import { toBlocked, aboutLink, withFilm, APP0, levelsAt, started, stream, halt, type Halt, copyUrl, openUrl } from './app'
 import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
 import { SETUP_TOOL, PLACES, isPlace } from './setup'
 import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending as updPending, setMeName } from './app'
@@ -286,7 +286,7 @@ export const register: Register = on => {
     const clip = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n - 1).join('') + '…' : t)
     const goTo = async () => {
       if (!first) return
-      await update($, appAtom, (x: App): App => inFaces({ ...x, page: 'home', openFace: first.face, faceTab: 'goals', open: { state: first.state, number: first.goal.number ?? '', key: first.goal.key }, selected: first.number, zoom: null }))
+      await update($, appAtom, (x: App): App => toBlocked(x, first))
       await show()
     }
     const what = first

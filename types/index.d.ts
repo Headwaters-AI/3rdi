@@ -309,6 +309,7 @@ declare module 'claude-code' {
 }
 
 /** one line of the inbox: a premise blocked on the person, or a proposed goal (number null) */
-export interface InboxItem { face: string; state: string; number: string | null; key: string; goal: { number: string | null; key: string }
+// face is null for a step of a team's own goals, which names its team instead
+export interface InboxItem { face: string | null; team?: string; state: string; number: string | null; key: string; goal: { number: string | null; key: string }
   /** a proposed change: who proposed it (a feed signs feed:<id>) */
   author?: string | null }

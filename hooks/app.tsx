@@ -96,6 +96,13 @@ function rowsMoved(a: App, f: Partial<App>): Partial<App> {
 }
 function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, inFaces({ ...a, ...rowsMoved(a, f), ...f, ...(f.page && f.page !== a.page ? { film: false } : {}) }), f)) }
 // a face opened from Home, by any way (its map, a feed, what blocks), is in FACES: the menu says so, and closing it lands there
+/** where the band's blocked step opens: its face, or its team; before joining there is only Home */
+export const toBlocked = (x: App, i: InboxItem): App => {
+  if (onlyHome(x)) return { ...x, page: 'home', open: null, openFace: null }
+  const at = { page: 'home' as const, open: { state: i.state, number: i.goal.number ?? '', key: i.goal.key }, selected: i.number, zoom: null }
+  return i.team ? { ...x, ...at, filter: 'teams', openFace: null, faceSettings: null, openTeam: i.team, teamTab: 'goals', teamSettings: null }
+    : inFaces({ ...x, ...at, openTeam: null, openFace: i.face ?? 'me', faceTab: 'goals' })
+}
 export const inFaces = (a: App): App => a.openFace && homeView(a) === 'home' && !onlyHome(a) ? { ...a, filter: 'faces' } : a
 // whatever brings the person back to Home, its feeds are as they first were: ADD FEED, ... and a feed's box closed
 const onHome = (a: App) => a.page === 'home' && !a.open && !a.openFace && !a.newFace && !a.search && (onlyHome(a) || homeView(a) === 'home')
@@ -893,8 +900,14 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
     // a premise whose value points at a draft (hwai feed:send) holds a message waiting to be sent
     const draftOf = (v: unknown) => v && typeof v === 'object' && typeof (v as { draft?: unknown }).draft === 'string'
       ? { draft: (v as { draft: string }).draft } : {}
+    // what a step holds: an answer, what an agent gave back, a date it waits for. A draft has its own place, and
+    // "not yet" says nothing its color does not
+    const held = (v: unknown) => {
+      const t = typeof v === 'string' ? v.trim() : v && typeof v === 'object' && !('draft' in v) ? JSON.stringify(v) : ''
+      return t && !/^not yet\.?$/i.test(t) ? { value: t.slice(0, 1200) } : {}
+    }
     const nodes: BlockNode[] = under.map(x => ({
-      ...draftOf(x.value),
+      ...draftOf(x.value), ...held(x.value),
       number: x.number, key: x.key, fill: 0, op: (x.op === 'and' || x.op === 'or') ? x.op : null, goal: x.number === top.number,
       truth: (x === top ? done : x.truth === 'proved') ? 'proved' : x.await ? (blockedOnYou(x) ? 'waits' : 'waiting') : colorOf.has(x.number) ? 'working' : 'open',
       color: colorOf.get(x.number),
@@ -3316,7 +3329,7 @@ export async function loadInbox($: Api) {
   if (!r.ok || !r.data) return
   const mine = (x: Record<string, unknown>): InboxItem => {
     const g = (x.goal ?? {}) as { number?: string | null; key?: string }
-    return { face: String(x.face ?? 'me'), state: String(x.state_id ?? ''), number: (x.number as string | null) ?? null,
+    return { face: x.face == null ? null : String(x.face), ...(x.team ? { team: String(x.team) } : {}), state: String(x.state_id ?? ''), number: (x.number as string | null) ?? null,
       key: String(x.key ?? x.note ?? x.kind ?? ''), goal: { number: g.number ?? null, key: String(g.key ?? x.key ?? '') },
       ...(x.author !== undefined ? { author: (x.author as string | null) ?? null } : {}) }
   }
@@ -3337,10 +3350,10 @@ export const changesFor = (a: Pick<App, 'faces' | 'teams' | 'changes'>, sid: str
   return Object.values(a.changes ?? {}).flat().filter(ch => (ch.target && shown(ch.target) ? ch.target : ch.state) === sid)
 }
 async function alertNew($: Api) {
-  const box = (await read($, app)).inbox
+  const { inbox: box, teams = [] } = await read($, app)
   if (!box) return
   const now = [...box.proposed.map(x => ({ k: `p:${x.state}:${x.key}`, t: `New goal proposed: ${x.key}` })),
-    ...box.blocked.map(x => ({ k: `b:${x.state}:${x.key}`, t: `Blocked on you: ${x.key}` }))]
+    ...box.blocked.map(x => ({ k: `b:${x.state}:${x.key}`, t: `Blocked on you${x.team ? ` (${teams.find(t => t.id === x.team)?.name ?? 'a team'})` : ''}: ${x.key}` }))]
   const held = (await $.store.get(ALERTED)) as string[] | undefined
   await $.store.set(ALERTED, now.map(x => x.k))
   if (!held) return
@@ -4967,7 +4980,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const inner = w - 2
     // the face it was proposed for, and the teams that face is on: where ACCEPT can put it
     const homeFace = a.faces.find(f => f.stateId === y.state)
-    const homeTeams = homeFace ? (a.teams ?? []).filter(t => !t.invite && t.faces.some(f => f.mine && f.alias === homeFace.alias)) : []
+    // every team they are on, whichever of their faces is there; one they may only read answers so itself
+    const homeTeams = homeFace ? (a.teams ?? []).filter(t => !t.invite) : []
     // ✎ opens its name and description to edit, in place; SAVE writes them, CANCEL leaves them
     const ek = `prop-${y.state}-${y.key}`, dk = `${ek}-d`
     if (a.editing === ek) {
@@ -5233,6 +5247,11 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           const pick = async () => { await set($, { selected: k.number }) }
           wrap(`${k.number} ${k.key}`, IW - 10).forEach((l, i) =>
             rows.push(right([...sp(3), ...(i ? sp(2) : sw(k)), ...named(`kid-${k.number}${i ? `.${i}` : ''}`, l, K.text, false, pick)], i ? [] : op, IW)))
+        }
+        // what it holds, whole up to six lines: CHAT has the rest
+        if (p.value) {
+          const ls = p.value.split('\n').flatMap(l => wrap(l, IW - 4)), shown = ls.slice(0, 6)
+          rows.push([], ...shown.map((l, i): Row => [...sp(3), ...g(i === 5 && ls.length > 6 ? `${cut(l, IW - 5)[0]}…` : l, K.dim)]))
         }
         rows.push([])
         const discuss = () => unblock(x, x.waits.filter(w => w.on === p.number))

@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, AT_BOTTOM, addSource, afterPulls, deleteTeam, draw, feedDone, loadTeams, poll, sendDraft, stateFor } from '../hooks/app'
+import { APP0, AT_BOTTOM, addSource, afterPulls, deleteTeam, draw, feedDone, goalsOf, loadTeams, poll, sendDraft, stateFor, toBlocked } from '../hooks/app'
 import { connectorGuard } from '../hooks/register'
 
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.block ? flat(x.block.rows) : x.input ? x.input.value : x.t).join('')).join('\n')
@@ -119,4 +119,17 @@ test('findings that come while another session writes the goals wait for it, and
     // an agent of this one is over before the next state is tried
     if (agents) { x.w.agents[0].status = 'completed'; await poll(x.$, c); await poll(x.$, c); await settle() }
   }
+})
+test("the band opens a team's step in its team, a face's in its face, and only Home before joining", () => {
+  const x = { ...APP0, page: 'home', stage: 4, filter: 'home', account: { plan: 'connect', active: true } } as any
+  const i = { state: 'fs_t', number: '1.2', key: 'k', goal: { number: '1', key: 'the bakery opens' } }
+  const t = toBlocked(x, { ...i, face: null, team: 'g1' }), f = toBlocked(x, { ...i, face: 'ben' })
+  expect([t.filter, t.openTeam, t.openFace, t.teamTab, t.selected]).toEqual(['teams', 'g1', null, 'goals', '1.2'])
+  expect([f.openFace, f.openTeam ?? null, f.faceTab]).toEqual(['ben', null, 'goals'])
+  expect(f.filter).toBe('faces')
+})
+test('a step shows what it holds: an answer, work given back; never "not yet", nor a draft as text', () => {
+  const p = (key: string, number: string, value: any, o = {}) => ({ key, number, value, type: 'premise', role: 'condition', truth: 'open', status: 'open', parent: 'g', ...o })
+  const [goal] = goalsOf('fs_s', [p('g', '1', 'not yet', { role: 'goal', parent: null }), p('a', '1.1', 'Written, in letter.md'), p('b', '1.2', { cost: 12 }), p('c', '1.3', { draft: 'mail-draft:1' }), p('d', '1.4', 'Not yet.')] as any)
+  expect(goal!.nodes.map(n => n.value ?? null)).toEqual([null, 'Written, in letter.md', '{"cost":12}', null, null])
 })

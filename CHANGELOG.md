@@ -11,6 +11,9 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - UNBLOCK records your answer in every case: yes, no, news from someone else, a test, or work an agent gave back.
 - Deleting a team works, and a team whose goals could not be read keeps showing them.
 - Titles with emoji or Japanese no longer push the boxes out of line.
+- A step shows what it holds: your answer, or what an agent gave back.
+- A step a team is waiting on you for opens in that team, and its alert names the team.
+- A proposed goal can be accepted into any team you are on.
 - Google Calendar's settings list your calendars, and you choose which are read (with hwai 0.3.38).
 - In a narrow pane every SYNC EVERY choice shows, and long titles end in … instead of being cut.
 
