@@ -10,9 +10,9 @@ import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending a
 import { viewAnswer, viewBack, watched } from './view'
 import { chatOf, heard } from './chat'
 import { filmOpen, play as playFilm, stop as stopFilm } from './film'
-import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
-import { btn, g, pad, wrap, type Ctx, type Row } from './app'
-import { askPage, loginButtons, opening, playing, replay, welcomePage, wide } from './start'
+import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, fitted, paint, poll as pollApp, cancelEdit } from './app'
+import { btn, g, pad, wrap, movedToSide, moveToSide, stayHere, type Ctx, type Row } from './app'
+import { askPage, loginButtons, opening, playing, replay, sidePage, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
 const rpt = (x: string, n: number) => x.repeat(Math.max(0, Math.floor(n) || 0))
 import { ensureCli, hwai } from './cli'
@@ -173,6 +173,7 @@ async function connectorGuard($: Api, e: unknown): Promise<{ deny: string } | nu
 // the tool of the 3rdi-setup skill: what is left to set up, and a place in 3rdI opened for the person. Only for the
 // agent they are talking to: one at work elsewhere never moves their page
 let setupTool = ''
+let CWD = ''                                          // where this session runs
 export async function answerSetup($: Api, e: { agentId?: string }) {
   if (e.agentId) return { deny: 'Only the agent in the chat with the person may use this.' }
   if (!(await read($, me))) return { deny: 'Nobody is signed in to 3rdI here: they sign in with /3rdI.' }
@@ -202,6 +203,10 @@ export const register: Register = on => {
     await update($, signin, () => null).catch(() => undefined)
     await update($, busy, () => null).catch(() => undefined)
     await loadAlerts($).catch(() => undefined)
+    CWD = e.cwd
+    { const no = await $.store.get('dock.dismissed').catch(() => null); await update($, appAtom, a => ({ ...a, dock: no ? 'no' as const : null })).catch(() => undefined) }
+    // MOVE IT restarted Claude Code: 3rdI is back by itself, now beside the chat
+    if (await movedToSide($, CWD).catch(() => false)) void $.clock.sleep(500).then(() => $.ui.open({ id: PANE, title: '3rdI', backgroundColor: GROUND })).catch(() => undefined)
     await loadFacesFilter($).catch(() => undefined)
     if ((await $.env.get('HWAI_3RDI')) === '1') await setDedicated($, true).catch(() => undefined)
     // in the background, every five minutes, signed in: pull the feeds whose sync is due, and (with the pane
@@ -328,9 +333,6 @@ export const register: Register = on => {
       return { text: 'This is now a 3rdI session: its look, its welcome, and your goals in what your agent knows.' }
     }
     await $.ui.open({ id: PANE, title: '3rdI', backgroundColor: GROUND })
-    // outside fullscreen the pane sits above the prompt; it docks on the right only in fullscreen (a launch
-    // setting, CLAUDE_CODE_NO_FLICKER=1), so offer the fix once, unless the person put the offer away
-    if (!e.presentation?.isFullscreen && !(await $.store.get('dock.dismissed'))) await update($, appAtom, x => ({ ...x, dock: x.dock ?? 'ask' }))
     return { text: '3rdI opened.' }
   })
 
@@ -402,8 +404,8 @@ export const register: Register = on => {
     const cols = e.props.bodyColumns ?? 60
     const rows = e.props.scroll?.bodyRows ?? 40
     const ring = await read($, ringOn)
-    const drawn = (key: string, rs: Row[]) => {
-      const all = paint($.ui.resolve(e), rs, cols, ring, e.props.isFocused !== false)
+    const drawn = (key: string, page: Row[]) => {
+      const { all, rs } = fitted($.ui.resolve(e), page, cols, ring, e.props.isFocused !== false, e.props.scroll?.offset ?? 0, rows)
       for (let i = rs.reduce((n, r) => n + rowH(r), 0); i < rows; i++) all.push(<Box key={`f${i}`} width={cols} height={1}><Text> </Text></Box>)
       // what held the focus is gone (a field that was saved): it goes to rest, unless something new takes it first
       KEYS = keysIn(rs)
@@ -471,6 +473,12 @@ export const register: Register = on => {
     const where = await read($, screen), doing = await read($, busy), said = await read($, serverError)
     appOn = false
     animOn = where === 'login'
+
+    // above the prompt, not beside the chat: before anything else, the way to the side (unless they want it here)
+    if (e.surface === 'terminal' && e.props.placement === 'inline') {
+      const { dock } = await read($, appAtom)
+      if (dock !== 'no') return drawn('page-side', sidePage(cols, rows, { narrow: e.viewport?.isFullscreen === true || (e.viewport?.columns ?? 110) < 110, dock }, () => moveToSide($, CWD), () => stayHere($)))
+    }
 
     if (where === 'login') await read($, fast)
     const link = where === 'login' ? await read($, signin) : null

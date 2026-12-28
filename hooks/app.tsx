@@ -86,7 +86,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AWAY.clear(); UPLOADS.clear(); OWED.clear(); await update($, app, () => APP0) }
+export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AWAY.clear(); UPLOADS.clear(); OWED.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -361,11 +361,31 @@ const sid = (sc: string) => {
 // what 3rdI puts in the chat box opens with [3rdI], so the agent knows where it came from, and ends with a
 // line of ===, under which the person writes their own words (an answer, more to go on)
 // [3rdI unblock], [3rdI discuss], [3rdI purpose] and [3rdI task] each load their own skill; feeds and sources are plain [3rdI]
-// what FIX asks the agent: turn on Claude Code's fullscreen layout, where 3rdI docks on the right
-const DOCK_PROMPT = `3rdI opens above my prompt instead of docked on the right, because Claude Code is not in fullscreen mode. Fix it:
-1. Add \`export CLAUDE_CODE_NO_FLICKER=1\` to my shell's startup file (~/.zshrc for zsh, ~/.bashrc for bash), unless it is already there. Change nothing else in the file.
-2. Tell me to quit Claude Code and start it again in a new terminal window, then run /3rdI.
-3. Tell me the window must be at least 110 columns wide for 3rdI to dock on the right.`
+// what the agent is asked when Claude Code would not move 3rdI to the side by itself (moveToSide)
+const DOCK_PROMPT = (why: string) => `[3rdI] 3rdI opens above my prompt, and I want it docked on the right. 3rdI ran /tui fullscreen for me and it did not work${why ? `: "${why}"` : ''}.
+Find out why and do what you can yourself: the "tui" setting, CLAUDE_CODE_NO_FLICKER or CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN in my environment, tmux, or a fullscreen start that failed before. Change nothing else. Then tell me what is left for me to do, in as few words as possible: usually to restart Claude Code and type /3rdI.`
+/** MOVE IT: Claude Code's own /tui fullscreen, which restarts it in place with the conversation kept, and stays on. 3rdI
+ *  opens itself again after the restart (`dock.reopen`, read at session.start). Still here after that, it did not work */
+export async function moveToSide($: Api, cwd: string) {
+  if ((await read($, app)).dock === 'moving') return
+  await set($, { dock: 'moving' })
+  await $.store.set('dock.reopen', { at: Date.now(), cwd })
+  let why = ''
+  try { const x = await $.command.run({ command: 'tui', args: 'fullscreen' }); why = x && 'text' in x && typeof x.text === 'string' ? x.text : '' } catch (x) { why = x instanceof Error ? x.message : String(x) }
+  await $.clock.sleep(6000)
+  await $.store.delete('dock.reopen')
+  await set($, { dock: 'failed' })
+  await $.prompt.submit({ text: DOCK_PROMPT(why.replace(/\s+/g, ' ').trim().slice(0, 300)) })
+}
+/** after MOVE IT's restart: true once, for the session it restarted */
+export async function movedToSide($: Api, cwd: string): Promise<boolean> {
+  const x = await $.store.get('dock.reopen') as { at?: number; cwd?: string } | undefined
+  if (!x || x.cwd !== cwd) return false
+  await $.store.delete('dock.reopen')
+  return Date.now() - (x.at ?? 0) < 3 * 60_000
+}
+/** NOT NOW: 3rdI stays above the prompt, and does not ask again */
+export async function stayHere($: Api) { await $.store.set('dock.dismissed', true); await set($, { dock: 'no' }) }
 function fillChat($: Api, o: { text: string; act?: 'unblock' | 'discuss' | 'purpose' | 'task' | 'setup' }) { return $.prompt.fill({ text: `[3rdI${o.act ? ` ${o.act}` : ''}] ${o.text}\n===\n` }) }
 // ---- rows of segments
 // a colour moved part of the way to white: a tasked cell's ground, lit
@@ -3620,21 +3640,6 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...ptext("Your plan opens many new features, built on Headwaters' causal tools for AI.", inner - 2, K.bright).map((r): Row => [...sp(1), ...r]),
       ...ptext('Tap CHAT: your agent will show you what they do, and set them up with you.', inner - 2, K.text).map((r): Row => [...sp(1), ...r])], K.wait))
   }
-  // not in fullscreen: 3rdI sits above the prompt. FIX hands the agent the change; it takes a restart
-  if (a.dock) {
-    const inner = panelW(C, 'content') - 2
-    const say = a.dock === 'fixing'
-      ? 'Your agent is adding it. Then quit Claude Code and start it again in a new terminal window, and run /3rdI: it docks on the right when the window is at least 110 columns wide.'
-      : '3rdI docks on the right when Claude Code runs in fullscreen, which is off here. FIX asks your agent to turn it on for you; it takes a restart.'
-    const btns: Row = a.dock === 'fixing' ? [] : [...muted('dock-dismiss', 'Dismiss', async () => { await $.store.set('dock.dismissed', true); await set($, { dock: null }) }), ...sp(2),
-      ...btn('dock-fix', 'Fix', true, async () => {
-        await set($, { dock: 'fixing' })
-        await $.prompt.submit({ text: DOCK_PROMPT })
-      })]
-    const close = a.dock === 'fixing' ? xBtn('dock-close', async () => { await set($, { dock: null }) }) : undefined
-    out.push([], ...panel(C, 'content', [[], ...ptext(say, inner - 2, K.text).map(r => [...sp(1), ...r]), ...(btns.length ? [[], pbtns([], btns, inner)] : [])],
-      K.line, g(' FULLSCREEN ', K.bright, true), close))
-  }
   // the repository this session is in, offered to a goal once
   if (a.repo) {
     const inner = panelW(C, 'content') - 2
@@ -4209,7 +4214,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const n1 = held ? undefined : firsts[0] ?? e
     AT_BOTTOM.id = n1?.id ?? null
     const note = homeNote({ e: n1, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
-      reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, looking: seeking(a), begun,
+      reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, mapping: FLIGHT?.goal === true || BUILDS.length > 0, looking: seeking(a), begun,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(note, C) : []
     const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
@@ -6530,6 +6535,41 @@ const paintOnce = (ui: any, rows: Row[], cols: number, ring: string | null, focu
   const kids = paint(ui, rows, cols, ring, focused)
   PAINTED.set(rows, { box: ui.Box, kids })
   return kids
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// Claude Code refuses a pane of more than 20,000 pieces, and then the whole pane is gone. A page near that (a wide
+// window, many faces) is drawn with less: first only what is near the part that shows, then the clouds in one shade, then
+// without what lights up together
+const MOST = 17_000
+const pieces = (n: unknown): number => n == null || typeof n === 'boolean' ? 0 : typeof n !== 'object' ? 1
+  : Array.isArray(n) ? n.reduce((s: number, x) => s + pieces(x), 0) : 1 + pieces((n as { children?: unknown }).children ?? (n as { props?: { children?: unknown } }).props?.children)
+const plainer = (r: Row, how: number): Row => {
+  const out: Row = []
+  for (const s0 of r) {
+    const plain = !s0.k && !s0.input && !s0.raster && !s0.block, dots = plain && !s0.bg && /^[\u2800-\u28ff ]+$/.test(s0.t)
+    const s: Sg = how > 1 ? { ...s0, follow: undefined, scope: undefined, ...(dots ? { fg: K.dark } : {}) } : dots && !s0.follow ? { ...s0, fg: K.dark } : s0
+    const last = out[out.length - 1]
+    if (dots && !s.follow && last && last.fg === s.fg && !last.bg && !last.k && !last.follow && !last.input && !last.raster && !last.block && !last.b && !s.b) out[out.length - 1] = { ...last, t: last.t + s.t }
+    else out.push(s)
+  }
+  return out
+}
+/** the rows within three windows of what shows; the others keep their height and are empty (a scroll draws the page again) */
+const nearby = (rows: Row[], offset: number, seen: number): Row[] => {
+  let y = 0
+  return rows.map((r): Row => {
+    const h = rowH(r), at = y
+    y += h
+    return at + h > offset - 3 * seen && at < offset + 4 * seen ? r : h > 1 ? [{ t: '', block: { w: 1, rows: Array.from({ length: h }, (): Row => []) } }] : []
+  })
+}
+/** a page as the pane takes it: whole, or if that is too much, what is near the part that shows; and the rows drawn */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const fitted = (ui: any, rows: Row[], cols: number, ring: string | null, paneFocused: boolean, offset: number, seen: number) => {
+  let rs = rows, all = paint(ui, rs, cols, ring, paneFocused)
+  if (pieces(all) > MOST) all = paint(ui, rs = nearby(rows, offset, seen), cols, ring, paneFocused)
+  for (let how = 1; how < 3 && pieces(all) > MOST; how++) all = paint(ui, rs.map(r => plainer(r, how)), cols, ring, paneFocused)
+  return { all, rs }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = null, paneFocused = true) => {

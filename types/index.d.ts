@@ -181,8 +181,8 @@ export type App = {
   addFilter?: string
   // updates (hooks/update.ts): the installed and newest CLI and 3rdI, when they were last checked, the update
   // running, and the versions whose banner was put away with Later
-  /** 3rdI opened above the prompt (Claude Code not in fullscreen): the notice offering to fix it */
-  dock?: 'ask' | 'fixing' | null
+  /** 3rdI opened above the prompt: its move to the side is under way or did not work, or the person wants it where it is */
+  dock?: 'moving' | 'failed' | 'no' | null
   /** the repository this session is in, offered to a goal until answered */
   repo?: { slug: string; dir: string } | null
   /** GitHub, one feed for each repository (github:<owner>/<repo>): what this machine lacks to read it, and the
