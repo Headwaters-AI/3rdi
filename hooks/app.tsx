@@ -25,7 +25,7 @@ export type Ctx = { logout: () => Promise<void>; focus: (key: string) => Promise
 export const K = {
   bg: '#1c262a', text: '#a4a8aa', bright: '#dfe1e1', dim: '#82888a', dark: '#60676a', accent: '#c9d7dc', ink: '#1c262a',
   btn: '#334248', line: '#40494c', rule: '#354044', field: '#2a383e', wait: '#c8ff37', alert: '#e08a76', white: '#eef1f2',
-  share: '#7f9cf5', face: '#534c4c', bloom: '#b08d7a', faceText: '#cbc8c7', prog: '#56676e', track: '#323d42',
+  share: '#7f9cf5', face: '#534c4c', bloom: '#b08d7a', faceText: '#cbc8c7', prog: '#56676e', track: '#323d42', off: '#212c31',
   feedLine: '#5e6a6e',
 }
 export const TASKS = ['#8fc1a9', '#9a8fd1', '#b77a9c', '#c3a9d9', '#a9c48a', '#d9a86c']
@@ -305,6 +305,8 @@ export const atWork = (n: number, tick: number): Row => g(`${Math.floor(tick / 2
 export const agentBtn = (key: string, label: string, on: () => unknown): Row => btn(key, `${AGENT} ${label}`, false, on, label)
 // UNBLOCK drafts a message to the agent, so it has the ghost too, on the blocked yellow
 const unblockBtn = (key: string, on: () => unknown, name = 'Unblock'): Row => btn(key, `${AGENT} Unblock`, false, on, name, false, K.ink, K.wait)
+/** a button that can do nothing now: darker than a dim one, which can still be pressed */
+export const offBtn = (label: string): Row => g(` ${label.toUpperCase()} `, K.dark, true, K.off)
 export const muted = (key: string, label: string, on: () => unknown): Row => [{ t: ` ${label.toUpperCase()} `, fg: K.dim, bg: K.field, b: true, k: key, on, name: label }]
 const link = (key: string, t: string, fg: string, on: () => unknown, b = false): Row => [{ t, fg, b, k: key, on, name: t.trim() }]
 // what a premise names: #things and @owner~faces, as the server reads them (utils/mentions.py)
@@ -3627,9 +3629,10 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // the row over a map: zoom out, in, fit, then the arrows, then what to do with it. What can do nothing now is dim
   type Press = false | (() => unknown)
   const mapRow = (w: number, lead: number, id: string, p: { out: Press; in: Press; fit: Press; left: Press; up: Press; down: Press; right: Press }, acts: Row, end = 2): Row => {
-    const b = (k: string, t: string, on: Press, name?: string): Row => on ? btn(`${id}${k}`, t, false, on, name) : g(` ${t.toUpperCase()} `, K.dark, true, K.track)
-    return right([...sp(lead), ...b('zoom-out', '−', p.out, 'Zoom out'), ...sp(1), ...b('zoom-in', '+', p.in, 'Zoom in'), ...sp(1), ...b('zoom-fit', 'Fit', p.fit), ...sp(3),
-      ...b('pan-l', '←', p.left, 'Move the map left'), ...sp(1), ...b('pan-u', '↑', p.up, 'Move the map up'), ...sp(1), ...b('pan-d', '↓', p.down, 'Move the map down'), ...sp(1), ...b('pan-r', '→', p.right, 'Move the map right')], [...acts, ...sp(end)], w)
+    const b = (k: string, t: string, on: Press, name?: string): Row => on ? btn(`${id}${k}`, t, false, on, name) : offBtn(t)
+    // the arrows come with somewhere to go, all four, so none moves as one end is reached
+    const arrows = p.left || p.up || p.down || p.right ? [...sp(3), ...b('pan-l', '←', p.left, 'Move the map left'), ...sp(1), ...b('pan-u', '↑', p.up, 'Move the map up'), ...sp(1), ...b('pan-d', '↓', p.down, 'Move the map down'), ...sp(1), ...b('pan-r', '→', p.right, 'Move the map right')] : []
+    return right([...sp(lead), ...b('zoom-out', '−', p.out, 'Zoom out'), ...sp(1), ...b('zoom-in', '+', p.in, 'Zoom in'), ...sp(1), ...b('zoom-fit', 'Fit', p.fit), ...arrows], [...acts, ...sp(end)], w)
   }
   // the map of a purpose's goals. Only whole goals answer the pointer: a goal lights as one, its name shows in place
   // of what the caller drew for it (see `reveals`), and pressing it opens it
@@ -3675,7 +3678,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }
     if (named) for (const l of wrap(x.key, w - 2 * lead)) rows.push([...sp(lead), ...g(l, K.bright, true)])
     if (x.description) for (const l of wrap(x.description, w - 2 * lead)) rows.push([...sp(lead), ...g(l, K.dim)])
-    rows.push([], right([], [...btn('view-goals', '◔ View', false, () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-purpose', 'Chat', talk), ...sp(lead)], w), [])
+    rows.push([], right([], [...muted('view-goals', '◔ View', () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-purpose', 'Chat', talk), ...sp(lead)], w), [])
     rows.push(...goalsMap(x, w, lead), [], [], ...legend(w, (x.goals ?? []).map(y => ({ scope: goalScope(y), mark: g('■ ', y.achieved ? K.white : K.dark), name: y.key }))))
     return rows
   }
@@ -3746,7 +3749,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const feeds = raw.map((r, i) => syncs.has(on[i]!.feed) ? wetBtn(r) : bad(on[i]!) ? badBtn(r) : r)
     const flip = (label: string, name: string) => quiet('home-feeds', label, name, async () => { await set($, { homeFeeds: !a.homeFeeds }) })
     // ↺ syncs them all now; it rests while each is being read
-    const able = a.feeds.filter(canSync), again: Row[] = !live.length || !on.length ? [] : [able.length ? quiet('home-sync-all', '↺', 'Sync all feeds now', async () => { await Promise.all(able.map(f => syncNow($, c, f.feed).catch(() => undefined))) }) : g(' ↺ ', K.dark, true, K.field)]
+    const able = a.feeds.filter(canSync), again: Row[] = !live.length || !on.length ? [] : [able.length ? quiet('home-sync-all', '↺', 'Sync all feeds now', async () => { await Promise.all(able.map(f => syncNow($, c, f.feed).catch(() => undefined))) }) : offBtn('↺')]
     // as many as fit on one row, a short status beside them; the rest is behind ..., which shows them all on as many
     // rows as they need, and is then ...LESS, after the last one
     const room = C - 2, wide = (xs: Row[]) => xs.reduce((w, x) => w + width(x) + 1, -1), beside = len(status) && len(status) <= 28 ? len(status) + 2 : 0
@@ -3877,7 +3880,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       // the map's own row stands above the feeds, so what falls from them falls on the map
       out.splice(top, 0, [], mapRow(W, 1, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
         left: map.w > W && v.x > 0 && move(-dx, 0), up: map.h > H && v.y > 0 && move(0, -dy), down: map.h > H && v.y < map.h - H && move(0, dy), right: map.w > W && v.x < map.w - W && move(dx, 0) },
-        [...(W < 60 ? [] : work), ...btn('home-view', '◔ View', false, () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)], 1))
+        [...(W < 60 ? [] : work), ...muted('home-view', '◔ View', () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)], 1))
       const seen = new Map<string, { y: GoalInfo; n: string }>(), lights = new Map<GoalInfo, (n: string) => string>()
       const now0 = windowOf(map, W, H, v), view = `${W}:${H}:${z0}:${JSON.stringify(a.homeAt ?? null)}`
       if (REDO && !REDO.saved) REDO.was = { cells: now0, view, corner: cornerOf(map, W, H, v) }
@@ -4046,7 +4049,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const ownGoal = (w: number): Row[] => {
     const inner = w - 2, gk = 'home-goal', add = goalAdder('me', gk)
     const talk = async () => { const f = await fillChat($, { text: 'I want to put my first goal on my map, one big thing I want to be true and stay true. Help me find it and word it, then add it to my ~me face\'s state.', act: 'discuss' }); if (!f.isFilled) $.ui.toast('Could not reach the chat box') }
-    return box([pbtns(g(' CREATE GOAL', K.wait, true), a.busy ? g(` ${a.busy}`, K.dim) : [...agentBtn('home-goal-chat', 'Chat', talk), ...sp(1), ...(a.goalTyped ? btn('home-goal-add', 'Add', false, add, 'Add', false, K.ink, K.wait) : g(' ADD ', K.dark, true, K.field))], inner), [],
+    return box([pbtns(g(' CREATE GOAL', K.wait, true), a.busy ? g(` ${a.busy}`, K.dim) : [...agentBtn('home-goal-chat', 'Chat', talk), ...sp(1), ...(a.goalTyped ? btn('home-goal-add', 'Add', false, add, 'Add', false, K.ink, K.wait) : offBtn('ADD'))], inner), [],
       ...ptext('What do you want to be true?', inner, K.bright, true), [], [...sp(1), ...field(gk, '', inner - 3, async v => { DRAFT.set(gk, v); return add() }, 'My home is a calm place', true, undefined, 120)], [],
       ...ptext('Write it as if it were already true. CHAT if you would rather talk it over.', inner, K.dim)], w, K.wait)
   }
@@ -4111,7 +4114,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const inner = panelW(w, 'content') - 2, gk = 'new-goal', add = goalAdder(owner, gk)
       const box: Row[] = [[], ...ptext('What do you want to be true, and stay true? Write it in a single line below, like “our home is a calm place”.', inner - 2, K.text).map(r => [...sp(1), ...r]), [],
         [...sp(2), ...field(gk, '', inner - 4, async v => { DRAFT.set(gk, v); return add() }, 'the goal', true, undefined, 120)], [],
-        pbtns(a.busy ? g(` ${a.busy}`, K.dim) : [], a.busy ? [] : a.goalTyped ? btn('goal-add', 'Add', true, add) : g(' ADD ', K.dark, true, K.field), inner)]
+        pbtns(a.busy ? g(` ${a.busy}`, K.dim) : [], a.busy ? [] : a.goalTyped ? btn('goal-add', 'Add', true, add) : offBtn('ADD'), inner)]
       rows.push([], ...panel(w, 'content', box, K.line, g(' ADD GOAL ', K.bright, true), xBtn('goal-close', async () => { DRAFT.delete(gk); await set($, { addGoal: false, goalTyped: false }) })))
       if (filtRow.length) rows.push([], right([], filtRow, w))
     }
@@ -4309,8 +4312,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const unPub = what === 'face' ? ['face:unpublish', sh.alias] : ['state:publish', '--state-id', sh.sid!, '--off', '--yes']
       // while a publish waits on CONFIRM, the box's other buttons are dim and do nothing
       const held = !!sh.confirm && sh.confirm !== what
-      const dimmed = (label: string): Row => g(` ${label.toUpperCase()} `, K.dark, true, K.field)
-      const pub = held ? dimmed(p.published ? 'Unpublish' : 'Publish') : p.published ? muted(`unpub-${what}`, 'Unpublish', () => shareAct($, c, unPub, 'Unpublishing…'))
+      const pub = held ? offBtn(p.published ? 'Unpublish' : 'Publish') : p.published ? muted(`unpub-${what}`, 'Unpublish', () => shareAct($, c, unPub, 'Unpublishing…'))
         : sh.confirm === what
           ? [...muted(`pub-cancel-${what}`, 'Cancel', async () => { await set($, { share: { ...sh, confirm: null } }) }), ...sp(2), ...btn(`pub-yes-${what}`, 'Confirm publish', false, () => shareAct($, c, doPub, 'Publishing…'), undefined, false, K.ink, K.share)]
           : btn(`pub-${what}`, 'Publish', false, async () => { await set($, { share: { ...sh, confirm: what } }) }, undefined, false, K.ink, K.share)
@@ -4480,7 +4482,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         return spawnToTeam($, c, y, pick.to.slice(5))
       }
       if (!going) pr.push([], pbtns([], [...muted(`spawn-cancel-${ek}`, 'Cancel', async () => { await set($, { spawnPick: null }) }), ...sp(2),
-        ...(pick.to ? btn(`spawn-go-${ek}`, 'Confirm', false, go, undefined, false, K.ink, K.wait) : g(' CONFIRM ', K.dark, true, K.field))], inner))
+        ...(pick.to ? btn(`spawn-go-${ek}`, 'Confirm', false, go, undefined, false, K.ink, K.wait) : offBtn('CONFIRM'))], inner))
       pr.push(...working(inner))
       pickRows.push(...pr)
     }
@@ -4541,7 +4543,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const by = (dx: number, dy: number) => () => view(v => ({ ...v, x: v.x + dx, y: v.y + dy })), px = Math.ceil(mw / 4), py = Math.ceil(mh / 4)
     out.push([], mapRow(VW, 3, '', { out: panning && (() => zoomTo(zm.z / 1.5)), in: zm.z < 4 && (() => zoomTo(zm.z * 1.5)), fit: panning && (() => view(() => ({ z: 1, x: 0, y: 0 }))),
       left: panning && zm.x > 0 && by(-px, 0), up: panning && zm.y > 0 && by(0, -py), down: panning && zm.y < ZH - mh && by(0, py), right: panning && zm.x < ZW - mw && by(px, 0) },
-      [...btn('view-goal', '◔ View', false, () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-goal', 'Chat', () => talkGoal(x))]))
+      [...muted('view-goal', '◔ View', () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-goal', 'Chat', () => talkGoal(x))]))
     out.push([])
     const drawn = drawBlocks(x.nodes, ZW, ZH, { selected: a.selected, window: { x0: zm.x, y0: zm.y, w: mw, h: mh }, tick }).lines
     // zoomed in, the view is the window as it stands; at fit, empty rows above and below are trimmed
@@ -4908,7 +4910,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // always a button, dim and doing nothing until there is something to save: a button that appeared or went
     // away while the person typed (on the first letter, or deleting the last) changed the pane's focus ring
     // under the field, and the keyboard went to the chat
-    const saveBtn = ready ? btn('src-act', saveName, true, save) : btn('src-act', saveName, false, () => undefined).map(x => ({ ...x, fg: K.dark, bg: K.field }))
+    const saveBtn = ready ? btn('src-act', saveName, true, save) : btn('src-act', saveName, false, () => undefined).map(x => ({ ...x, fg: K.dark, bg: K.off }))
     // Discuss and Save are one button that changes its word, so the ring keeps the same set of elements
     const btns = ask ? [] : [...(dirty ? saveBtn : agentBtn('src-act', 'Chat', discuss)), ...sp(2), ...xBtn('src-close', close), ...sp(3)]
     const tw = Math.max(12, C - 3 - width(lead) - width(btns) - 1)
@@ -5061,7 +5063,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ? [...muted('delete-all', '✕ Delete all', async () => { await set($, { confirmDeleteAll: true }) }), ...sp(2), ...btn('compile-all', '↑ Compile all', true, async () => { for (const s of open) await compile($, c, s) })]
       : []
     // a locked face shows ADD SOURCE drawn dim, pressing nothing, and says why
-    const add = withAdd && !a.addSource && a.face?.locked ? [...g(' ADD SOURCE ', K.dark, true, K.field), ...g('  Unlock this face to add sources', K.dim)]
+    const add = withAdd && !a.addSource && a.face?.locked ? [...offBtn('ADD SOURCE'), ...g('  Unlock this face to add sources', K.dim)]
       : withAdd && !a.addSource ? btn('add-source', 'Add source', false, async () => { await set($, { addSource: { step: 1, medium: null, type: null, perspective: null, title: '', path: '', from: null, content: null, msgs: [], compile: null, busy: null } }); await loadMedia($); await set($, {}) }) : []
     // while ADD SOURCE is open its box takes this row's place, so it opens where + Add source was
     if ((open.length || withAdd) && !(withAdd && a.addSource)) out.push([], right([...sp(3), ...add], all.length ? [...all, ...sp(3)] : [], C))
@@ -5136,7 +5138,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const go = (compile: 'now' | 'later') => async () => { await set($, { addSource: { ...x, compile } }); await addSource($, c) }
       const last = x.step === 6
         ? (ok ? [...btn('src-later', 'Compile later', false, go('later')), ...sp(2), ...btn('src-next', '↑ Compile now', true, go('now'))] : [])
-        : ok ? btn('src-next', 'Next', true, next) : g(' NEXT ', K.dark, true, K.field)
+        : ok ? btn('src-next', 'Next', true, next) : offBtn('NEXT')
       rows.push(pbtns(x.busy ? g(` ${x.busy}`, K.dim) : [], [...(x.busy ? [] : back), ...last], inner))
       out.push([], ...panel(C, 'content', rows, K.line, g(` ADD SOURCE ${rp('■', x.step)}${rp('□', 6 - x.step)} `, K.bright, true), xBtn('src-close', async () => { await set($, { addSource: null }) })))
       // what stood to the right of + Add source moves below the box
@@ -5202,7 +5204,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // every answer is required: until all three are in, NEXT is dim text the cursor cannot reach
     return askPage('Your agents work for you. Tell them who you are.', [field('Name', 'name', 'Ada Ruiz'), [], field('Age', 'age', '34'), [], field('Gender', 'gender', 'woman'), [],
       ...(a.error ? wrap(a.error, 50).map(t => g(t, K.alert)) : [[]]), [],
-      a.busy ? g(` ${a.busy} `, K.dim) : order.every(k => a.about[k].trim()) ? btn('about-continue', '  Next  ', false, next, 'Next', false, K.ink, K.wait) : g('   NEXT   ', K.dark, true, K.field)], cols, paneRows)
+      a.busy ? g(` ${a.busy} `, K.dim) : order.every(k => a.about[k].trim()) ? btn('about-continue', '  Next  ', false, next, 'Next', false, K.ink, K.wait) : offBtn('  NEXT  ')], cols, paneRows)
   }
   // a page whose box sits in the middle, its one line at the foot
   const centered = (box: Row[], words: string) => {
@@ -5784,7 +5786,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         }, 'Joining…')
         inner.push([...sp(2), ...muted(`team-decline-${t.id}`, 'Decline', () => tact(t.id, () => teamUninvite($, c, t.id, t.invite?.id ?? ''), 'Declining…')), ...sp(2),
           ...(picked.length ? btn(`team-join-go-${t.id}`, `Join with ${picked.length} face${picked.length === 1 ? '' : 's'}`, false, join, undefined, false, K.ink, K.wait)
-            : g(' JOIN ', K.dark, true, K.field))], [])
+            : offBtn('JOIN'))], [])
         if (me?.busy) inner.push([...sp(2), ...g(`◷ ${me.busy}`, K.dim)], [])
         if (me?.error) inner.push(...ptext(me.error, C - 8, K.alert).map(r => [...sp(2), ...r]), [])
         out.push([], ...panel(C, 'screen', inner, K.wait, g(` ${t.name.toUpperCase()} · INVITED `, K.wait, true)))
