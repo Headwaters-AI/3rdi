@@ -288,19 +288,19 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
     return row
   })
 }
-// what a feed can be: mail, messages, time, code, notes, money, design, work chat, files
-const SHOWN = ['GMAIL', 'SIGNAL', 'CALENDAR', 'GITHUB ISSUES', 'NOTION', 'STRIPE', 'FIGMA', 'SLACK', 'GOOGLE DRIVE']
-/** our name and example feeds, as Home's own top line shows them: nothing here can be pressed yet */
-export const exampleLine = (w: number, tick = 0, at = Infinity, now?: number, h = 0, again?: () => unknown): Row[] => {
+// what a feed can be: mail, code, work chat, notes, design, files, messages, money. Short names, so many fit
+const SHOWN = ['GMAIL', 'GITHUB', 'SLACK', 'NOTES', 'FIGMA', 'DRIVE', 'SIGNAL', 'NOTION', 'STRIPE', 'LINEAR']
+/** our name and example feeds, as Home's own top line shows them: of these only ↺ and ABOUT can be pressed */
+export const exampleLine = (about: Row, w: number, tick = 0, at = Infinity, now?: number, h = 0, again?: () => unknown): Row[] => {
   // the agents of the goals that stand, and the ghosts on their way to build one
   const plan = at < Infinity && h > 1 ? planOf(w, h, at) : null, going = !!plan && at < plan.end
   const work = !plan || !going ? nodesOf(LAST, 'work').filter(n => n.sprite).length
     : plan.trips.filter(t => at >= t.at[0]! && at < t.at[t.at.length - 1]!).length + (plan.rounds[LAST]?.jobs.filter(j => at >= j.to).length ?? 0)
   const wets = going ? [0, 3, 5].map(k => k + 2 * Math.floor(at / 2100)) : []
-  const end = [...g(going ? 'syncing 3' : 'in 4m', K.dim), ...sp(3), ...(work ? atWork(work, tick) : sp(3))]
+  const end = [...about, ...sp(2), ...g(going ? 'syncing 3' : 'in 4m', K.dim), ...sp(2), ...(work ? atWork(work, tick) : sp(3))]
   const row: Row = [...sp(2), ...g('∴ 3rdI', K.bright, true), ...sp(2)]
   // room for the longest it says at the right, so the feeds stay as they are when the sync ends
-  const room = w - 3 - 16 - 4, places: { id: string; x: number; w: number }[] = []
+  const room = w - 2 - (width(about) + 2 + 'syncing 3'.length + 2 + 3) - 2 - 3, places: { id: string; x: number; w: number }[] = []
   for (const f of SHOWN) { if (width(row) + f.length + 3 > room) break; places.push({ id: `open:${f}`, x: width(row), w: f.length + 2 }); row.push(...g(` ${f} `, K.dim, true, K.field), ...sp(1)) }
   // three at a time rain, each lit as a feed that syncs is
   const from = places.length ? places.filter((_, i) => wets.some(k => k % places.length === i)) : []
@@ -335,10 +335,10 @@ export const TAGLINE = ['Give your agents', 'causal reasoning, taste, judgment.'
 /** the lines under the first screen's map: the tagline, a message, the buttons, and the space around them */
 const FOOT = TAGLINE.length + 4
 /** a set-up box in the middle of the grown map, whose goals stay where the first screen has them */
-export const askPage = (title: string, body: Row[], cols: number, rows: number, close: Row = []): Row[] => {
+export const askPage = (about: Row, title: string, body: Row[], cols: number, rows: number, close: Row = []): Row[] => {
   const w = Math.min(cols - 2, 58), box = askBox(title, body.map(r => mid(r, w - 2)), w, close)
   const seen = Math.max(0, rows - 1 - FOOT), at = soFar()
-  return over([...exampleLine(cols, 0, at, undefined, seen), ...grownMap(cols, Math.max(0, rows - 1), 0, seen, at)], box, Math.floor((cols - w) / 2), Math.max(1, Math.floor((rows - box.length) / 2)), cols)
+  return over([...exampleLine(about, cols, 0, at, undefined, seen), ...grownMap(cols, Math.max(0, rows - 1), 0, seen, at)], box, Math.floor((cols - w) / 2), Math.max(1, Math.floor((rows - box.length) / 2)), cols)
 }
 const cut = (t: string, w: number) => t.length > w ? `${t.slice(0, Math.max(0, w - 1))}…` : t
 /** a login's link and what to do with it, in as many lines as the tagline has */
@@ -346,13 +346,13 @@ const loginLines = (link: string, cols: number): Row[] => [[],
   g(cols < 58 ? 'Open this link in your browser.' : 'Open this link in the browser you use for Headwaters.', K.white, true),
   g(cut(link, Math.min(54, cols - 4)), K.dim)]
 /** the first screen: the map, the tagline, LOGIN and SIGN UP, or a login's link and what to do with it */
-export const welcomePage = (cols: number, rows: number, tick: number, buttons: Row, said: string | null, at = Infinity, now?: number, again?: () => unknown, link?: string | null): Row[] => {
+export const welcomePage = (about: Row, cols: number, rows: number, tick: number, buttons: Row, said: string | null, at = Infinity, now?: number, again?: () => unknown, link?: string | null): Row[] => {
   // while a login waits, the tagline's place says what to do with its link; the map stays where it is
   const says = link ? loginLines(link, cols) : TAGLINE.map(t => g(t, K.wait, true))
   const under = said ? g(said, K.alert) : []
   const foot: Row[] = [[], ...says.map(l => mid(l, cols)), mid(under, cols), mid(buttons, cols), []]
   const h = Math.max(0, rows - 1 - FOOT)
-  return [...exampleLine(cols, tick, at, now, h, again), ...grownMap(cols, h, tick, h, at, now), ...foot]
+  return [...exampleLine(about, cols, tick, at, now, h, again), ...grownMap(cols, h, tick, h, at, now), ...foot]
 }
 /** the one line 3rdI speaks on, at the foot of a page */
 export const noteLines = (text: string, w: number): Row[] => evenly(text, Math.min(104, w - 4)).map(l => mid(g(l, K.accent), w))

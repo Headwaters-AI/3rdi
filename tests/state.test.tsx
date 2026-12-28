@@ -16,7 +16,10 @@ test('the first screen: a grown map fills its room, and its line keeps ... when 
     expect(m.join('').trim().length > 40).toBe(true)
   }
   // ↺ plays the opening again, and stands after the feeds that fit
-  for (const w of [70, 110, 160]) { const l = words(exampleLine(w))[0]!; expect([l.includes(' ... '), l.indexOf(' ↺ ') > l.indexOf(' GMAIL '), [...l].length <= w]).toEqual([false, true, true]) }
+  // ABOUT stands left of the time, and as many feeds as fit: five in a pane of 83 columns
+  const line83 = words(exampleLine([{ t: ' ⏵ ABOUT ' }] as any, 83))[0]!
+  expect([line83.indexOf('ABOUT') < line83.indexOf('in 4m'), ['GMAIL', 'GITHUB', 'SLACK', 'NOTES', 'FIGMA'].every(f => line83.includes(` ${f} `)), line83.includes('ISSUES')]).toEqual([true, true, false])
+  for (const w of [70, 110, 160]) { const l = words(exampleLine([{ t: ' ⏵ ABOUT ' }] as any, w))[0]!; expect([l.includes(' ... '), l.indexOf(' ↺ ') > l.indexOf(' GMAIL '), [...l].length <= w]).toEqual([false, true, true]) }
 })
 test("Home's one line follows what happened, and is quiet once the map has grown", () => {
   const n: Now = { live: 0, found: 0, rejected: 0, failed: null, reading: null, from: 'Gmail', work: 0, looking: true, begun: false, compiling: false, working: null }

@@ -198,11 +198,16 @@ test('ABOUT stands left of JOIN; its film takes the place of the page under the 
   // ✕ goes back to JOIN
   await spans(film).find(q => q.k === 'about-close')!.on()
   expect([y.w.a.page, text(await page())]).toEqual(['join', jt])
-  // not before the first goal, and not once joined
+  // on every page, whoever it is: before the first goal, once joined, on My Account, choosing a feed, and who you are
   const none = { ...face(), goals: face().goals.map((g: any) => ({ ...g, proposed: true })) }
-  for (const o of [{ faces: [none], film: true }, { free: false, working: {}, film: true }]) {
-    const s = (await see(at(o))).s
-    expect(s.some(q => ['about-film', 'about-close'].includes(q.k))).toBe(false)
+  for (const o of [{ faces: [none] }, { free: false, working: {} }, { free: false, working: {}, page: 'account' }, { page: 'account' }, { stage: 1, page: 'feeds', addFeed: true }, { stage: 0, page: 'about' }]) for (const cols of [80, 108]) {
+    const z = world(at(o)), d = async () => await draw(z.$, {} as any, cols, 'ada', 0, 48), rows = await d(), b = rows[0]!.find((q: any) => q.k === 'about-film') as any
+    expect([o, !!b, Math.max(...text(rows).map(l => [...l].length)) <= cols]).toEqual([o, true, true])
+    await b.on()
+    const open = await d()
+    expect([text(open).some(l => l.includes('╔═ ABOUT')), text(open)[0]]).toEqual([true, text(rows)[0]])
+    await spans(open).find(q => q.k === 'about-close')!.on()
+    expect(text(await d())).toEqual(text(rows))
   }
 })
 
