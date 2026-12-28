@@ -3954,16 +3954,22 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       mapTop = out.length
       out.push(...drawn.slice(0, shown), ...Array.from({ length: GROUND }, (_, i) => sky(0, shown + i, W)))
       // as many lines as the note has, and the blank one after it
-      const most = slot.length + (box1.length ? 1 : 0), says = (text: string, mark: Row): Row[] => {
+      const most = slot.length + (box1.length ? 1 : 0), says = (text: string, mark: Row): Row[][] => {
         const key = JSON.stringify([W, most, slot.length, text, mark, K.bright]), had = SAID.get(key)
         if (had) return had
         const ls = wrap(text, Math.min(104, W - 8)), cut = ls.length > most ? [...ls.slice(0, most - 1), clip(ls.slice(most - 1).join(' '), Math.min(104, W - 8))] : ls
-        const made = Array.from({ length: Math.max(slot.length, cut.length) }, (_, i) => cut[i] === undefined ? [] : mid([...(i ? [] : mark), ...g(cut[i]!, K.bright, true)], W))
+        const made = Array.from({ length: Math.max(slot.length, cut.length) }, (_, i) => [cut[i] === undefined ? [] : mid([...(i ? [] : mark), ...g(cut[i]!, K.bright, true)], W)])
         if (SAID.size > 1000) SAID.clear()
         SAID.set(key, made)
         return made
       }
-      low[0] = [{ t: '', reveals: [...seen].map(([scope, { y, n }]) => { const p = y.nodes.find(q => q.number === n); return { scope, w: W, rows: says(`${n} ${p?.key ?? y.key}`, p ? markOf(p) : []) } }).concat(waits.map(x => ({ scope: `fl-${x.id}`, w: W, rows: says(`${x.eyebrow}: ${x.line}`, []) }))) }, ...low[0]!]
+      // each line in the row it covers: what is drawn in a later row (the stem) would otherwise cut through the words
+      const spoken = [...seen].map(([scope, { y, n }]) => { const p = y.nodes.find(q => q.number === n); return { scope, ls: says(`${n} ${p?.key ?? y.key}`, p ? markOf(p) : []) } })
+        .concat(waits.map(x => ({ scope: `fl-${x.id}`, ls: says(`${x.eyebrow}: ${x.line}`, []) })))
+      for (let i = 0; i < most; i++) {
+        const at = spoken.filter(x => x.ls[i])
+        if (at.length && low[i]) low[i] = [{ t: '', reveals: at.map(x => ({ scope: x.scope, w: W, rows: x.ls[i]! })) }, ...low[i]!]
+      }
     }
     // the flowers, over their ground
     const m0 = out.length, of = new Map(waits.map(x => [x.id, x]))
@@ -3975,7 +3981,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     for (const p of runs) {
       const y = m0 - GROUND + p.row, x = p.there && !holds && !firsts.length ? of.get(p.id) : undefined
-      if (y >= 0) out[y] = overAt(out[y]!, p.x, [{ t: p.ch, fg: p.color, b: p.bold, ...(x ? { k: `fl-${p.id}-${p.row}-${p.x}`, name: `${x.eyebrow}: ${x.line}`, on: bring(p.id), scope: `fl-${p.id}`, lit: { fg: K.white } } : {}) }])
+      if (y >= 0) out[y] = overAt(out[y]!, p.x, [{ t: p.ch, fg: p.color, b: p.bold, ...(x ? { k: `fl-${p.id}-${p.row}-${p.x}`, name: `${x.eyebrow}: ${x.line}`, on: bring(p.id), scope: `fl-${p.id}`, lit: { fg: K.white }, here: { fg: K.bg, bg: K.white } } : {}) }])
     }
     out.push([], ...low)
     // the stem of the one in the box runs down into it, behind the words on its way
@@ -6000,7 +6006,7 @@ export async function cancelEdit($: Api) {
   await set($, { editing: null }); return true
 }
 // what shows under the pointer: words alone, the same at every redraw, so they are wrapped and painted once
-const SAID = new Map<string, Row[]>()
+const SAID = new Map<string, Row[][]>()
 const PAINTED = new WeakMap<Row[], { box: unknown; kids: unknown }>()
 const paintOnce = (ui: any, rows: Row[], cols: number, ring: string | null, focused: boolean): unknown => {
   if (rows.some(r => r.some(x => x.k || x.input || x.block || x.reveals))) return paint(ui, rows, cols, ring, focused)

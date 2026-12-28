@@ -570,6 +570,18 @@ test('a flower for each proposal: the one in the box is in bloom and joined to i
   expect([next.some(l => l.includes('CREATE FACE')), x2 === x, [...next[b2 - 5]!][x2], next.length]).toEqual([true, false, '♥', ls.length])
   expect(w.a.faces.length).toBe(1)
 })
+test('what a flower says takes two rows when it is long, each over the stem in its own row; under the pointer it keeps its ground', async () => {
+  clearWeather(); clearGarden()
+  const long = 'a pastry chef who knows how much flour, butter and patience the first morning on Elm Street will take, and who has the keys'
+  const { $ } = world(at({ changes: { fs_h: [change({ id: 'a', what: 'a walk every evening' }), change({ id: 'c', kind: 'create_face', offer: long })] }, next: { fs_h: { picks: [], order: [{ proposal: 'a' }] } }, bottom: 'prp:a' }))
+  const rs = await draw($, {} as any, 90, 'ada', 0, 48)
+  const said = rs.map((r: any, y: number) => ({ y, rows: r.flatMap((q: any) => q.reveals ?? []).filter((q: any) => q.scope === 'fl-prp:c').flatMap((q: any) => q.rows) })).filter(q => q.rows.length)
+  expect([said.length, said.every(q => q.rows.length === 1), said[1]!.y - said[0]!.y]).toEqual([2, true, 1])
+  expect(said.map(q => flat(q.rows).trim()).join(' ')).toBe(`CREATE FACE: ${long}`)
+  expect(flat([rs[said[1]!.y]!]).trim()).toBe('│')
+  // the terminal inverts what is under the pointer: given flipped, it shows white dots on the pane's own ground
+  expect(spans(rs).filter(q => q.scope === 'fl-prp:c').every(q => q.here.bg === q.lit.fg && q.here.fg !== q.lit.fg)).toBe(true)
+})
 test('a step blocked on the person has no flower, and no stem', async () => {
   clearWeather(); clearGarden()
   const p = await page(at({ changes: { fs_h: [] }, bottom: 'step:the oven is chosen' }))

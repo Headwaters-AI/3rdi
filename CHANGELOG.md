@@ -5,6 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.21.1
 
 - The ghost on CHATTING stays at the left of the word and moves there while your agent works, so the word is always whole.
+- The words that show when you point at a flower or a step are no longer cut by the flower's stem, and the flower under the pointer lights without a white block.
 
 ## 0.21.0
 
