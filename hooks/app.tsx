@@ -337,14 +337,15 @@ const DID: Record<Failure['step'], string> = { connect: 'connected', plan: 'read
 const toldKey = (sid: string) => `feed-told:${sid}`
 // what the person did themself, or can see they have to do, is no problem to look into
 const THEIRS = /not approved|cancell?ed|access_denied|timed out waiting for the sign-in/i
-/** a failure is told once, by one session, until the feed works again: a notification when 3rdI is not on screen, and a
+/** a step that fails is told once, by one session, until the feed works again, whatever its error says next time (a count
+ *  or a time in it changes): a notification when 3rdI is not on screen, and a
  *  message to the agent of this chat, which looks into it. Every session shares the store, so the first to write it tells */
 async function tellOf($: Api, x: Failure) {
   if (!x.at.sid || THEIRS.test(x.error)) return
   try {
-    const key = toldKey(x.at.sid), held = await $.store.get(key, { isVersioned: true }) as { value?: Record<string, string>; version: number }
-    if (held.value?.[x.feed] === x.error) return
-    const r = await $.store.set(key, { ...held.value, [x.feed]: x.error }, { ifVersion: held.version }) as { isSet: boolean }
+    const key = toldKey(x.at.sid), held = await $.store.get(key, { isVersioned: true }) as { value?: Record<string, string[]>; version: number }
+    if (held.value?.[x.feed]?.includes(x.step)) return
+    const r = await $.store.set(key, { ...held.value, [x.feed]: [...(held.value?.[x.feed] ?? []), x.step] }, { ifVersion: held.version }) as { isSet: boolean }
     if (!r.isSet) return
     const a = await read($, app), title = rowsFor(a, x.at.face).find(f => f.feed === x.feed)?.title ?? x.feed
     const what = `${title} could not be ${DID[x.step]}`
@@ -354,7 +355,7 @@ async function tellOf($: Api, x: Failure) {
 }
 async function toldOver($: Api, at: At, feed: string) {
   if (!at.sid) return
-  const { [feed]: was, ...rest } = ((await $.store.get(toldKey(at.sid))) ?? {}) as Record<string, string>
+  const { [feed]: was, ...rest } = ((await $.store.get(toldKey(at.sid))) ?? {}) as Record<string, string[]>
   if (was !== undefined) await $.store.set(toldKey(at.sid), rest)
 }
 // a read that stopped: one the connection cut off is tried again by itself, twice, and only then is it a failure

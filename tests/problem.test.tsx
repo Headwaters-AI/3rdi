@@ -61,9 +61,13 @@ test('a failed sync is told to the agent once, until the feed works again', asyn
   expect(sent[0]!.startsWith('[3rdI problem] Apple Mail could not be read.')).toBe(true)
   const d = JSON.parse(sent[0]!.split('\n')[1]!)
   expect([d.feed, d.face, d.state, d.step, d.error]).toEqual(['mail', 'me', 'fs_p1', 'plan', 'Mail could not be opened.'])
-  // another problem is news, and so is the same one after a sync that worked
-  await fail('The disk is full.'); expect(sent.length).toBe(2)
-  await feedDone(x.$, 'mail', at('fs_p1')); await fail('The disk is full.'); expect(sent.length).toBe(3)
+  // the same step again is no news, though its words change each time; another step is, once
+  for (const n of [1, 2, 3]) await fail(`Mail could not be opened (try ${n}, 14:0${n}).`)
+  expect(sent.length).toBe(1)
+  for (const n of [1, 2]) await syncFailed(x.$, { at: at('fs_p1'), feed: 'mail', step: 'upload', error: `Refused: request ${n}`, tries: 1 })
+  expect(sent.length).toBe(2)
+  // and all of it is again once a sync has worked
+  await feedDone(x.$, 'mail', at('fs_p1')); await fail('Mail could not be opened.'); expect(sent.length).toBe(3)
 })
 test('two sessions tell a failure once between them, and with 3rdI on screen nothing rings', async () => {
   const kept: any = {}
