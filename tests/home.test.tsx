@@ -233,7 +233,7 @@ test('a proposal shows only what a yes needs; CHAT has the agent read the rest',
   const ch = change({ id: 'prp_t', kind: 'task', what: 'the reply is drafted', goal: 'the bakery is on solid ground', note: 'the supplier asked twice', refs: ['gmail://1a2b/3c'],
     task: { key: 'the reply is drafted', prompt: 'Read the supplier thread (messages 1a2b, 3c4d) and draft a reply; send nothing.\nUse the quotes in 1a2b.' }, says: [{ key: 'the reply is drafted', changes: [{ what: 'task', text: 'start work on it' }] }] })
   const a = at({ goals: [], next: {}, waiting: [], changes: { fs_h: [ch] }, bottom: 'prp:prp_t', faces: [face([])] }), t = await page(a)
-  expect(['TASK  ~me', 'goal: the bakery is on solid ground', 'the reply is drafted', '→ Read the supplier thread and draft a reply'].every(x => t.includes(x))).toBe(true)
+  expect(['TASK', 'goal: the bakery is on solid ground', 'the reply is drafted', '→ Read the supplier thread and draft a reply'].every(x => t.includes(x))).toBe(true)
   expect(['start work', 'because', 'asked twice', '1a2b', 'send nothing', "for ~me's"].some(x => t.includes(x))).toBe(false)
   const { $ } = world(a), got: string[] = []
   ;($ as any).prompt = { fill: async (p: any) => { got.push(p.text ?? p); return { isFilled: true } } }
@@ -491,10 +491,15 @@ test('ACCEPT and REJECT answer at the press; what was not saved comes back with 
 test('a step found done: COMPLETE STEP and why, in one sentence; CHAT gives the agent the rest', async () => {
   const says = [{ key: 'the knee is looked at', because: 'the doctor saw it and sent the report', changes: [{ what: 'done', text: 'mark it done' }, { what: 'unblock', text: 'it no longer waits on anyone' }, { what: 'detail', text: 'new detail: "seen on 3 May: the doctor saw it and sent the report"' }] }]
   const a = at(onlyChange({ kind: 'changed_step', what: 'the knee is looked at', says })), rs = await rowsOf(a), p = flat(rs)
-  expect(['COMPLETE STEP  ~me ', 'goal: I am strong and rested', 'the knee is looked at', 'because the doctor saw it and sent the report'].every(t => p.includes(t))).toBe(true)
-  expect(['UPDATE GOAL', '· done', 'mark it done', 'no longer waits', 'new detail', '→'].some(t => p.slice(p.indexOf('COMPLETE STEP')).includes(t))).toBe(false)
+  expect(['COMPLETE STEP ', 'goal: I am strong and rested', 'the knee is looked at', 'because the doctor saw it and sent the report'].every(t => p.includes(t))).toBe(true)
+  expect(['UPDATE GOAL', '~me', '· done', 'mark it done', 'no longer waits', 'new detail', '→'].some(t => p.slice(p.indexOf('COMPLETE STEP')).includes(t))).toBe(false)
   let sent = ''; const { $ } = world(a); Object.assign($, { ui: { toast: () => undefined }, prompt: new Proxy({}, { get: () => async (x: any) => { sent = JSON.stringify(x); return { isFilled: true } } }) })
   await Promise.resolve(spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === 'chat-prp_1')!.on()).catch(() => undefined)
   if (sent) expect(['mark it done', 'it no longer waits on anyone', 'seen on 3 May'].every(t => sent.includes(t))).toBe(true)
   else throw new Error('CHAT wrote nothing')
+})
+
+test('a proposal names a team it is held for, never the face it is shown in', async () => {
+  const see = async (o: any) => { const p = await page(at({ ...onlyChange(o), teams: [{ name: 'Bakers', states: [{ id: 'fs_t' }], goals: [], faces: [], members: [] }] })); return p.slice(p.indexOf('UPDATE GOAL')).split('\n')[0]! }
+  expect([(await see({})).includes('~me'), (await see({ target: 'fs_t' })).includes('Bakers')]).toEqual([false, true])
 })

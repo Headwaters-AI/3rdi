@@ -3353,11 +3353,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const bs: Row = [...muted(`dis-${ch.id}`, 'Reject', () => changeAct($, c, ch, 'dismiss')), ...sp(1),
       ...talk(`chat-${ch.id}`, `I want to discuss a proposal before I take or reject it: ${e.toLowerCase()}, "${ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.what}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).\nRead it first (hwai state:proposals --state-id ${ch.state} --json): why it was proposed, what it was read from, and exactly what taking it would do. ${ch.says?.some(x => x.changes?.length) ? ` Taking it would: ${ch.says.map(x => `${x.key ? `"${x.key}": ` : ''}${(x.changes ?? []).map(q => q.text).join('; ')}`).join('. ')}.` : ''} Tell me that in a few plain lines, then help me decide.`),
       ...(ch.applies ? [...sp(1), ...takeBtn(`acc-${ch.id}`, e, ch)] : [])]
-    // the kind, and beside it whose goals it changes (a team's when it is held for one, else the face whose state
-    // holds it) and where it was read. A new goal does not say whose: that is chosen when it is taken
+    // the kind, and beside it the team it is held for, if it is, and where it was read. Else it changes the goals of
+    // the face it is shown in, on Home as on that face's own page: that goes without saying
     const tgt = ch.target ? (a.teams ?? []).find(t => t.states.some(x => x.id === ch.target)) : undefined
-    const holder = a.faces.find(f => f.stateId === ch.state)
-    const whose = ch.kind === 'new_goal' || ch.offer ? '' : ch.target ? tgt?.name ?? 'a team' : holder ? `~${holder.alias}` : ''
+    const whose = ch.kind !== 'new_goal' && !ch.offer && ch.target ? tgt?.name ?? 'a team' : ''
     const beside = [whose, e === 'UPDATE GOAL' ? changeLabel(ch).toLowerCase() : '', from ? `from ${from}` : ''].filter(Boolean).join(' · ')
     const rows: Row[] = [pbtns([...g(` ${e}`, look.ink, true), ...(beside ? g(`  ${beside}`, K.dark) : [])], bs, inner), []]
     // only what is needed to say yes or no: the goal, the step, what happens to it. Why, where it was read and an
