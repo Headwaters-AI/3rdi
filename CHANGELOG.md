@@ -5,6 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.20.6
 
 - A proposal is shown with the goals it changes. One for a team, even if it was read from your own feeds, is on TEAMS under that team (N NEW +), no longer on your Home map or under ~me on FACES. The feed it was read from still lists it.
+- Writing a long message no longer moves Home's map: it stays where it is while the message box grows.
 
 ## 0.20.5
 

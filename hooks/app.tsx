@@ -2969,7 +2969,7 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage >= STAGES ? 'home' : SETUP_PAGES[x.stage]!) : ['account', 'join'].includes(x.page) ? x.page : 'home'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
 export const AT_BOTTOM: { id: string | null } = { id: null }
-export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now()): Promise<Row[]> {
+export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now(), layRows = paneRows): Promise<Row[]> {
   TICK = tick
   EDITOR_ROWS = null
   const a0 = await read($, app)
@@ -3636,7 +3636,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
 
     // the map takes what is left: what stands under it ends on the pane's last row
     // (with no goal there is no map: the first goals need only the room they take)
-    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - 2), W = C
+    // the map is laid out for H rows; what stands under it may cover its last ones (`shown` are left) but never moves it
+    const rowsFor = (n: number) => Math.max(live.length || !firsts.length ? 12 : 1, n - over0 - low.length - 2)
+    const H = rowsFor(Math.max(paneRows, layRows)), shown = Math.min(H, rowsFor(paneRows)), W = C
     const goals = [...live].sort((p, q) => parseInt(p.number, 10) - parseInt(q.number, 10) || p.key.localeCompare(q.key)), makers: (Spot & { i: number })[] = []
     const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, H, z0)
     if (!goals.length) {
@@ -3646,7 +3648,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
       const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? found : ''
       const wet = wetCells(now, W, H + 2, 0, 0)
-      out.push(...emptySky(W, H + 2, say, y => wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color }))))
+      out.push(...emptySky(W, H + 2, say, y => wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color }))).slice(0, shown + 2))
     } else {
       const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
       // a flight whose step is out of sight moves the map to its goal first; the map stays there until it is moved
@@ -3718,8 +3720,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
           const bx = Math.min(W - 2, row.slice(0, row.findIndex(x => x.k === fly.btn)).reduce((n, x) => n + width([x]), 0) - 1)
           const mine = (x: number, y: number) => fly.goal ? ofGoal(win[y]![x]!, to) : within(win[y]![x]!, to)
           const cost = (x: number, y: number) => isAir(win[y]![x]!) && (x + 1 >= W || isAir(win[y]![x + 1]!)) || mine(x, y) ? 1 : win[y]![x]!.goal === to.goal ? 3 : 40
-          const up = Array.from({ length: r0 + 1 }, (_, i): Spot => ({ x: bx, y: H + 1 + r0 - i }))
-          fly.way = [...up, ...wayTo(W, H, { x: bx, y: H - 1 }, { x: Math.min(end.x, W - 2), y: end.y }, cost)]
+          const up = Array.from({ length: r0 + 1 }, (_, i): Spot => ({ x: bx, y: shown + 1 + r0 - i }))
+          fly.way = [...up, ...wayTo(W, H, { x: bx, y: shown - 1 }, { x: Math.min(end.x, W - 2), y: end.y }, cost)]
           fly.ms = flightMs(fly.way); fly.t0 = now; fly.hue = fly.goal ? K.wait : to.color
         }
       }
@@ -3786,7 +3788,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         }
         return row
       })
-      out.push(...drawn)
+      out.push(...drawn.slice(0, shown))
       // as many lines as the note has, and the blank one after it
       const most = slot.length + (box1.length ? 1 : 0), says = (text: string, mark: Row): Row[] => {
         const ls = wrap(text, Math.min(104, W - 8)), cut = ls.length > most ? [...ls.slice(0, most - 1), clip(ls.slice(most - 1).join(' '), Math.min(104, W - 8))] : ls
@@ -3798,10 +3800,10 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     out.push([], ...low)
     // the ghost itself, over whatever it passes: it opens and shuts its mouth as it goes
     if (fly?.way && fly.t0 !== undefined && now - fly.t0 < fly.ms!) {
-      const i = alongAt(fly.way, (now - fly.t0) / fly.ms!), p = fly.way[i]!, y = m0 - H + p.y
+      const i = alongAt(fly.way, (now - fly.t0) / fly.ms!), p = fly.way[i]!, y = m0 - shown + p.y
       if (out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(i / 2) % 2 ? AGENT : 'ᗧ'} `, fly.hue!, true))
     }
-    for (const p of makers) { const y = m0 - H + p.y; if (out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(p.i / 4) % 2 ? AGENT : 'ᗧ'} `, K.wait, true)) }
+    for (const p of makers) { const y = m0 - shown + p.y; if (p.y < shown && out[y]) out[y] = overAt(out[y]!, p.x, g(`${Math.floor(p.i / 4) % 2 ? AGENT : 'ᗧ'} `, K.wait, true)) }
   }
   // a step blocked on the person, and the goal it is in
   const waitAt = (key: string) => eachGoal(a.faces.flatMap(f => f.goals)).flatMap(y => y.waits.filter(q => q.what === key).map(q => ({ y, q })))[0]
@@ -5766,6 +5768,11 @@ async function fitSearch($: Api, c: Ctx, q: string) {
 // the document editor's height as last drawn, or null when it is not on the page
 let EDITOR_ROWS: number | null = null
 // after a draw: the editor takes every row the pane has left, less two for room below it
+export type Held = { size: string; rows: number }
+/** The rows Home's map is laid out for: the pane's own, except while a message is being written in the same
+ *  window. The message box then takes rows from the pane, and the map stays laid out for the rows it had. */
+export const heldRows = (was: Held | null, size: string, rows: number, writing: boolean): Held =>
+  was && writing && was.size === size && was.rows > rows ? was : { size, rows }
 export async function fitEditor($: Api, drawn: number, paneRows: number) {
   if (EDITOR_ROWS === null) return
   // the editor is one of the drawn rows, however tall: the others take drawn - 1, two stay empty below

@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
-import { launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
+import { heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -534,4 +534,20 @@ test('Home fills the pane to its last row and no further, whatever stands under 
     // before the first goal nothing stands under the clouds
     expect([ls.length, 'mapping' in o || ls[h - 1]!.trim() !== '']).toEqual([h, true])
   }
+})
+
+test('a long message being written takes rows from the pane: the map keeps its place, and the box still ends on the last row', async () => {
+  const a = at()
+  const see = async (rows: number, lay = rows) => { clearWeather(); return flat(await draw(world(a).$, {} as any, 90, 'ada', 0, rows, 1_000_000, lay)).replace(/[\u2800-\u28ff ]/g, '.').split('\n') }   // the clouds twinkle
+  const full = await see(52), small = await see(46, 52), own = await see(46)
+  expect(small.length).toBe(46)
+  const same = (x: string[]) => { let n = 0; while (n < x.length && x[n] === full[n]) n++; return n }
+  // every row down to what stands under the map is as it was; laid out for the smaller pane, it would have moved
+  expect(same(small)).toBeGreaterThan(same(own))
+  expect(small.slice(same(small))).toEqual(full.slice(same(small) + 6))
+  const h = heldRows(null, '90:60', 52, false)
+  expect(heldRows(h, '90:60', 46, true).rows).toBe(52)
+  expect(heldRows(h, '90:60', 46, false).rows).toBe(46)
+  expect(heldRows(h, '90:50', 46, true).rows).toBe(46)
+  expect(heldRows(h, '90:60', 55, true).rows).toBe(55)
 })
