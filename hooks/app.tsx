@@ -3111,10 +3111,12 @@ const aboutBox = (C: number, paneRows: number, close: () => unknown): Row[] => {
   const inner = panelW(C, 'screen') - 2, h = Math.max(6, Math.min(Math.round(inner * 9 / 32), paneRows - 6)), w = Math.min(inner, Math.round(h * 32 / 9)), x = (inner - w) >> 1
   return panel(C, 'screen', Array.from({ length: h }, (_, y) => [...sp(x), ...airRow(0, y, w)]), K.line, g(' ABOUT ', K.bright, true), xBtn('about-close', close))
 }
-/** a page, whole; ABOUT's film opens right under its top row and moves all the rest down as it is */
+/** a page, whole. ABOUT's film takes the place of all but its top row, in the middle of the pane */
 export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now(), layRows = paneRows): Promise<Row[]> {
   const rows = await drawPage($, c, cols, who, tick, paneRows, now, layRows)
-  return (await read($, app)).film && rows[0]?.some(x => x.t.includes(ABOUT)) ? [rows[0], [], ...aboutBox(Math.min(cols, 110), paneRows, () => set($, { film: false })), ...rows.slice(1)] : rows
+  if (!(await read($, app)).film || !rows[0]?.some(x => x.t.includes(ABOUT))) return rows
+  const box = aboutBox(Math.min(cols, 110), paneRows, () => set($, { film: false }))
+  return [rows[0], ...Array.from({ length: Math.max(1, ((paneRows - box.length) >> 1) - 1) }, (): Row => []), ...box]
 }
 async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows: number, now: number, layRows: number): Promise<Row[]> {
   TICK = tick
@@ -3143,7 +3145,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const setupDone = a.stage >= STAGES, free = isFree(a)
   const joinBtn: Row = a.page === 'join' ? xBtn('close-join', () => leaveJoin($, c), K.faceText, K.face).map(x => ({ ...x, t: ' JOIN ✕ ', name: 'Close, and carry on for free' }))
     : btn('join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)
-  const aboutBtn: Row = btn('about-film', ABOUT, false, () => set($, { film: !a.film }), 'What 3rdI does, in a short film')
+  const aboutBtn: Row = muted('about-film', ABOUT, () => set($, { film: !a.film }))
   // JOIN, and ABOUT beside it, wait for the first goal on the map: until then there is nothing yet to join for
   const begunMap = a.page === 'join' || !!a.faces.find(f => f.alias === 'me')?.goals.some(y => !y.proposed)
   // choosing the first feed, BACK beside HOME is the one way back: from a feed to the list, from the list to who you are

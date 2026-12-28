@@ -155,7 +155,7 @@ test('with nothing to say, the line under Home\'s map is the map\'s legend; a no
   NEWEST.delete('fs_h')
 })
 
-test('ABOUT stands left of JOIN; its film opens under the top row, moves the rest down as it is, and closes', async () => {
+test('ABOUT stands left of JOIN; its film takes the place of the page under the top row, in the middle, and closes', async () => {
   const text = (rs: any[]) => rs.map(r => r.map((x: any) => x.t ?? '').join(''))
   for (const cols of [60, 80, 108]) {
     const x = world(at()), d = async () => await draw(x.$, {} as any, cols, 'ada', 0, 48, 1_000_000), before = await d()
@@ -163,16 +163,15 @@ test('ABOUT stands left of JOIN; its film opens under the top row, moves the res
     expect(keys.indexOf('about-film')).toBe(keys.indexOf('join') - 1)
     expect(text(before)[0]).toContain('⏵ ABOUT ')
     await spans(before).find(y => y.k === 'about-film')!.on()
-    const open = await d(), n = open.length - before.length, t = text(open)
-    expect(n).toBeGreaterThan(8)
-    expect(t[2]).toContain('╔═ ABOUT')
-    expect(t[n]).toContain('╚')
-    // all of it on screen, and not a cell of the page under it changed
-    expect(n).toBeLessThan(48)
-    expect(t.slice(n + 1)).toEqual(text(before).slice(1))
+    const open = await d(), t = text(open), a0 = t.findIndex(l => l.includes('╔═ ABOUT')), b0 = t.findIndex(l => l.includes('╚'))
+    expect(b0 - a0).toBeGreaterThan(8)
+    // in the middle of the pane, whole, with nothing else but the top row
+    expect(Math.abs(a0 - (47 - b0))).toBeLessThanOrEqual(1)
+    expect(t[0]).toBe(text(before)[0])
+    expect(t.slice(1, a0).join('').trim() + t.slice(b0 + 1).join('').trim()).toBe('')
     expect(Math.max(...t.map(l => [...l].length))).toBeLessThanOrEqual(cols)
     await spans(open).find(y => y.k === 'about-close')!.on()
-    expect((await d()).length).toBe(before.length)
+    expect(text(await d())).toEqual(text(before))
   }
   // another page closes it; JOIN has it too
   const y = world(at({ film: true }))
