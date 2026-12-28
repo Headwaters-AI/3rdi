@@ -9,6 +9,7 @@ description: >
 # [3rdI unblock]
 
 Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premise and its parts.
+If the message says they are new to 3rdI, its "Someone new" part comes before what is below.
 
 **Blocked on the person.** If they wrote under the `===`, that is their answer; otherwise ask the
 question in plain words, one at a time. Record each answer on the premise, with their exact words:

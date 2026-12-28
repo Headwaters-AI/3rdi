@@ -9,6 +9,7 @@ description: >
 # [3rdI discuss]
 
 Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premise or goal with its parts.
+If the message says they are new to 3rdI, its "Someone new" part comes before what is below.
 
 - **A premise:** help the person decide the next step: answer it, split it into parts
   (`hwai state:add "<part>" "<value>" --and "<key>"`), mark who it waits on, or hand it to an agent

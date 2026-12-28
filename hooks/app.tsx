@@ -197,6 +197,23 @@ export async function checkCard($: Api, c: Ctx) {
 }
 /** has the account never paid? the server's own word on a state (its working goal) counts before the balance's */
 export const isFree = (a: App): boolean => a.free === true || Object.keys(a.working ?? {}).length > 0
+// ~me's state; before the faces are read, the one signing in found
+const meState = (a: App) => a.faces.find(f => f.alias === 'me')?.stateId ?? a.stateId
+/** still finding their way in: until they have a feed and a goal, and on a free account until the first proposal that
+ *  needs a plan has been in front of them. Until then nothing but the way forward is shown, and CHAT tells the agent */
+export const onboarding = (a: App): boolean => {
+  const sid = meState(a)
+  return !started(a) || (a.free === null || isFree(a)) && !(sid && a.onboarded?.includes(sid))
+}
+const ONBOARDED = 'onboarded'
+async function keepOnboarded($: Api) {
+  const a = await read($, app), sid = meState(a)
+  if (!sid || a.onboarded?.includes(sid)) return
+  const kept = ((await $.store.get(ONBOARDED)) as string[] | undefined) ?? [], seen = AT_BOTTOM.paid === true
+  if (!seen && !kept.includes(sid)) return
+  await update($, app, x => ({ ...x, onboarded: [...new Set([...(x.onboarded ?? []), sid])] }))
+  if (!kept.includes(sid)) await $.store.set(ONBOARDED, [...kept, sid])
+}
 const workingOf = (a: App, state: string | null | undefined): string | null | undefined => !isFree(a) ? undefined : (state ? a.working?.[state] : null) ?? null
 // opened from the account page, closing it goes back to where the account page was opened
 async function goJoin($: Api) {
@@ -307,11 +324,38 @@ async function keepFailure($: Api, at: At, feed: string, note: string, drops = 0
 /** every failure that is not about to be retried by itself comes through here: a feed that could not be connected or
  * read (`step` other than 'goals'), or what it brought that could not be turned into goals */
 export async function syncFailed($: Api, x: { at: At; feed: string; step: 'connect' | 'plan' | 'sort' | 'upload' | 'pull' | 'reader' | 'goals'; error: string; tries: number; drops?: number }) {
-  if (x.step === 'goals') return setFeed($, x.at, x.feed, { failed: true, unwritten: true, note: x.error })
+  if (x.step === 'goals') { await setFeed($, x.at, x.feed, { failed: true, unwritten: true, note: x.error }); return tellOf($, x) }
   // one that never got as far as a feed of theirs has no row to say it on
   if (!rowsFor(await read($, app), x.at.face).some(f => f.feed === x.feed)) return
   await keepFailure($, x.at, x.feed, x.error, x.drops)
   await setFeed($, x.at, x.feed, { status: 'error', note: x.error })
+  await tellOf($, x)
+}
+const HELD_NOW = /another pull is running|is tasked to feed:/i
+type Failure = Parameters<typeof syncFailed>[1]
+const DID: Record<Failure['step'], string> = { connect: 'connected', plan: 'read', sort: 'sorted', upload: 'sent to Headwaters', pull: 'read', reader: 'read', goals: 'turned into goals' }
+const toldKey = (sid: string) => `feed-told:${sid}`
+// what the person did themself, or can see they have to do, is no problem to look into
+const THEIRS = /not approved|cancell?ed|access_denied|timed out waiting for the sign-in/i
+/** a failure is told once, by one session, until the feed works again: a notification when 3rdI is not on screen, and a
+ *  message to the agent of this chat, which looks into it. Every session shares the store, so the first to write it tells */
+async function tellOf($: Api, x: Failure) {
+  if (!x.at.sid || THEIRS.test(x.error)) return
+  try {
+    const key = toldKey(x.at.sid), held = await $.store.get(key, { isVersioned: true }) as { value?: Record<string, string>; version: number }
+    if (held.value?.[x.feed] === x.error) return
+    const r = await $.store.set(key, { ...held.value, [x.feed]: x.error }, { ifVersion: held.version }) as { isSet: boolean }
+    if (!r.isSet) return
+    const a = await read($, app), title = rowsFor(a, x.at.face).find(f => f.feed === x.feed)?.title ?? x.feed
+    const what = `${title} could not be ${DID[x.step]}`
+    if (!(await $.ui.panes()).some(p => p.id === '3rdi' && p.isShown)) await ring($, what, a.alerts)
+    await $.prompt.submit({ text: `[3rdI problem] ${what}. Look into it for me.\n${JSON.stringify({ feed: x.feed, face: x.at.face, state: x.at.sid, step: x.step, tries: x.tries, at: new Date().toISOString(), error: x.error.slice(0, 600), hwai: a.upd?.cli?.have ?? null, '3rdI': a.upd?.mod?.have ?? null })}\n===\n` })
+  } catch { /* it is still said on the feed and on Home */ }
+}
+async function toldOver($: Api, at: At, feed: string) {
+  if (!at.sid) return
+  const { [feed]: was, ...rest } = ((await $.store.get(toldKey(at.sid))) ?? {}) as Record<string, string>
+  if (was !== undefined) await $.store.set(toldKey(at.sid), rest)
 }
 // a read that stopped: one the connection cut off is tried again by itself, twice, and only then is it a failure
 async function readStopped($: Api, at: At, feed: string, step: 'plan' | 'upload', r: Hw) {
@@ -345,6 +389,7 @@ export async function feedDone($: Api, feed: string, at?: At) {
   // what it brought is owed to the goals until an agent has written them
   if (row && (row.found ?? row.hits ?? 1) > 0) OWED.set(owedKey(at, feed), row.found ?? 0)
   if (FAILED.delete(k)) await writeKept($, failures, at).catch(() => undefined)
+  await toldOver($, at, feed).catch(() => undefined)
   const last = !!at.sid && !mapping && !a0.mapping && !rowsFor(a0, at.face).some(x => x.feed !== feed && reading(x))
   if (last) { PREMAPPED = true; await set($, { mapping: true }) }
   await setRows($, at.face, rows => rows.map(x => (x.feed === feed ? { ...x, status: 'done' as const, phase: 3, pct: 1, due: false, at: nextAt(k, { every_seconds: x.every }), next: nextSync(nextAt(k, { every_seconds: x.every })), ...(/^Read /.test(x.note) ? { summary: x.note } : {}) } : x)))
@@ -386,7 +431,11 @@ export async function movedToSide($: Api, cwd: string): Promise<boolean> {
 }
 /** NOT NOW: 3rdI stays above the prompt, and does not ask again */
 export async function stayHere($: Api) { await $.store.set('dock.dismissed', true); await set($, { dock: 'no' }) }
-function fillChat($: Api, o: { text: string; act?: 'unblock' | 'discuss' | 'purpose' | 'task' | 'setup' }) { return $.prompt.fill({ text: `[3rdI${o.act ? ` ${o.act}` : ''}] ${o.text}\n===\n` }) }
+async function fillChat($: Api, o: { text: string; act?: 'unblock' | 'discuss' | 'purpose' | 'task' | 'setup' }) {
+  // the skills read this line: someone new gets a short answer that takes them on (rules.md, "Someone new")
+  const fresh = (o.act === 'discuss' || o.act === 'unblock') && onboarding(await read($, app)) ? "I'm new to 3rdI. " : ''
+  return $.prompt.fill({ text: `[3rdI${o.act ? ` ${o.act}` : ''}] ${fresh}${o.text}\n===\n` })
+}
 // ---- rows of segments
 // a colour moved part of the way to white: a tasked cell's ground, lit
 const lighter = (hex: string, by = 0.4): string => {
@@ -1782,7 +1831,10 @@ async function connect($: Api, c: Ctx, feed: string) {
   await toHome($, { addFeed: false, addPick: null, addTrust: null })
   // held while it connects: the check for a read that was cut off leaves it alone
   running.set(k, { stop: false })
-  const r = await hwai($, ['feed:connect', feed, '--face', at.face, '--window', '30d', ...(mode ? ['--mode', mode] : []), ...accts], 330_000)
+  const ask = () => hwai($, ['feed:connect', feed, '--face', at.face, '--window', '30d', ...(mode ? ['--mode', mode] : []), ...accts], 330_000)
+  let r = await ask()
+  // another session is reading it at this moment, and it takes no change until that is done: its turn is waited for
+  for (let i = 0; i < 8 && !r.ok && HELD_NOW.test(r.error); i++) { await setFeed($, at, feed, { note: 'Another session is reading it. Waiting for it to finish.' }); await $.clock.sleep(15_000); r = await ask() }
   running.delete(k)
   if (r.ok) await set($, { addLeft: null })
   if (!r.ok && !/already connected/i.test(r.error)) { await syncFailed($, { at, feed, step: 'connect', error: r.error, tries: 1 }); return notHome($, first, r.error) }
@@ -3462,6 +3514,7 @@ async function look($: Api, c: Ctx) {
     if (Date.now() - FREE_AT > 10 * 60_000) void loadFree($)
     if (x.page === 'join') { await checkPaid($, c); return }
     if (x.page === 'account') await checkCard($, c)
+    if (x.page === 'home') void keepOnboarded($).catch(() => undefined)
     if (x.page === 'home' && !x.openFace) void firstMove($).then(() => moveOver($, c)).catch(() => undefined)
   }
   // a face left open while a newer 3rdI loaded was read without its trust: read it again, once
@@ -3526,7 +3579,7 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 // whatever page was asked for: only My Account opens before the first feed is there, and JOIN waits for the first goal
 export const pageFor = (x: App): App['page'] => x.page === 'account' ? 'account' : x.stage < STAGES ? SETUP_PAGES[x.stage]! : x.page === 'join' && started(x) ? 'join' : 'home'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
-export const AT_BOTTOM: { id: string | null } = { id: null }
+export const AT_BOTTOM: { id: string | null; paid?: boolean } = { id: null }
 const ABOUT = '⏵ ABOUT'
 /** at the top of every page, before an account and after: opens the film, and closes it */
 export function aboutLink($: Api): Row { return muted('about-film', ABOUT, () => update($, app, a => ({ ...a, film: !a.film }))) }
@@ -3619,8 +3672,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const u = a.upd
   // a CLI older than 3rdI needs shows on every page, with no Later: parts of 3rdI fail until it is updated
   const tooOld = !!u && short(u.cli)
-  const noSkill = !!u && skillShort(u.skill)
-  if (u && (tooOld || noSkill || ((!setupDone || a.page === 'home') && ((pending(u) && u.later !== pendingKey(u)) || u.busy === 'Updating…' || u.restart || u.error)))) {
+  // someone still finding their way in is asked only for what 3rdI cannot go on without, never for what is merely newer
+  const early = onboarding(a), noSkill = !!u && skillShort(u.skill) && !(early && u.skill?.ready)
+  if (u && (tooOld || noSkill || ((!setupDone || a.page === 'home') && ((!early && pending(u) && u.later !== pendingKey(u)) || u.busy === 'Updating…' || u.restart || u.error)))) {
     const inner = panelW(C, 'content') - 2
     const one = (name: string, p: { have: string; latest: string } | null) => behind(p) ? `A new version of ${name} is ready. You are running ${p!.have}, and ${p!.latest} is ready.` : ''
     const what = [one('the hwai CLI that 3rdI uses', u.cli), one('3rdI', u.mod)].filter(Boolean).join(' ')
@@ -4248,7 +4302,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const begun = !!sid && !!a.begun?.includes(sid)
     const firsts = held || begun || live.length && me.goals.length > 3 ? [] : all.filter(x => x.goal)
     const n1 = held ? undefined : firsts[0] ?? e
-    AT_BOTTOM.id = n1?.id ?? null
+    AT_BOTTOM.id = n1?.id ?? null; AT_BOTTOM.paid = !!n1?.paid
     const note = homeNote({ e: n1, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
       reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, mapping: FLIGHT?.goal === true || BUILDS.length > 0, looking: seeking(a), begun,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
