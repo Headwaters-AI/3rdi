@@ -65,6 +65,15 @@ const FEEDS_GOAL = 'all feeds up to date'
 // The way in has two steps before Home: about you, and a first feed. Which one an account is on is read from what
 // it holds (a goal or a feed: neither step is left), so any computer signed in to it opens on the same one
 const STAGES = 2
+/** has the account a feed, and a goal on its map? Until it has, 3rdI is the way in and nothing else: every page, button
+ *  and tool that leads anywhere further asks here. The step (a.stage) is past STAGES once the account itself says so */
+export const started = (a: App): boolean => a.stage > STAGES || a.stage === STAGES && hasGoal(a.faces.find(f => f.alias === 'me')?.goals ?? [])
+/** one accepted goal; a purpose is one only through a goal under it */
+const hasGoal = (gs: readonly GoalInfo[]): boolean => gs.some(y => y.purpose === undefined ? !y.proposed : (y.goals ?? []).some(z => !z.proposed))
+/** what only opens after the way in, put away: kept by a press that came too early, it would open by itself later */
+const SHUT: Partial<App> = { filter: 'home', openFace: null, openTeam: null, open: null, openSource: null, newPick: null, newFace: false, search: null, selected: null }
+/** Home is all there is: before the way in is over, for an account that has never paid, and while nobody could say if it has */
+const onlyHome = (a: App): boolean => a.free === null || isFree(a) || !started(a)
 // before #2840 set-up was kept as a goal in ~me's state: never shown, and deleted where one is still found
 const SETUP_GOAL = '3rdI set-up is finished'
 const SETUP_STEPS = ['set-up: about you is filled in', 'set-up: a feed is connected', 'set-up: the goals are looked over', 'set-up: every source text is compiled or deleted']
@@ -77,13 +86,13 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { FREE_AT = 0; FIRST_SYNC.on = false; await update($, app, () => APP0) }
+export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; await update($, app, () => APP0) }
 // ABOUT's film closes when the page changes
 function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, inFaces({ ...a, ...f, ...(f.page && f.page !== a.page ? { film: false } : {}) }), f)) }
 // a face opened from Home, by any way (its map, a feed, what blocks), is in FACES: the menu says so, and closing it lands there
-export const inFaces = (a: App): App => a.openFace && homeView(a) === 'home' && !isFree(a) ? { ...a, filter: 'faces' } : a
+export const inFaces = (a: App): App => a.openFace && homeView(a) === 'home' && !onlyHome(a) ? { ...a, filter: 'faces' } : a
 // whatever brings the person back to Home, its feeds are as they first were: ADD FEED, ... and a feed's box closed
-const onHome = (a: App) => a.page === 'home' && !a.open && !a.openFace && !a.newFace && !a.search && (isFree(a) || homeView(a) === 'home')
+const onHome = (a: App) => a.page === 'home' && !a.open && !a.openFace && !a.newFace && !a.search && (onlyHome(a) || homeView(a) === 'home')
 const homeAnew = (was: App, now: App, f: Partial<App>): App => onHome(now) && (!onHome(was) || f.filter === 'home')
   ? { ...now, addFeed: false, addPick: null, addTrust: null, addFilter: '', homeFeed: null, homeFeeds: false, modePick: null } : now
 async function setupStage($: Api, c: Ctx): Promise<number | null> {
@@ -93,9 +102,12 @@ async function setupStage($: Api, c: Ctx): Promise<number | null> {
   if (!items) return null
   if (items.some(x => x.type === 'premise' && x.key === SETUP_GOAL))
     void (async () => { for (const k of [...SETUP_STEPS, SETUP_GOAL]) await hwai($, ['state:delete', k, '--state-id', sid]) })().catch(() => undefined)
-  if (goalsOf(sid, items).length || items.some(x => x.type === 'premise' && /^the .+ feed is up to date$/.test(x.key))) return STAGES
+  // who they are comes first, whatever the account already holds
   const ab = (await read($, app)).about
-  return ab.name.trim() && ab.age.trim() && ab.gender.trim() ? 1 : 0
+  if (!ab.name.trim() || !ab.age.trim() || !ab.gender.trim()) return 0
+  // a folder is not a feed, and neither is a feed that was disconnected (its record stays, to resume from)
+  if (items.some(x => x.type === 'premise' && /^the (?!Files ).+ feed is up to date$/.test(x.key) && !(x.value as { disconnected?: boolean } | null | undefined)?.disconnected)) return hasGoal(goalsOf(sid, items)) ? STAGES + 1 : STAGES
+  return 1
 }
 // ---- what is free (#2840): an account that has never paid has one working goal, and what needs a plan opens JOIN
 let FREE_AT = 0
@@ -105,7 +117,11 @@ async function loadFree($: Api) {
 }
 // paid, by a plan or a first top-up: nothing is held to one goal any more
 async function paidOr($: Api, bal: Awaited<ReturnType<typeof hwai>>) {
-  if (!bal.ok || typeof bal.data?.is_active !== 'boolean') return
+  // no answer is not "paid": until there is one, only Home is open, and it is asked again in a moment
+  if (!bal.ok || typeof bal.data?.is_active !== 'boolean') {
+    if (typeof (await read($, app)).free !== 'boolean') { await set($, { free: null }); FREE_AT = Date.now() - 10 * 60_000 + 20_000 }
+    return
+  }
   await set($, bal.data.is_active ? { free: false, working: {} } : { free: true })
   await welcome($, bal.data.is_active)
 }
@@ -225,14 +241,18 @@ export async function openUrl($: Api, url: string) {
   if (!(await tryOpen(['open', url]) || await tryOpen(['xdg-open', url]))) $.ui.toast('Could not open a browser: copy the link instead')
 }
 export async function copyUrl($: Api, url: string) { const r = await $.ui.copy({ text: url }); $.ui.toast(r.isCopied ? 'Link copied' : 'Could not copy the link') }
+// a connection that dropped is usually back in a moment: that read is tried again soon, twice, before the hour's wait
+const DROPPED = /Could not reach https?:/, SOON = [10_000, 60_000]
+type Failed = { at: number; note: string; drops?: number }
 // a feed whose last read failed: when and why. Kept with the account's state, so a reload neither forgets the reason nor
 // tries it again at once: by itself it is tried again after an hour
-const FAILED = new Map<string, { at: number; note: string }>(), RETRY = 3600_000
+const FAILED = new Map<string, Failed>(), RETRY = 3600_000
+const holdFor = (x: Failed) => SOON[(x.drops ?? 0) - 1] ?? RETRY
 let FAILED_OF: string | null = null
 const failKey = (sid: string) => `feed-failed:${sid}`
 async function readFailed($: Api, sid: string | null) {
   if (!sid || FAILED_OF === sid) return
-  const kept = await $.store.get(failKey(sid)) as Record<string, { at: number; note: string }> | undefined
+  const kept = await $.store.get(failKey(sid)) as Record<string, Failed> | undefined
   FAILED_OF = sid; FAILED.clear()
   for (const [f, x] of Object.entries(kept ?? {})) FAILED.set(f, x)
 }
@@ -242,7 +262,11 @@ async function keepFailed($: Api) {
 }
 async function setFeed($: Api, feed: string, f: Partial<FeedRow>) {
   // a read that failed says so until it is dismissed or read again, and is not tried again by itself for an hour
-  if (f.status === 'error') { f = { failed: true, ...f }; FAILED.set(feed, { at: Date.now(), note: clean(f.note ?? '') }); await keepFailed($).catch(() => undefined) }
+  if (f.status === 'error') {
+    const drops = DROPPED.test(f.note ?? '') ? (FAILED.get(feed)?.drops ?? 0) + 1 : 0
+    if (drops) f = { ...f, note: `the connection to Headwaters dropped.${drops <= SOON.length ? ' Trying again in a moment.' : ' SYNC tries again now.'}` }
+    f = { failed: true, ...f }; FAILED.set(feed, { at: Date.now(), note: clean(f.note ?? ''), ...(drops ? { drops } : {}) }); await keepFailed($).catch(() => undefined)
+  }
   // its reason dismissed, it is gone for good
   if (f.note === '' && FAILED.get(feed)?.note) { FAILED.set(feed, { ...FAILED.get(feed)!, note: '' }); await keepFailed($).catch(() => undefined) }
   if (typeof f.note === 'string') f = { failed: false, ...f, note: clean(f.note) }
@@ -841,7 +865,7 @@ const keptOf = (d: Record<string, unknown>) => {
 export async function loadAbout($: Api, c: Ctx) {
   const alias = await who($)
   const f = await hwai($, ['face:get', alias])
-  if (!f.ok || !f.data) { await set($, { error: f.error }); return }
+  if (!f.ok || !f.data) { await set($, { error: f.error }); return false }
   const a = (f.data.attributes ?? {}) as Record<string, string>
   const st = f.data.state as { id?: string } | string | null
   const attrs: Record<string, string> = {}
@@ -855,6 +879,7 @@ export async function loadAbout($: Api, c: Ctx) {
     face: { specialty: String(f.data.specialty ?? ''), description: String(f.data.description ?? ''), attributes: attrs, locked: !!f.data.read_only, ...kept },
     stateId: (typeof st === 'string' ? st : st?.id) ?? null,
   })
+  return true
 }
 async function saveAbout($: Api, c: Ctx) {
   const a = (await read($, app)).about
@@ -872,11 +897,22 @@ async function ensureState($: Api, c: Ctx): Promise<string | null> {
   const a = await read($, app)
   const had = a.openFace ? a.faces.find(x => x.alias === a.openFace)?.stateId ?? null : a.stateId
   if (had) return had
+  // none known is not none: only the face itself, read now, can say it has no state. A read that failed never makes
+  // a new one, which would take the place of theirs
+  const f = await hwai($, ['face:get', await who($)])
+  if (!f.ok || !f.data) { await set($, { error: f.error }); return null }
+  const st = f.data.state as { id?: string } | string | null | undefined, its = typeof st === 'string' ? st : st?.id
+  if (its) { await set($, { stateId: its }); return its }
   const made = await hwai($, ['state:create', '--face', await who($), '--name', await who($)])
   let id = made.data?.id ?? (made.data as { state?: { id?: string } } | null)?.state?.id
   // made, but its face does not point at it yet: point it, since a never-paid account gets no second state
   const left = made.ok ? undefined : made.error?.match(/Created (fs_[\w-]+)/)?.[1]
   if (left && (await hwai($, ['face:edit', await who($), '--state', left])).ok) { made.ok = true; id = left }
+  // a never-paid account has one state, and may have made it with hwai: that one is ~me's then
+  if (!made.ok && !left && /has one state/i.test(made.error)) {
+    const all = await hwai($, ['state:list']), mine = ((all.data?.data ?? []) as { id: string; owner?: string; belongs_to?: unknown }[]).filter(x => !x.belongs_to && x.owner === ME_NAME)
+    if (mine.length === 1 && (await hwai($, ['face:edit', await who($), '--state', mine[0]!.id])).ok) { made.ok = true; id = mine[0]!.id }
+  }
   if (!made.ok || typeof id !== 'string') { await set($, { error: made.error }); return null }
   await set($, { stateId: id })
   if (a.openFace) void loadHome($, c)
@@ -1217,6 +1253,7 @@ async function useConnector($: Api, c: Ctx, server: string) {
   if (!id) return
   const a0 = await read($, app)
   const i = Math.max(0, TRUST.indexOf((a0.addTrust ?? 'some') as typeof TRUST[number]))
+  const first = a0.stage < STAGES
   await toHome($, { busy: 'Connecting…', error: null, addTrust: null, addFeed: false, addPick: null })
   const r = await hwai($, ['feed:connect', `connector:${server}`, '--face', await who($), '--window', '30d'])
   if (r.ok) await hwai($, ['feed:goals', `connector:${server}`, ['ask', 'settle', 'edit'][i]!])
@@ -1225,7 +1262,7 @@ async function useConnector($: Api, c: Ctx, server: string) {
   if (!r.ok) FIRST_SYNC.on = false
   await set($, { busy: null, error: r.ok ? null : /No feed called connector:/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to use a connector as a feed.' : r.error })
   await loadFeeds($, c)
-  if (!r.ok) return
+  if (!r.ok) return notHome($, first, (await read($, app)).error ?? r.error)
   void pull($, c, `connector:${server}`)
 }
 /** the first feed chosen, set-up is over: Home shows it being read */
@@ -1233,8 +1270,15 @@ async function useConnector($: Api, c: Ctx, server: string) {
 // reader that ended, the goal agent not yet started) nothing is marked as running, and Home is still waiting
 export const FIRST_SYNC = { on: false }
 async function toHome($: Api, f: Partial<App> = {}) {
-  if ((await read($, app)).page === 'feeds') FIRST_SYNC.on = true
-  await set($, { ...f, ...((await read($, app)).page === 'feeds' ? { page: 'home', filter: 'home', stage: STAGES } : {}) })
+  const first = (await read($, app)).stage < STAGES
+  if (first) FIRST_SYNC.on = true
+  await set($, { ...f, ...(first ? { page: 'home', filter: 'home', stage: STAGES } : {}) })
+}
+/** the first feed could not be connected: back to choosing one, saying why */
+async function notHome($: Api, first: boolean, why: string) {
+  if (!first) return
+  FIRST_SYNC.on = false
+  await set($, { page: 'feeds', stage: 1, busy: null, addPick: null, addTrust: null, error: why })
 }
 // GITHUB in ADD FEED: the person's repositories, to pick from (any public one can be typed)
 async function openGithub($: Api, pick: string | null = null) {
@@ -1573,9 +1617,13 @@ async function connect($: Api, c: Ctx, feed: string) {
   const trust = a0.addTrust ?? 'some', i = Math.max(0, TRUST.indexOf(trust as typeof TRUST[number]))
   const multi = (a0.feeds.find(x => x.feed === feed)?.modes ?? []).length > 1
   const mode = multi ? ['read', 'drafts', 'full'][i]! : null
+  const first = a0.stage < STAGES
   await toHome($, { addFeed: false, addPick: null, addTrust: null })
+  // held while it connects: the check for a read that was cut off leaves it alone
+  running.set(feed, { stop: false })
   const r = await hwai($, ['feed:connect', feed, '--face', await who($), '--window', '30d', ...(mode ? ['--mode', mode] : [])], 330_000)
-  if (!r.ok && !/already connected/i.test(r.error)) { await setFeed($, feed, { status: 'error', note: r.error }); return }
+  running.delete(feed)
+  if (!r.ok && !/already connected/i.test(r.error)) { await setFeed($, feed, { status: 'error', note: r.error }); return notHome($, first, r.error) }
   await hwai($, ['feed:goals', feed, ['ask', 'settle', 'edit'][i]!])
   void pull($, c, feed)
 }
@@ -1586,23 +1634,28 @@ async function disconnect($: Api, c: Ctx, feed: string) {
   // a feed that is not connected is already what Disconnect asks for
   if (!r.ok && !/not connected/i.test(r.error)) { await setFeed($, feed, { failed: true, note: `Could not disconnect: ${r.error}` }); return }
   await setFeed($, feed, { status: 'new', phase: 0, pct: 0, note: '' })
+  // it may have been the only one
+  if ((await read($, app)).stage <= STAGES) { STEP_AT = 0; await stepAgain($, c) }
 }
 // once no feed is still being read, an agent maps the evidence into goals: ONE per state, across every
 // session and tab, or two runs each write their own wording of the same goal. A lease in the cross-session
 // store, taken by compare-and-set and given up when the run ends (or lapsing after LEASE_MS, should a session
 // die holding it)
 const SESSION = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+// a reload of 3rdI is still the same session: it can give up what it held before
+async function holder($: Api) { try { return String(await $.session.id()) || SESSION } catch { return SESSION } }
 const LEASE_MS = 30 * 60_000
 const leaseKey = (sid: string) => `mapper:${sid}`
 async function takeLease($: Api, sid: string): Promise<boolean> {
+  const by = await holder($)
   const held = await $.store.get(leaseKey(sid), { isVersioned: true }) as { value: { by: string; until: number } | undefined; version: number }
-  if (held.value && held.value.by !== SESSION && held.value.until > Date.now()) return false
-  const r = await $.store.set(leaseKey(sid), { by: SESSION, until: Date.now() + LEASE_MS }, { ifVersion: held.version }) as { isSet: boolean }
+  if (held.value && held.value.by !== by && held.value.until > Date.now()) return false
+  const r = await $.store.set(leaseKey(sid), { by, until: Date.now() + LEASE_MS }, { ifVersion: held.version }) as { isSet: boolean }
   return r.isSet
 }
 async function dropLease($: Api, sid: string) {
   const held = await $.store.get(leaseKey(sid), { isVersioned: true }) as { value: { by: string } | undefined; version: number }
-  if (held.value?.by === SESSION) await $.store.delete(leaseKey(sid), { ifVersion: held.version }).catch(() => undefined)
+  if (held.value && held.value.by === await holder($)) await $.store.delete(leaseKey(sid), { ifVersion: held.version }).catch(() => undefined)
 }
 let mapping = false
 let mapAgain = false
@@ -2866,7 +2919,7 @@ async function repoAnswer($: Api, c: Ctx, yes: boolean) {
   await openGithub($, r.slug.split('/').slice(1).join('/'))
 }
 // SYNC, by hand: now, whatever is due when. One that fails does not hold back the next one that is due
-async function syncNow($: Api, c: Ctx, feed: string) {
+export async function syncNow($: Api, c: Ctx, feed: string) {
   if (running.has(feed)) return
   holdTime(feed, (await read($, app)).feeds.find(f => f.feed === feed)?.at)
   const had = FAILED.get(feed)
@@ -2876,9 +2929,11 @@ async function syncNow($: Api, c: Ctx, feed: string) {
 }
 // what ↺ on Home syncs: every connected feed, but one being read, one switched off, and one whose sign-in has ended
 const canSync = (f: FeedRow) => ['done', 'connected', 'error', 'paused'].includes(f.status) && !/sign-in|feed:connect/i.test(f.note)
-// when a feed is read next by itself: at its time, and one that failed no sooner than an hour after
-const turnOf = (f: FeedRow) => Math.max(f.due ? 0 : f.at ?? Infinity, FAILED.has(f.feed) ? FAILED.get(f.feed)!.at + RETRY : 0)
-const isDue = (f: FeedRow, now = Date.now()) => (f.status === 'done' || f.status === 'connected') && !running.has(f.feed) && turnOf(f) <= now
+// when a feed is read next by itself: at its time, and one that failed no sooner than its wait after
+const turnOf = (f: FeedRow) => Math.max(f.due ? 0 : f.at ?? Infinity, FAILED.has(f.feed) ? FAILED.get(f.feed)!.at + holdFor(FAILED.get(f.feed)!) : 0)
+// a read the connection cut off is due once its short wait is over, whatever its time
+const cutOff = (f: FeedRow, now: number) => { const x = FAILED.get(f.feed); return !!x?.drops && x.drops <= SOON.length && x.at + holdFor(x) <= now }
+export const isDue = (f: FeedRow, now = Date.now()) => ['done', 'connected', 'error'].includes(f.status) && !running.has(f.feed) && (cutOff(f, now) || f.status !== 'error' && turnOf(f) <= now)
 let DUE_AT = 0
 // with the pane open a sync starts when its time comes, not at the next five-minute look; the feeds are read again
 // first, as another session may have synced them
@@ -3016,7 +3071,7 @@ export async function loadAccount($: Api, c: Ctx) {
   const list = (r: typeof conn) => (Array.isArray(r.data) ? r.data : (r.data?.data ?? r.data?.cards ?? [])) as Record<string, unknown>[]
   const account = { sub: sub.data, bal: bal.data, conn: list(conn), connRead: conn.ok, cards: list(cards), usage: usage.data, from: from.toISOString().slice(0, 10),
     ...(prefs.ok ? { prefs: prefs.data } : {}) }
-  await set($, { account, accountTab: (await read($, app)).accountTab ?? (toLink(account) ? 'links' : 'usage') })
+  await set($, { account, accountTab: (await read($, app)).accountTab ?? (toLink(account) && started(await read($, app)) ? 'links' : 'usage') })
   await paidOr($, bal)
   // what is left of the set-up, for an account that has paid
   if (bal.data?.is_active === true) { const setup = await readSetup($); const a = (await read($, app)).account; if (setup && a) await set($, { account: { ...a, setup } }) }
@@ -3065,14 +3120,19 @@ async function linkChatGPT($: Api, c: Ctx) {
 async function cancelLink($: Api) { halt(LINKING); LINKING = null; await setLink($, null) }
 // entering the app: a face with goals already goes Home; otherwise set-up starts (or goes on)
 export async function enterApp($: Api, c: Ctx) {
-  await set($, { entering: true })
+  // nothing an earlier account left, or a read of it that ended late, comes along
+  await set($, { ...SHUT, entering: true, unread: false, error: null, stage: 0, stateId: null, faces: [], goals: [], feeds: [], feedsLoaded: false, teams: undefined, account: null, accountTab: null, inbox: undefined, changes: {}, welcome: false })
+  STEP_AT = Date.now()
+  void loadAlerts($); void loadFacesFilter($)
   try {
     void loadFree($)
-    await loadAbout($, c)
+    const known = await loadAbout($, c)
     const a = await read($, app)
     // the step comes from the account, so every computer signed in to it opens on the same one
-    const st = await setupStage($, c)
-    if (st !== null) { const s2 = Math.max(a.stage, st); await set($, { stage: s2, ...(s2 >= STAGES ? { page: 'home' } : {}) }) }
+    const st = known ? await setupStage($, c) : null
+    // not read: say so and offer to try again, rather than take a finished account for a new one
+    if (st === null) await set($, { unread: a.stage < STAGES })
+    else { const s2 = Math.max(a.stage, st); await set($, { stage: s2, ...(s2 >= STAGES ? { page: 'home' } : {}) }) }
   } finally { await set($, { entering: false }) }
   // the page as drawn: a set-up page follows the step (pageFor), so load for that one
   const b0 = await read($, app), page = pageFor(b0)
@@ -3089,9 +3149,28 @@ export async function poll($: Api, c: Ctx) {
   LOOKING = t
   try { await look($, c) } finally { if (LOOKING === t) LOOKING = 0 }
 }
+// until the account itself says there is a feed and a goal, the step is asked again now and then: a feed can be
+// connected, or gone, from another computer or by the agent in the chat. From a set-up page it only goes on to Home:
+// going BACK is the person's own
+let STEP_AT = 0
+async function stepAgain($: Api, c: Ctx) {
+  if (Date.now() - STEP_AT < 20_000) return
+  STEP_AT = Date.now()
+  const st = await setupStage($, c), x = await read($, app)
+  if (st === null || x.stage > STAGES || x.entering || x.unread) return
+  const stay = x.page === 'account'
+  // being typed is not yet given: NEXT reads the account again
+  if (!x.stage) return
+  if (x.stage < STAGES) { if (st >= STAGES) await set($, { stage: st, ...SHUT, ...(stay ? {} : { page: 'home' }) }) }
+  else if (st > STAGES) await set($, { stage: st })
+  // the only feed is gone before there was a goal: choosing one comes first again. Not while one is being connected or read
+  else if (st < STAGES && !FIRST_SYNC.on && !x.busy && !x.mapping && !x.feeds.some(f => f.status === 'running'))
+    await set($, { stage: st, ...SHUT, ...(stay ? {} : { page: st ? 'feeds' : 'about' }) })
+}
 async function look($: Api, c: Ctx) {
   {
     const x = await read($, app), want = pageFor(x)
+    if (x.stage <= STAGES && !x.unread && !x.entering) await stepAgain($, c)
     if (x.page !== want) {
       await set($, { page: want })
       if (want === 'feeds') { void loadFeeds($, c); void openChooser($) }
@@ -3203,7 +3282,8 @@ const PRICES: [string, string][] = [['Compile faces', '$16/M TOK source texts'],
 const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 // set-up never goes back a step: a set-up page shows the step reached. Drawing only reads, so draw shows
 // that page and the next poll stores it (and loads what it needs)
-const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage >= STAGES ? 'home' : SETUP_PAGES[x.stage]!) : ['account', 'join'].includes(x.page) ? x.page : 'home'
+// whatever page was asked for: only My Account opens before the first feed is there, and JOIN waits for the first goal
+export const pageFor = (x: App): App['page'] => x.page === 'account' ? 'account' : x.stage < STAGES ? SETUP_PAGES[x.stage]! : x.page === 'join' && started(x) ? 'join' : 'home'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
 export const AT_BOTTOM: { id: string | null } = { id: null }
 const ABOUT = '⏵ ABOUT'
@@ -3231,7 +3311,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const a1 = a0.page === pageFor(a0) ? a0 : { ...a0, page: pageFor(a0) }
   // before joining there is Home and nothing behind it: whatever asked for a face, a goal's page, a team, a list or
   // a search, Home is what is drawn
-  const a: App = isFree(a1) && a1.stage >= STAGES ? { ...a1, filter: 'home', openFace: null, openTeam: null, open: null, openSource: null, newPick: null, newFace: false, search: null, selected: null } : a1
+  const a: App = onlyHome(a1) ? { ...a1, ...SHUT } : a1
   LEAVE = a.editing ? async () => { await set($, { editing: null }) } : null
   // the width the sections draw at: a face board narrows it while it draws inside itself
   let C = Math.min(cols, 110)
@@ -3248,13 +3328,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // MY ACCOUNT ✕: says what is open, and closes it
     ? xBtn('close-account', async () => { await go(a.prev ?? (a.stage >= STAGES ? 'home' : SETUP_PAGES[a.stage]!))() }).map(x => ({ ...x, t: ' My Account ✕ ', name: 'Close my account' }))
     : btn('account', `@${who ?? '…'}`, false, async () => { await set($, { prev: a.page, accountTab: null }); await go('account')() }, `Account @${who ?? ''}`, true)
-  const setupDone = a.stage >= STAGES, free = isFree(a)
+  const setupDone = a.stage >= STAGES, free = isFree(a), only = onlyHome(a)
   const joinBtn: Row = a.page === 'join' ? xBtn('close-join', () => leaveJoin($, c), K.faceText, K.face).map(x => ({ ...x, t: ' JOIN ✕ ', name: 'Close, and carry on for free' }))
     : btn('join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)
   // dim beside JOIN; on JOIN's own page it is in the page, bright
   const aboutBtn: Row = (a.page === 'join' ? btn('about-film', ABOUT, false, () => set($, { film: true }), undefined, false, K.ink, K.wait) : muted('about-film', ABOUT, () => set($, { film: !a.film })))
   // JOIN, and ABOUT beside it, wait for the first goal on the map: until then there is nothing yet to join for
-  const begunMap = a.page === 'join' || !!a.faces.find(f => f.alias === 'me')?.goals.some(y => !y.proposed)
+  const begunMap = started(a) && (a.stage === STAGES || a.page === 'join' || !!a.faces.find(f => f.alias === 'me')?.goals.some(y => !y.proposed))
   // choosing the first feed, BACK beside HOME is the one way back: from a feed to the list, from the list to who you are
   const firstBack: Row = setupDone || a.page !== 'feeds' ? [] : [...sp(1), ...muted('first-back', '← Back', async () => {
     if (a.busy) return
@@ -3272,7 +3352,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       await set($, { filter: 'faces', page: 'home', open: null, openFace: null, openSource: null, newPick: null, newFace: false, search: null, propsOpen: [...new Set([...(a.propsOpen ?? []), 'me'])] })
     }, `${n} proposal${n === 1 ? '' : 's'} for ~me`, false, K.ink, K.wait), ...sp(1)]
   }
-  const top: Row = free || !setupDone
+  const top: Row = only
     // before joining there is one place to be, with no FACES or TEAMS to go to: it carries 3rdI's name, and is the way back to it
     ? right([...sp(1), ...(atHome || !setupDone ? g(' ∴ 3rdI', K.bright, true) : link('back-home', ' ∴ 3rdI ', K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)), ...firstBack],
       a.page === 'join' ? [...joinBtn, ...sp(1)] : [...(free && begunMap ? [...aboutBtn, ...sp(1), ...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
@@ -3324,7 +3404,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       K.line, g(' UPDATE ', K.bright, true), close))
   }
   // paid for the first time: what the plan opens, and the agent that sets it up. Until CHAT or the ✕ is pressed
-  if (a.welcome && atHome && homeView(a) === 'home' && !free && setupDone) {
+  if (a.welcome && atHome && homeView(a) === 'home' && !only) {
     const inner = panelW(C, 'screen') - 2
     const bs = [...btn('welcome-chat', `${AGENT} Chat`, false, async () => { if (await askSetup($)) await welcomed($) }, 'Chat', false, K.ink, K.wait), ...sp(1), ...xBtn('welcome-close', () => welcomed($))]
     out.push([], ...panel(C, 'screen', [pbtns(g(' WELCOME!', K.wait, true), bs, inner), [],
@@ -3376,7 +3456,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     [...(i ? sp(2) : [...link(k, '✕', K.alert, clear, true), ...sp(1)]), ...(i ? g(l, K.alert) : [...g('ERROR:', K.alert, true), ...g(l.slice(6), K.alert)])])
   // what the server holds back from an account that has never paid says how to lift it: JOIN is beside it
   const errRows = (w: number, k = 'clear-error'): Row[] => a.error ? [...errLines(a.error, w, k, () => set($, { error: null })),
-    ...(/choose a plan to lift this/i.test(a.error) ? [[...sp(2), ...btn('error-join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)]] : [])] : []
+    ...(started(a) && /choose a plan to lift this/i.test(a.error) ? [[...sp(2), ...btn('error-join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)]] : [])] : []
   // a box that shows the error (`working`) takes it: the page does not show it again
   let errInBox = false
   const err = () => { if (errInBox) return; for (const r of errRows(C - 8)) out.push([...sp(3), ...r]) }
@@ -3725,7 +3805,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // a press on Home's map: the goal's page with that step picked; before joining, what that page would put in the chat
   const pressMap = (y: GoalInfo, n: string) => {
     const p = n === y.number ? undefined : y.nodes.find(q => q.number === n), ws = y.waits.filter(w => w.on === n)
-    return !free ? showGoal(y, p?.number) : () => !p ? talkGoal(y) : ws.length && !locked(y) ? unblockDraft($, y, ws) : talkStep(y, p)
+    return !only ? showGoal(y, p?.number) : () => !p ? talkGoal(y) : ws.length && !locked(y) ? unblockDraft($, y, ws) : talkStep(y, p)
   }
   const viewGoal = async (x: GoalInfo) => {
     if (!viewKnows(x.state)) await loadGoals($, c, x.state)
@@ -3825,7 +3905,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const add = async () => { await set($, { homeFeed: null }); await (a.addFeed ? set($, shut) : openChooser($)) }
     // a feed opens on ~me's FEEDS, its N NEW closed and the feed's own settings open; before joining, its own box opens right here
     const toFeed = (f: string) => async () => {
-      if (free) return set($, { ...shut, homeFeed: a.homeFeed === f ? null : f })
+      if (only) return set($, { ...shut, homeFeed: a.homeFeed === f ? null : f })
       await openFaceAt($, c, 'me'); const o = (await read($, app)).propsOpen ?? []
       // Home's feeds are ~me's own: there at once, while they are read again
       await set($, { faceTab: 'feeds', modePick: f, feeds: a.feeds, feedsLoaded: a.feedsLoaded, propsOpen: [...new Set([...o, shutKey('feeds', 'me')])] })
@@ -3855,7 +3935,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const adds = live.length || !on.length && !waiting ? [quiet('home-add-feed', 'Add feed', 'Add a feed', add)] : []
     // one that syncs breathes in the colour of its rain; so does ... for one behind it
     const wetBtn = (r: Row): Row => { const k = breath(now); return r.map(x => ({ ...x, fg: mix(K.text, '#ffffff', k), bg: mix(K.field, WET, 0.12 + 0.3 * k) })) }
-    const raw = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), free ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
+    const raw = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), only ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
     // one that could not be read is in the colour of errors, and so is ... for one behind it: pressed, it says why
     const bad = (f: FeedRow) => f.status === 'error' || !!f.failed, badBtn = (r: Row): Row => r.map(x => ({ ...x, fg: K.alert }))
     const feeds = raw.map((r, i) => syncs.has(on[i]!.feed) ? wetBtn(r) : bad(on[i]!) ? badBtn(r) : r)
@@ -3887,7 +3967,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // ADD FEED's box takes the feeds' whole place, until it is closed; before joining, a feed's own box opens under them
     if (!a.addFeed) out.push(...rows.flatMap((r): Row[] => [[], r]))
     const drop = a.addFeed ? [[], ...chooser(), []]
-      : free && a.homeFeed ? on.filter(f => f.feed === a.homeFeed).flatMap(f => [[], ...feedBox(f)]) : []
+      : only && a.homeFeed ? on.filter(f => f.feed === a.homeFeed).flatMap(f => [[], ...feedBox(f)]) : []
     const over0 = a.addFeed || a.homeFeeds ? base : out.length + 1      // the map keeps its size, whatever is open above it
     out.push(...drop)
     // what waits: one entry, whole, which stays until it is answered. A step cleared stays off until it changes
@@ -5292,8 +5372,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // ---------------- set-up
   // while signing in, 3rdI asks the account which step it is on: until it answers, no step is drawn (a step that
   // shows for a second and then gives way to Home is the wrong page)
-  const opening = !!a.entering && SETUP_PAGES.includes(a.page)
-  if (opening) out.push([], [...sp(3), ...g('Loading ∴ 3rdI', K.dim)])
+  const opening = (!!a.entering || !!a.unread) && SETUP_PAGES.includes(a.page)
+  if (opening && a.entering) out.push([], [...sp(3), ...g('Loading ∴ 3rdI', K.dim)])
+  if (opening && !a.entering) { out.push([], ...ptext('Your account could not be read just now.', C - 6, K.bright).map((r): Row => [...sp(3), ...r])); err(); out.push([], [...sp(3), ...btn('enter-again', 'Try again', true, () => enterApp($, c))]) }
   if (!opening && a.page === 'about') {
     // Enter clears the field it leaves and then sends an empty change: a new key draws the field
     // again with what was kept, and the empty change after it is not kept
@@ -5320,7 +5401,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           void keep(v).then(async () => c.focus(await nextKey())).catch(() => undefined)
         } } }], 11 + FW)
     }
-    const next = async () => { if (await saveAbout($, c)) { await go('feeds', { stage: Math.max(a.stage, 1) })(); await openChooser($) } }
+    // an account that has its feed already goes on to its map
+    const next = async () => {
+      if (!await saveAbout($, c)) return
+      const st = Math.max(a.stage, await setupStage($, c) ?? 1, 1)
+      if (st >= STAGES) { await go('home', { stage: st })(); void loadHome($, c).then(() => loadFeeds($, c)); return }
+      await go('feeds', { stage: st })(); await openChooser($)
+    }
     // every answer is required: until all three are in, NEXT is dim text the cursor cannot reach
     return askPage('Your agents work for you. Tell them who you are.', [field('Name', 'name', 'Ada Ruiz'), [], field('Age', 'age', '34'), [], field('Gender', 'gender', 'woman'), [],
       ...(a.error ? wrap(a.error, 50).map(t => g(t, K.alert)) : [[]]), [],
@@ -5396,7 +5483,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const plan = sub.plan === 'connect' || sub.plan === 'pro' ? planOf(sub.plan) : undefined, direct = !plan && (sub.plan ?? 'free') === 'free'
     const W = C - 6
     // while some of ~me's set-up is left, the way back into it stands beside LOG OUT
-    const setUp: Row = d.setup?.some(x => !x.done) ? [...btn('setup-chat', `${AGENT} Finish set-up`, true, async () => { if (await askSetup($)) await welcomed($) }, 'Finish set-up'), ...sp(2)] : []
+    const setUp: Row = started(a) && d.setup?.some(x => !x.done) ? [...btn('setup-chat', `${AGENT} Finish set-up`, true, async () => { if (await askSetup($)) await welcomed($) }, 'Finish set-up'), ...sp(2)] : []
     out.push([], right([...sp(3), ...g(`@${who ?? ''}`, K.bright, true), ...sp(3), ...g(a.about.name, K.text)], [...setUp, ...muted('logout', 'Log out', async () => { await set($, { confirmLogout: true }) }), ...sp(3)], C))
     // Log out asks first: 3rdI signs in and out as hwai does, so it signs this computer out of hwai everywhere
     if (a.confirmLogout) {
@@ -5424,12 +5511,12 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       wrap(text, Math.max(20, C - 6 - (b.length ? width(b) + 2 : 0))).map((l, i) => right([...sp(3), ...g(l, fg)], i || !b.length ? [] : [...b, ...sp(3)], C))
     const pr: Row[] = direct ? [
       g(' DIRECT', K.bright, true).concat(g('   pay as you go from your API credits', K.dim)), [],
-      ...gives(free ? '1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.' : 'No monthly plan. Link ChatGPT with Connect or Pro.', btn('change-plan', 'Upgrade plan', false, () => goJoin($))),
+      ...gives(free ? '1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.' : 'No monthly plan. Link ChatGPT with Connect or Pro.', started(a) ? btn('change-plan', 'Upgrade plan', false, () => goJoin($)) : []),
     ] : [
       right([...g(` ${String(sub.plan ?? '').toUpperCase()}`, K.bright, true), ...g(`   ${plan ? `${plan.price} / month · ` : ''}plan ${sub.cancel_at_period_end ? 'ends' : String(sub.status ?? '').replace(/_/g, ' ')}`, K.dim)],
         g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), PW), [],
       ...gives(chatgpt ? `Qualifying OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run qualifying OpenAI decoders on your own plan',
-        planBtn(async () => { await set($, { account: { ...d, picking: !d.picking } }) })),
+        !started(a) ? [] : planBtn(async () => { await set($, { account: { ...d, picking: !d.picking } }) })),
     ]
     if (d.picking) {
       pr.push([])
@@ -5441,8 +5528,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       pr.push(g(' The difference is prorated on your default card.', K.dark))
     }
     out.push([], ...panel(C, 'screen', pr, K.line))
-    const tab = a.accountTab ?? (toLink(d) ? 'links' : 'usage')
-    out.push([], ...tabBar(ACCOUNT_TABS, tab, 'account-tab', async t => { await set($, { accountTab: t, error: null }) }, 3, C - 6, t => t === 'links' && toLink(d)))
+    const tab = a.accountTab ?? (toLink(d) && started(a) ? 'links' : 'usage')
+    out.push([], ...tabBar(ACCOUNT_TABS, tab, 'account-tab', async t => { await set($, { accountTab: t, error: null }) }, 3, C - 6, t => t === 'links' && toLink(d) && started(a)))
     if (tab === 'usage') {
       // allowances: a bar each, with what is left and when it resets
       const bar = (used: number, limit: number) => { const n = Math.round(W * Math.min(1, used / Math.max(1, limit))); return [...sp(3), ...g(rp('━', n), K.accent), ...g(rp('─', W - n), K.rule)] }
@@ -5481,7 +5568,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       } else {
         const canLink = MONTHLY.includes(sub.plan)
         out.push(...beside(canLink ? 'Run qualifying OpenAI decoders on your ChatGPT plan, at no extra cost.' : 'Linking ChatGPT needs the Connect or Pro plan.', K.dim,
-          canLink ? btn('chat-link', 'Link ChatGPT', true, () => { void linkChatGPT($, c) }, undefined, false, K.ink, K.wait) : []))
+          canLink && started(a) ? btn('chat-link', 'Link ChatGPT', true, () => { void linkChatGPT($, c) }, undefined, false, K.ink, K.wait) : []))
         if (link?.error) out.push(...beside(link.error, K.alert, []))
       }
     }

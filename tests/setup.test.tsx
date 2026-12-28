@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, AT_BOTTOM, draw, goalsOf, lightUp, nextTaskColor, K } from '../hooks/app'
+import { APP0, AT_BOTTOM, pageFor, started, draw, goalsOf, lightUp, nextTaskColor, K } from '../hooks/app'
 import { answerSetup } from '../hooks/register'
 import { PLACES, isPlace, setupSteps, welcomeNext } from '../hooks/setup'
 
@@ -96,6 +96,12 @@ test('the agent\'s tool: what is left, a place opened with its button lit, and n
     w.$.process = { run: async (x: any) => { const argv = Array.isArray(x) ? x : x.argv; calls.push(argv.slice(1).join(' ')); return { exitCode: 0, stdout: JSON.stringify(said[argv[1]] ?? {}), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } }
     return { w: w.w, ask: (show?: string, o: any = {}) => answerSetup(w.$, { ...(show ? { show } : {}), ...o } as any) as Promise<any> }
   }
+  // on the way in, the agent's tool opens nothing and tells it to stop
+  for (const show of [undefined, ...Object.keys(PLACES)]) {
+    const t = tool(at({ stage: 1, page: 'feeds', faces: [] }), 'ada')
+    expect((await t.ask(show)).deny.includes('first steps')).toBe(true)
+    expect([t.w.a.page, t.w.a.stage]).toEqual(['feeds', 1])
+  }
   const { w, ask } = tool(at(), 'ada')
   expect(JSON.parse((await ask()).result).left).toEqual(['describe', 'compile', 'live', 'files', 'chatgpt'])
   // each place opens where it is, its button lit and nothing pressed
@@ -116,4 +122,25 @@ test('the agent\'s tool: what is left, a place opened with its button lit, and n
   expect(/signed in/.test((await tool(at(), null).ask()).deny)).toBe(true)
   const free = tool(at({ free: true }), 'ada')
   expect(/JOIN/.test((await free.ask('sources')).deny) && free.w.a.openFace == null).toBe(true)
+})
+
+test('before a feed and a first goal, 3rdI is the way in and nothing else, however the account was made and paid', async () => {
+  const me = (goals: any[]) => [{ alias: 'me', name: 'Ada', specialty: '', stateId: 'fs_s', shared: [], goals }], mine = goalsOf('fs_s', items)
+  const offered = goalsOf('fs_s', items.map((x: any) => x.role === 'goal' ? { ...x, status: 'proposed' } : x) as any)
+  const deep = { openFace: 'me', faceTab: 'sources', filter: 'faces', openTeam: 't', search: { q: '', busy: false, faces: null, fit: null }, newPick: { kind: 'pick' }, welcome: true }
+  const account = { sub: { plan: 'free', status: 'active', allowances: {} }, conn: [], cards: [], setup: setupSteps({ ...all, files: false }) }
+  for (const free of [true, false]) for (const [stage, goals] of [[0, mine], [1, []], [1, mine], [2, []], [2, offered]] as [number, any[]][]) {
+    const o = { free, stage, faces: me(goals) }, on = stage < 2 ? ['about', 'feeds'][stage] : 'home'
+    expect(started(at(o) as any)).toBe(false)
+    // whatever page something asked for, the step they are on is the page; only My Account opens beside it
+    for (const page of ['home', 'join', 'feeds', 'about']) expect(pageFor(at({ ...o, page }) as any)).toBe(on)
+    expect(pageFor(at({ ...o, page: 'account' }) as any)).toBe('account')
+    const p = flat(await see(at({ ...o, ...deep, page: 'home' })))
+    for (const no of ['WELCOME!', ' FACES ', ' TEAMS ', ' NEW ', ' JOIN ', 'HOME ▽', ...(stage < 2 ? [] : ['⌕'])]) expect([stage, no, p.includes(no)]).toEqual([stage, no, false])
+    const acc = flat(await see(at({ ...o, page: 'account', account })))
+    expect([acc.includes('LOG OUT'), acc.includes('FINISH SET-UP'), acc.includes('UPGRADE PLAN')]).toEqual([true, false, false])
+  }
+  // a feed and a goal: open, at once and from then on
+  expect(started(at({ stage: 2 }) as any) && started(at({ stage: 3, faces: [] }) as any)).toBe(true)
+  expect(flat(await see(at({ stage: 2, page: 'account', account }))).includes('FINISH SET-UP')).toBe(true)
 })

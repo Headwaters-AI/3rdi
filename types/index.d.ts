@@ -113,7 +113,7 @@ export type App = {
   /** the way in: 0 about you, 1 a first feed, 2 done */
   stage: number
   /** the account has never paid (absent until the account says) */
-  free?: boolean
+  free?: boolean | null
   /** JOIN: the plans, the payment page of the one chosen, then linking ChatGPT */
   join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null; /** the plan the account is on once paid, whichever was chosen here */ got?: string } | null
   /** proposed goals rejected in this session; states where an agent has finished a task; ~me's own offer turned down */
@@ -124,6 +124,8 @@ export type App = {
   moved?: number
   /** signing in: the account is asked which set-up step it is on, and no step is drawn until it answers */
   entering?: boolean
+  /** the account could not be read as it opened: which step it is on is not known, and no step is drawn */
+  unread?: boolean
   about: { name: string; age: string; gender: string }
   // trust, fidelity and tests: absent until the face is read (hwai face:get)
   face: { specialty: string; description: string; attributes: Record<string, string>; locked?: boolean; trust?: string; fidelity?: number | null; tests?: number } | null

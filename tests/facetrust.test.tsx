@@ -2,7 +2,7 @@ import { test, expect } from 'claude-code/testing'
 import { APP0, draw } from '../hooks/app'
 
 // an opened face: its trust button, its fidelity and its name beside the card, one box at a time under it
-const face = (over: object, box: 'trust' | 'fidelity' | null = null, alias = 'me') => ({ ...APP0, page: 'home', openFace: alias, filter: 'faces', faceBox: box,
+const face = (over: object, box: 'trust' | 'fidelity' | null = null, alias = 'me') => ({ ...APP0, page: 'home', stage: 3, openFace: alias, filter: 'faces', faceBox: box,
   about: { name: 'Ada Lovelace', age: '', gender: '' },
   faces: [{ alias, name: 'Ada Lovelace', specialty: 'counting', stateId: null, shared: [], goals: [] }],
   face: { specialty: 'counting', description: '', attributes: {}, ...over } })

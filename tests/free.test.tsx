@@ -37,6 +37,13 @@ test('work on a second goal opens JOIN and changes nothing; closing JOIN finds t
   await j.find(x => x.k === 'close-join')!.on()
   expect([w.a.page, w.a.join]).toEqual(['home', null])
 })
+test('a plan chosen asks for its own payment page, and waits there', async () => {
+  const { w, s, $ } = await see(at({ page: 'join', join: { step: 'plans' }, prev: 'home' })), ran: string[][] = []
+  $.process = { run: async (x: any) => { const v = Array.isArray(x) ? x : x.argv; ran.push(v); return { exitCode: 0, stdout: JSON.stringify({ plan: 'pro', checkout_url: 'https://pay.example/pro' }), stderr: '' } } }
+  await s.find(x => x.k === 'plan-pro')!.on()
+  expect(ran.some(v => v[1] === 'account:activate' && v.includes('pro'))).toBe(true)
+  expect(w.a.join).toEqual({ step: 'pay', plan: 'pro', url: 'https://pay.example/pro' })
+})
 test('~me is offered to be compiled once an agent has finished something, and from what it kept', async () => {
   const src = [{ id: 'd1', type: 'document', title: 'mail', tokens: 90, status: 'not_compiled', answered: null, style: false }]
   const has = async (o: any) => (await see(at({ sources: src, ...o }))).s.some(x => x.t?.includes('AWAKEN ~ME'))

@@ -26,6 +26,8 @@ nobody has told them why they would want one. Teach first. A button comes only a
 
 Before the first message, silently: read `../3rdi-app/rules.md`, call the `setup` tool with nothing (its full
 name ends in `__setup`; load it if it is not in your list), and read their goals. Tell them none of this.
+If the tool refuses, whatever its reason, do not teach or set up anything: ask them in one sentence to open /3rdI and
+finish what it shows (signing in, their first feed, then their first goal), and stop.
 
 ## The ideas, in order
 
