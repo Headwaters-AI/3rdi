@@ -655,10 +655,10 @@ const mapKey = (w: number): Row[] => {
   }
   return lines
 }
-/** centred text on as few lines as fit, all about as long */
-export const evenly = (text: string, n: number): string[] => {
+/** centred text on as few lines as fit, all about as long: the narrowest width from `from` that takes no more */
+export const evenly = (text: string, n: number, from?: number): string[] => {
   const k = wrap(text, n).length
-  let w = Math.ceil(len(text) / Math.max(1, k))
+  let w = from ?? Math.ceil(len(text) / Math.max(1, k))
   while (w < n && wrap(text, w).length > k) w++
   return wrap(text, Math.min(w, n))
 }
@@ -6303,6 +6303,41 @@ const paintOnce = (ui: any, rows: Row[], cols: number, ring: string | null, focu
   const kids = paint(ui, rows, cols, ring, focused)
   PAINTED.set(rows, { box: ui.Box, kids })
   return kids
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// Claude Code refuses a pane of more than 20,000 pieces, and then the whole pane is gone. A page near that (a wide
+// window, many faces) is drawn with less: first only what is near the part that shows, then the clouds in one shade, then
+// without what lights up together
+const MOST = 17_000
+const pieces = (n: unknown): number => n == null || typeof n === 'boolean' ? 0 : typeof n !== 'object' ? 1
+  : Array.isArray(n) ? n.reduce((s: number, x) => s + pieces(x), 0) : 1 + pieces((n as { children?: unknown }).children ?? (n as { props?: { children?: unknown } }).props?.children)
+const plainer = (r: Row, how: number): Row => {
+  const out: Row = []
+  for (const s0 of r) {
+    const plain = !s0.k && !s0.input && !s0.raster && !s0.block, dots = plain && !s0.bg && /^[\u2800-\u28ff ]+$/.test(s0.t)
+    const s: Sg = how > 1 ? { ...s0, follow: undefined, scope: undefined, ...(dots ? { fg: K.dark } : {}) } : dots && !s0.follow ? { ...s0, fg: K.dark } : s0
+    const last = out[out.length - 1]
+    if (dots && !s.follow && last && last.fg === s.fg && !last.bg && !last.k && !last.follow && !last.input && !last.raster && !last.block && !last.b && !s.b) out[out.length - 1] = { ...last, t: last.t + s.t }
+    else out.push(s)
+  }
+  return out
+}
+/** the rows within three windows of what shows; the others keep their height and are empty (a scroll draws the page again) */
+const nearby = (rows: Row[], offset: number, seen: number): Row[] => {
+  let y = 0
+  return rows.map((r): Row => {
+    const h = rowH(r), at = y
+    y += h
+    return at + h > offset - 3 * seen && at < offset + 4 * seen ? r : h > 1 ? [{ t: '', block: { w: 1, rows: Array.from({ length: h }, (): Row => []) } }] : []
+  })
+}
+/** a page as the pane takes it: whole, or if that is too much, what is near the part that shows; and the rows drawn */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const fitted = (ui: any, rows: Row[], cols: number, ring: string | null, paneFocused: boolean, offset: number, seen: number) => {
+  let rs = rows, all = paint(ui, rs, cols, ring, paneFocused)
+  if (pieces(all) > MOST) all = paint(ui, rs = nearby(rows, offset, seen), cols, ring, paneFocused)
+  for (let how = 1; how < 3 && pieces(all) > MOST; how++) all = paint(ui, rs.map(r => plainer(r, how)), cols, ring, paneFocused)
+  return { all, rs }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = null, paneFocused = true) => {

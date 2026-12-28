@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.24.4
+
+- An account with hundreds of faces could not open FACES: the page was too big for the pane, which then went blank. A long page is now drawn only around the part you see, and scrolls as before.
+- What a sync has found so far breaks into lines of about the same length.
+
 ## 0.24.3
 
 - ABOUT, the short film, is at the top of every page from the login page on, also once you have a plan. Before, it came only after the first goal and left once you joined.
