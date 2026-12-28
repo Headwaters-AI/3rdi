@@ -5428,7 +5428,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }
     if (tab === 'settings') {
       // the versions installed here, and one press to update when either is behind
-      sect('VERSIONS', u?.busy ? g(u.busy, K.dim) : pending(u) ? btn('acct-upd', 'Update', true, () => doUpdate($)) : btn('acct-check', 'Check', false, () => checkUpdates($, true)))
+      sect('VERSIONS', u?.busy ? g(u.busy, K.dim) : pending(u) ? btn('acct-upd', 'Update', true, () => doUpdate($)) : btn('acct-check', 'Check for updates', false, () => checkUpdates($, true)))
       const ver = (name: string, p: { have: string; latest: string } | null | undefined) => p
         ? `${name} ${p.have}${behind(p) ? ` (${p.latest} is out)` : ''}` : `${name}: not checked`
       out.push(...beside(`${ver('hwai CLI', u?.cli)} · ${u?.mod ? ver('3rdI', u.mod) : '3rdI: a working copy, updated by hand'}`, K.text, []))
