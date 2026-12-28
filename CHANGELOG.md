@@ -5,7 +5,8 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.22.0
 
 - Before joining, ⏵ ABOUT stands left of JOIN. It opens a film in the middle of the pane, in place of the map. JOIN's page has it too, beside its title, and only JOIN ✕ in its top row. The film is still to come: braille clouds hold its place.
-- ◔ VIEW is dim, and the map's arrows show only when the map has somewhere to go.
+- The map's arrows show only when the map has somewhere to go.
+- ◔ VIEW is off for now.
 - A button that can do nothing now is darker than a dim one, everywhere.
 
 ## 0.21.4

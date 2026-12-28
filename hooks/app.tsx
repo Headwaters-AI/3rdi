@@ -307,6 +307,9 @@ export const agentBtn = (key: string, label: string, on: () => unknown): Row => 
 const unblockBtn = (key: string, on: () => unknown, name = 'Unblock'): Row => btn(key, `${AGENT} Unblock`, false, on, name, false, K.ink, K.wait)
 /** a button that can do nothing now: darker than a dim one, which can still be pressed */
 export const offBtn = (label: string): Row => g(` ${label.toUpperCase()} `, K.dark, true, K.off)
+// ◔ VIEW opens a map in the browser. Off for now, everywhere: its place is kept, and `true` brings it back
+const VIEW_ON: boolean = false
+const viewBtn = (key: string, open: () => unknown): Row => VIEW_ON ? muted(key, '◔ View', open) : offBtn('◔ View')
 export const muted = (key: string, label: string, on: () => unknown): Row => [{ t: ` ${label.toUpperCase()} `, fg: K.dim, bg: K.field, b: true, k: key, on, name: label }]
 const link = (key: string, t: string, fg: string, on: () => unknown, b = false): Row => [{ t, fg, b, k: key, on, name: t.trim() }]
 // what a premise names: #things and @owner~faces, as the server reads them (utils/mentions.py)
@@ -3678,7 +3681,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }
     if (named) for (const l of wrap(x.key, w - 2 * lead)) rows.push([...sp(lead), ...g(l, K.bright, true)])
     if (x.description) for (const l of wrap(x.description, w - 2 * lead)) rows.push([...sp(lead), ...g(l, K.dim)])
-    rows.push([], right([], [...muted('view-goals', '◔ View', () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-purpose', 'Chat', talk), ...sp(lead)], w), [])
+    rows.push([], right([], [...viewBtn('view-goals', () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-purpose', 'Chat', talk), ...sp(lead)], w), [])
     rows.push(...goalsMap(x, w, lead), [], [], ...legend(w, (x.goals ?? []).map(y => ({ scope: goalScope(y), mark: g('■ ', y.achieved ? K.white : K.dark), name: y.key }))))
     return rows
   }
@@ -3880,7 +3883,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       // the map's own row stands above the feeds, so what falls from them falls on the map
       out.splice(top, 0, [], mapRow(W, 1, 'home-', { out: (pans || z0 > 1) && z0 > ZOOM_MIN && zoomTo(z0 / 1.5), in: z0 < ZOOM_MAX && zoomTo(z0 * 1.5), fit: (pans || z0 > 1) && (() => { const f = fitZoom(goals, W, H); return zoomTo(f, true)() }),
         left: map.w > W && v.x > 0 && move(-dx, 0), up: map.h > H && v.y > 0 && move(0, -dy), down: map.h > H && v.y < map.h - H && move(0, dy), right: map.w > W && v.x < map.w - W && move(dx, 0) },
-        [...(W < 60 ? [] : work), ...muted('home-view', '◔ View', () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)], 1))
+        [...(W < 60 ? [] : work), ...viewBtn('home-view', () => viewMap(goals)), ...sp(1), ...agentBtn('home-chat', 'Chat', talk)], 1))
       const seen = new Map<string, { y: GoalInfo; n: string }>(), lights = new Map<GoalInfo, (n: string) => string>()
       const now0 = windowOf(map, W, H, v), view = `${W}:${H}:${z0}:${JSON.stringify(a.homeAt ?? null)}`
       if (REDO && !REDO.saved) REDO.was = { cells: now0, view, corner: cornerOf(map, W, H, v) }
@@ -4543,7 +4546,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const by = (dx: number, dy: number) => () => view(v => ({ ...v, x: v.x + dx, y: v.y + dy })), px = Math.ceil(mw / 4), py = Math.ceil(mh / 4)
     out.push([], mapRow(VW, 3, '', { out: panning && (() => zoomTo(zm.z / 1.5)), in: zm.z < 4 && (() => zoomTo(zm.z * 1.5)), fit: panning && (() => view(() => ({ z: 1, x: 0, y: 0 }))),
       left: panning && zm.x > 0 && by(-px, 0), up: panning && zm.y > 0 && by(0, -py), down: panning && zm.y < ZH - mh && by(0, py), right: panning && zm.x < ZW - mw && by(px, 0) },
-      [...muted('view-goal', '◔ View', () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-goal', 'Chat', () => talkGoal(x))]))
+      [...viewBtn('view-goal', () => viewGoal(x)), ...sp(1), ...agentBtn('discuss-goal', 'Chat', () => talkGoal(x))]))
     out.push([])
     const drawn = drawBlocks(x.nodes, ZW, ZH, { selected: a.selected, window: { x0: zm.x, y0: zm.y, w: mw, h: mh }, tick }).lines
     // zoomed in, the view is the window as it stands; at fit, empty rows above and below are trimmed
