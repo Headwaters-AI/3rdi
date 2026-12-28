@@ -48,13 +48,9 @@ const lists = (props: any[] = [], its: any = items) => (a: string[]) => a[0] ===
 const ONE = { changes: { fs_h: [change()] }, bottom: 'prp:prp_1', next: { fs_h: { picks: [], order: [] } } }
 const at_ = async (s: any, k: string) => spans(await s.see()).find((x: any) => x.k === k)
 
-test('the ghost goes through the word and back, over one or two letters at a time; at rest the word is whole', () => {
-  expect(chatWord(false, 7)).toBe('ᗣ CHATTING')
-  const at = Array.from({ length: 19 }, (_, t) => chatWord(true, t))
-  expect(at.every(w => [...w].length === 10 && [...w].filter(c => 'ᗣᗧ'.includes(c)).length === 1)).toBe(true)
-  const where = at.map(w => [...w].findIndex(c => 'ᗣᗧ'.includes(c)))
-  expect([where[0], where[9], where[18], where.every((x, i) => !i || Math.abs(x - where[i - 1]!) === 1)]).toEqual([0, 9, 0, true])
-  expect(at.every(w => [...'  CHATTING'].filter((c, i) => c !== ' ' && [...w][i] !== c).length <= 2)).toBe(true)
+test('the ghost eats in its place at the left while the agent works, and the word stays whole', () => {
+  expect([0, 1, 2, 3, 4].map(k => chatWord(true, k))).toEqual(['ᗧ CHATTING', 'ᗧ CHATTING', 'ᗣ CHATTING', 'ᗣ CHATTING', 'ᗧ CHATTING'])
+  expect([0, 7].map(k => chatWord(false, k))).toEqual(['ᗣ CHATTING', 'ᗣ CHATTING'])
 })
 test('what a command does is read from its words, whatever the quoting; reading does nothing', () => {
   expect(commandsIn(`A=1 hwai x "a \\"b\\" ; c" 'd|e' && echo hi | cat`)).toEqual([['A=1', 'hwai', 'x', 'a "b" ; c', 'd|e'], ['echo', 'hi'], ['cat']])
@@ -73,8 +69,8 @@ test('CHAT on a proposal: it reads CHATTING until END CHAT, which leaves the pro
   expect([s.box.text.startsWith('[3rdI discuss] ') && s.box.text.includes('prp_1'), (await s.text()).includes(' ᗣ CHATTING ')]).toEqual([true, true])
   expect([(await at_(s, 'acc-prp_1')).bg === on, typeof (await at_(s, 'acc-prp_1')).on]).toEqual([false, 'function'])   // quiet, and it works
   heard(s.box.text); s.box.text = 'and then'
-  expect([await s.text(undefined, 4) === await s.text(undefined, 5), (await s.text(undefined, 4)).includes('ᗣ CHATTING')]).toEqual([false, false])
-  rested(); expect((await s.text(undefined, 5)).includes(' ᗣ CHATTING ')).toBe(true)
+  expect([(await s.text(undefined, 4)).includes(' ᗧ CHATTING '), (await s.text(undefined, 6)).includes(' ᗣ CHATTING ')]).toEqual([true, true])
+  rested(); expect((await s.text(undefined, 4)).includes(' ᗣ CHATTING ')).toBe(true)
   // under the pointer, in the same cells
   const b = await at_(s, 'chat-prp_1'), over = (await s.see()).flatMap(function f(r: any): any[] { return r.flatMap((x: any) => x.block ? x.block.rows.flatMap(f) : x.reveals ?? []) }).find((x: any) => x.scope === b.scope)
   expect([over.rows[0][0].t, over.rows[0][0].t.length === b.t.length]).toEqual(['   END CHAT   '.slice(0, b.t.length), true])

@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.21.1
+
+- The ghost on CHATTING stays at the left of the word and moves there while your agent works, so the word is always whole.
+
 ## 0.21.0
 
 - Flowers grow at the foot of Home's map, one for each proposal that waits for you, up to nineteen, in the color of its box. One sprouts when a proposal comes in, and they come in four kinds.

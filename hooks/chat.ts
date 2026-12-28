@@ -26,15 +26,8 @@ export const heard = (text: string): boolean => {
 }
 export const rested = (): boolean => { const was = !!CHAT?.busy; if (CHAT) CHAT.busy = false; return was }
 
-const WORD = [...'ᗣ CHATTING']
-/** the button's words: at work, the ghost goes left and right through them, over a letter or two at a time */
-export const chatWord = (busy: boolean, tick: number): string => {
-  if (!busy) return WORD.join('')
-  const last = WORD.length - 1, i = tick % (2 * last), at = i <= last ? i : 2 * last - i, out = [' ', ...WORD.slice(1)]
-  out[at] = tick % 2 ? 'ᗣ' : 'ᗧ'
-  if (tick % 2 === 0 && at < last) out[at + 1] = ' '
-  return out.join('')
-}
+/** the button's words: the ghost stands at the left, and while the agent is at work it eats there, as every ghost does */
+export const chatWord = (busy: boolean, tick: number): string => `${busy && Math.floor(tick / 2) % 2 === 0 ? 'ᗧ' : 'ᗣ'} CHATTING`
 
 /** what one hwai command does to a state */
 export type Act =
