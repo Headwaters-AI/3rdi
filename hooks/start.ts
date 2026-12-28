@@ -293,7 +293,7 @@ export const askBox = (title: string, body: Row[], w: number, close: Row = []): 
   const top: Row = close.length ? [...g(`╔${'═'.repeat(inner - 1 - width(close))}`, K.wait, false, K.bg), ...close, ...g('═╗', K.wait, false, K.bg)] : edge('╔', '╗')
   return [top, line([]), ...wrap(title, k).map(l => line(mid(g(l, K.white, true), inner))), line([]), ...body.map(line), line([]), edge('╚', '╝')]
 }
-export const TAGLINE = ['AI has a left brain.', '3rdI gives it the right.', 'You set the goals.']
+export const TAGLINE = ['Give your agents', 'causal reasoning, taste, judgment.', 'You set the goals.']
 /** the lines under the first screen's map: the tagline, a message, the buttons, and the space around them */
 const FOOT = TAGLINE.length + 4
 /** a set-up box in the middle of the grown map, whose goals stay where the first screen has them */

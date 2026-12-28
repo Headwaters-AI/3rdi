@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.20.5
+
+- The first screen says: Give your agents causal reasoning, taste, judgment. You set the goals.
+
 ## 0.20.4
 
 - UNBLOCK says who or what it needs beside its name, not on a row of its own.
