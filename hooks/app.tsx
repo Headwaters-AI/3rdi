@@ -134,13 +134,26 @@ async function startPay($: Api, plan: PlanId) {
   }
   await set($, { join: { step: 'pay', plan, url: typeof r.data?.checkout_url === 'string' ? r.data.checkout_url : null } })
 }
-async function checkPaid($: Api, c: Ctx) {
+/** the plan paid for is the one that counts. TEAM stands for either; another than the one chosen here is said so */
+export async function checkPaid($: Api, c: Ctx) {
   const j = (await read($, app)).join
   if (j?.step !== 'pay' || !j.plan) return
   const r = await hwai($, ['account:show'])
-  if (!r.ok || r.data?.plan !== j.plan || r.data.subscription_status !== 'active') return
-  await set($, { free: false, working: {}, join: { step: 'link', plan: j.plan } })
+  const got = String(r.data?.plan ?? 'free'), now = (await read($, app)).join
+  if (!r.ok || !MONTHLY.includes(got) || r.data?.subscription_status !== 'active') return
+  if (now?.step !== 'pay' || now.plan !== j.plan) return   // gone BACK, or another plan chosen, meanwhile
+  if (got !== j.plan && got !== 'team') {
+    if (now.got !== got) await set($, { free: false, working: {}, join: { ...now, got } })
+    return
+  }
+  await set($, { free: false, working: {}, join: { step: 'link', plan: j.plan, got } })
   void linkChatGPT($, c)
+  void loadHome($, c)
+}
+/** paid for another plan than the one chosen here: the account page, read again, shows it and can change it */
+async function seePlan($: Api, c: Ctx) {
+  await set($, { join: null, error: null, account: null, page: 'account', prev: 'home' })
+  void loadAccount($, c)
   void loadHome($, c)
 }
 async function leaveJoin($: Api, c: Ctx) {
@@ -3101,6 +3114,8 @@ const PLANS: { id: PlanId; price: string; per: string; maestro: string; compile:
   { id: 'connect', price: '$17', per: 'a month', maestro: '25M', compile: '500k', rpm: 60, gpt: 'link your plan' },
   { id: 'pro', price: '$49', per: 'a month', maestro: '75M', compile: '1.5M', rpm: 120, gpt: 'link your plan' },
 ]
+/** every plan by the month: those, and TEAM, which we give */
+const MONTHLY = [...PLANS.map(p => p.id as string), 'team']
 const planOf = (id: unknown) => PLANS.find(p => p.id === id)
 // what joining gives, beside what is free
 const GIVES: [string, string][] = [
@@ -5244,13 +5259,20 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const mid = (rows: Row[]) => rows.map(r => [...sp(Math.floor((C - bw) / 2)), ...r])
     // a link in full, over as many lines as it takes
     const whole = (url: string): Row[] => Array.from({ length: Math.ceil(url.length / (inner - 2)) }, (_, i) => [...sp(1), ...g(url.slice(i * (inner - 2), (i + 1) * (inner - 2)), K.bright)])
+    if (j.step === 'pay' && p && j.got) {
+      const is = j.got.toUpperCase()
+      return centered(mid(box([[], pbtns(g(` YOU ARE ON ${is}`, K.alert, true), g(`not ${p.id.toUpperCase()}`, K.dim), inner), [],
+        ...ptext(`You chose ${p.id.toUpperCase()} here, but the plan you paid for is ${is}. It is active, and nothing more is due.`, inner, K.text), [],
+        ...ptext('Go back to see your account. You can change your plan there.', inner, K.text), [],
+        pbtns([], btn('pay-back', 'Back', true, () => seePlan($, c), 'Back to your account', false, K.ink, K.wait), inner), []], bw, K.alert)), '')
+    }
     if (j.step === 'pay' && p) return centered(mid(box([[], pbtns(g(` ${p.id.toUpperCase()}`, K.bright, true), g(`${p.price} ${p.per}`, K.dim), inner), [],
       ...ptext('Check out with Stripe, in your browser:', inner, K.text), ...(j.url ? whole(j.url) : [g(' Opening a payment page…', K.dim)]), [], g(' ◷ Waiting for your payment…', K.dim), [],
       pbtns([], [...muted('pay-back', 'Back', async () => { await set($, { join: { step: 'plans' }, error: null }) }), ...(j.url ? [...sp(2), ...muted('pay-copy', 'Copy link', () => copyUrl($, j.url!)), ...sp(2), ...btn('pay-open', 'Open browser', true, () => openUrl($, j.url!), 'Open browser', false, K.ink, K.wait)] : [])], inner), []], bw, K.wait)),
       'Pay in your browser, and this page continues by itself.')
     if (j.step === 'link') {
       const link = (a.account as { chatLink?: ChatLink } | null)?.chatLink
-      return centered(mid(box([[], pbtns(g(' LINK CHATGPT', K.bright, true), g(p ? `✓ ${p.id.toUpperCase()} is active` : '', K.dim), inner), [],
+      return centered(mid(box([[], pbtns(g(' LINK CHATGPT', K.bright, true), g(p ? `✓ ${(j.got ?? p.id).toUpperCase()} is active` : '', K.dim), inner), [],
         ...ptext('Run OpenAI models on your own ChatGPT plan, at no extra cost.', inner, K.text), [],
         ...(link?.error ? ptext(link.error, inner, K.alert) : link?.url ? [[...g(' 1. Open this page   ', K.dim), ...(len(link.url) <= inner - 22 ? g(link.url, K.bright) : [])], ...(len(link.url) <= inner - 22 ? [] : whole(link.url)), [...g(' 2. Enter this code  ', K.dim), ...g(link.code, K.bright, true)], [], g(' ◷ Waiting for ChatGPT…', K.dim)] : [g(' Asking ChatGPT for a code…', K.dim)]), [],
         pbtns([], [...muted('link-skip', 'Skip', () => leaveJoin($, c)), ...sp(2), ...(link?.error ? btn('link-again', 'Try again', true, () => { void linkChatGPT($, c) }) : link?.url ? btn('link-open', 'Open browser', true, () => openUrl($, link.url), 'Open browser', false, K.ink, K.wait) : [])], inner), []], bw, K.wait)),
@@ -5359,7 +5381,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           [...muted('chat-unlink', 'Unlink', () => accountAct($, c, ['account:disconnect', 'openai'], 'Unlinking…')), ...sp(3)], C),
           [...sp(3), ...g('Qualifying OpenAI decoders run on your ChatGPT plan, at no extra cost.', K.dim)])
       } else {
-        const canLink = sub.plan === 'connect' || sub.plan === 'pro'
+        const canLink = MONTHLY.includes(sub.plan)
         out.push(right([...sp(3), ...g(canLink ? 'Run qualifying OpenAI decoders on your ChatGPT plan, at no extra cost.' : 'Linking ChatGPT needs the Connect or Pro plan.', K.dim)],
           canLink ? [...btn('chat-link', 'Link ChatGPT', true, () => { void linkChatGPT($, c) }), ...sp(3)] : [], C))
         if (link?.error) out.push([...sp(3), ...g(link.error, K.alert)])

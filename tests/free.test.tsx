@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { clearGarden } from '../hooks/flowers'
-import { APP0, checkCard, draw, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
+import { APP0, checkCard, checkPaid, draw, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const goal = (n: number, key: string, part: string, o: any = {}) => [P(`${n}`, key, { role: 'goal', op: 'and', children: [part] }), P(`${n}.1`, part, { parent: key, ...o })]
@@ -196,5 +196,29 @@ test('ABOUT stands left of JOIN; its film takes the place of the page under the 
   for (const o of [{ faces: [none], film: true }, { free: false, working: {}, film: true }]) {
     const s = (await see(at(o))).s
     expect(s.some(q => ['about-film', 'about-close'].includes(q.k))).toBe(false)
+  }
+})
+
+test('the plan paid for counts: the one chosen or TEAM goes on, another one is said and BACK shows the account', async () => {
+  const pay = async (plan: string, got: string, status = 'active') => {
+    const x = world(at({ page: 'join', prev: 'home', join: { step: 'pay', plan, url: 'https://pay.example/x' } }))
+    x.$.process = { run: async (argv: string[]) => { const d: any = argv[1] === 'account:show' ? { plan: got, subscription_status: status } : argv[1] === 'account:subscription' ? { plan: got, status } : {}; return { exitCode: argv[1] === 'account:connect' ? 1 : 0, stdout: JSON.stringify(d), stderr: '' } }, spawn: () => (async function* () { return { code: 1 } })() }
+    await checkPaid(x.$, {} as any)
+    return x
+  }
+  for (const [plan, got] of [['pro', 'pro'], ['connect', 'connect'], ['pro', 'team'], ['connect', 'team']] as const) {
+    const { w } = await pay(plan, got)
+    expect([plan, got, w.a.join.step, w.a.join.got, w.a.free]).toEqual([plan, got, 'link', got, false])
+  }
+  for (const [got, status] of [['free', 'active'], ['pro', 'incomplete'], ['team', 'past_due']] as const) expect((await pay('pro', got, status)).w.a.join).toEqual({ step: 'pay', plan: 'pro', url: 'https://pay.example/x' })
+  for (const [plan, got] of [['pro', 'connect'], ['connect', 'pro']] as const) {
+    const { w, $ } = await pay(plan, got), page = async () => spans(await draw($, {} as any, 108, 'ada', 0, 48)), s = await page(), t = s.map(x => x.t ?? '').join('').replace(/[\s║]+/g, ' ')
+    expect([w.a.join.step, w.a.free]).toEqual(['pay', false])
+    expect(t).toContain(`YOU ARE ON ${got.toUpperCase()}`); expect(t).toContain(`You chose ${plan.toUpperCase()} here`)
+    // no link left to pay a second time
+    expect(s.map(x => x.k).filter(k => k?.startsWith('pay-'))).toEqual(['pay-back']); expect(t).not.toContain('pay.example')
+    await s.find(x => x.k === 'pay-back')!.on(); await new Promise<void>(r => { (globalThis as any).setTimeout(r, 20) })
+    expect([w.a.page, w.a.join, w.a.account?.sub?.plan]).toEqual(['account', null, got])
+    expect((await page()).map(x => x.t ?? '').join('')).toContain(got.toUpperCase())
   }
 })
