@@ -460,7 +460,7 @@ export const register: Register = on => {
     const now = Date.now()
     if (where === 'login') return drawn('page-welcome', welcomePage(cols, rows, await read($, anim),
       link ? loginButtons(cancelSignIn, () => copyUrl($, link), () => openUrl($, link))
-        : [...wide('login', doing === 'login' ? 'Loading…' : 'Login', false, signIn), ...g('       '), ...wide('signup', 'Sign up', true, go('signup'))],
+        : [...wide('login', doing === 'login' ? 'Loading…' : 'Login', false, signIn), ...g('       '), ...btn('signup', '  Sign up  ', true, go('signup'), 'Sign up')],
       said, opening(now), now, async () => { replay(); await update($, fast, n => n + 1) }, link))
 
     if (where === 'signup') {
