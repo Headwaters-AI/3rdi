@@ -101,7 +101,18 @@ function descend(byNum: Map<string, Laid>, from: Laid, q: number, levels: number
 export type Drawn = { lines: Seg[][]; arms: number; centers: Record<string, { x: number; y: number }> }
 export type Window = { x0: number; y0: number; w: number; h: number }
 
-export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { selected?: string | null; window?: Window; tick?: number; label?: string[]; arms?: boolean } = {}): Drawn {
+type Opts = { selected?: string | null; window?: Window; tick?: number; label?: string[]; arms?: boolean }
+// a map's shape is worked out once: at the next tick only the rows its ghosts are on, or were on, are made again
+type Frame = { still: Seg[][]; from: number; row: (r: number, over: Map<string, Seg>) => Seg[]; ghosts: (t?: number) => Map<string, Seg>; arms: number; centers: Drawn['centers'] }
+const FRAMES = new Map<string, Frame>()
+export function draw(nodes: BlockNode[], cols: number, rows: number, opts: Opts = {}): Drawn {
+  const { tick, ...rest } = opts, key = JSON.stringify([cols, rows, rest, TRUTH_COLOR, nodes])
+  let f = FRAMES.get(key)
+  if (!f) { f = frameOf(nodes, cols, rows, rest); if (FRAMES.size > 40) FRAMES.clear(); FRAMES.set(key, f) }
+  const { still, from, row, arms, centers } = f, over = f.ghosts(tick), on = new Set([...over.keys()].map(k => parseInt(k, 10)))
+  return { lines: still.map((l, i) => on.has(from + i) ? row(from + i, over) : l), arms, centers }
+}
+function frameOf(nodes: BlockNode[], cols: number, rows: number, opts: Omit<Opts, 'tick'>): Frame {
   const { root, byNum, depth } = tree(nodes)
   const W = cols, H = rows * 2
   const cx = (W - 1) / 2, cy = (H - 1) / 2
@@ -245,11 +256,15 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
   }
 
   // ----- sprites: a working face sits in the middle of its block -----
+  // where each may go is found once; the tick only says where on its way it is
+  const ways = new Map<string, { best: { r: number; x: number; len: number } | null; from?: [number, number]; path?: [number, number][] }>()
+  const ghosts = (t?: number) => {
   const overlay = new Map<string, Seg>()
   for (const n of byNum.values()) {
     if (!n.sprite) continue
-    let best: { r: number; x: number; len: number } | null = null
-    for (let r = 0; r < rows; r++) {
+    const known = ways.get(n.number)
+    let best: { r: number; x: number; len: number } | null = known?.best ?? null
+    if (!known) for (let r = 0; r < rows; r++) {
       let run = 0
       for (let x = 0; x <= W; x++) {
         if (x < W && id[2 * r]![x] === n.number && id[2 * r + 1]![x] === n.number) run++
@@ -257,7 +272,7 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
       }
     }
     // a block too thin for a whole cell still shows its figure: on a cell it covers half of
-    if (!best) {
+    if (!best && !known) {
       let run = 0
       for (let r = 0; r < rows && !best; r++) for (let x = 0; x < W; x++) {
         if (id[2 * r]![x] === n.number || id[2 * r + 1]![x] === n.number) { run++; if (run >= 2) { best = { r, x: x - 1 + 1, len: run }; break } }
@@ -275,7 +290,6 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
       overlay.set(`${r}:${x + 1}`, { text: ' ', node, sprite: true })
     }
     // a premise at work: with a tick, its figure turns from ghost to pac-man and back, and walks the cells of its task
-    const t = opts.tick
     if (t === undefined) { if (best) put(best.r, best.x - 1, n.sprite.glyph); continue }
     const ours = (v: string | null | undefined) => {
       const m = v == null ? undefined : byNum.get(v)
@@ -284,13 +298,15 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
     // every bit of its colour that shows is on its way, thin edges too; a cell shows its top half's premise first
     const some = (r: number, x: number) => ours(colorAt(x, 2 * r) ? id[2 * r]![x] : colorAt(x, 2 * r + 1) ? id[2 * r + 1]![x] : null)
     const spots: [number, number][] = []
-    for (let r = 0; r < rows; r++) for (let x = 0; x < W; x++) if (some(r, x)) { spots.push([r, Math.min(x, W - 2)]); x++ }
+    if (!known?.path) for (let r = 0; r < rows; r++) for (let x = 0; x < W; x++) if (some(r, x)) { spots.push([r, Math.min(x, W - 2)]); x++ }
     // a step whose own block is too thin to show starts on a part that does
-    const from = best ? [best.r, best.x - 1] as [number, number] : spots[0]
+    const from = known?.from ?? (best ? [best.r, best.x - 1] as [number, number] : spots[0]), path = known?.path ?? (from ? walk(n.number, spots, from) : [])
+    ways.set(n.number, { best, from, path })
     if (!from) continue
-    const path = walk(n.number, spots, from)
     const [r, x] = path.length ? path[Math.floor((t + late(n.number)) / WALK_TICKS) % path.length]! : from
     put(r, x, Math.floor(t / 2) % 2 ? 'ᗣ' : 'ᗧ')
+  }
+  return overlay
   }
 
   // ----- where each block sits, in cells -----
@@ -307,8 +323,7 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
 
   // ----- cells: two pixels each; a cell belongs to the premise whose pixels it shows -----
   const win = opts.window ?? { x0: 0, y0: 0, w: W, h: rows }
-  const lines: Seg[][] = []
-  for (let r = win.y0; r < Math.min(rows, win.y0 + win.h); r++) {
+  const row = (r: number, overlay: Map<string, Seg>): Seg[] => {
     const line: Seg[] = []
     for (let x = win.x0; x < Math.min(W, win.x0 + win.w); x++) {
       const o0 = overlay.get(`${r}:${x}`)
@@ -350,7 +365,8 @@ export function draw(nodes: BlockNode[], cols: number, rows: number, opts: { sel
       if (last && !o && !seg.bg && !overlay.has(`${r}:${x - 1}`) && last.color === seg.color && last.bg === seg.bg && last.node === seg.node && !!last.void === !!seg.void && !!last.full === !!seg.full) last.text += seg.text
       else line.push(seg)
     }
-    lines.push(line)
+    return line
   }
-  return { lines, arms: arms.length, centers }
+  const none = new Map<string, Seg>(), still = Array.from({ length: Math.max(0, Math.min(rows, win.y0 + win.h) - win.y0) }, (_, i) => row(win.y0 + i, none))
+  return { still, from: win.y0, row, ghosts, arms: arms.length, centers }
 }

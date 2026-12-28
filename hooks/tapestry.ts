@@ -31,6 +31,14 @@ export const sizeOf = (p: Patch): { w: number; h: number } => {
   return { w: Math.round(h * 2.15), h }
 }
 
+// a row's letters, kept with the row: one that did not change is not taken apart again
+const CELLS = new WeakMap<Seg[], (Cell | null)[]>()
+const cellsOf = (l: Seg[]): (Cell | null)[] => {
+  const had = CELLS.get(l); if (had) return had
+  const cs = l.flatMap(z => [...z.text].map((ch): Cell | null => ch !== ' ' || !isAir({ ...z, text: ch }) ? { ...z, text: ch, of: z } : null))
+  CELLS.set(l, cs); return cs
+}
+
 const hits = (a: Placed, b: Placed) => a.x < b.x + b.w + GAP_X && b.x < a.x + a.w + GAP_X && a.y < b.y + b.h + GAP_Y && b.y < a.y + a.h + GAP_Y
 
 /** where each goal goes, in the order given, moved so the whole starts at 0,0 */
@@ -60,8 +68,7 @@ export function tapestry(goals: readonly Patch[], tick = 0, room?: { w: number; 
   const drawn = goals.map(g => {
     const full = alone && alone.h > sizeOf(g).h ? alone : sizeOf(g)
     const s = zoom === 1 ? full : { w: Math.max(20, Math.round(full.w * zoom)), h: Math.max(9, Math.round(full.h * zoom)) }
-    const rows = draw(g.nodes, s.w, s.h, { label: nameLines(g.key), arms: true, tick }).lines
-      .map(l => l.flatMap(z => [...z.text].map((ch): Cell | null => ch !== ' ' || !isAir({ ...z, text: ch }) ? { ...z, text: ch, of: z } : null)))
+    const rows = draw(g.nodes, s.w, s.h, { label: nameLines(g.key), arms: true, tick }).lines.map(cellsOf)
     const ys = rows.flatMap((r, y) => r.some(Boolean) ? [y] : []), xs = rows.flatMap(r => r.flatMap((z, x) => z ? [x] : []))
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
     return rows.slice(y0, y1 + 1).map(r => Array.from({ length: x1 - x0 + 1 }, (_, x) => r[x0 + x] ?? null))

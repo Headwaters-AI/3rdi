@@ -16,7 +16,16 @@ Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premis
 - **A goal:** say in a few lines where it stands and what blocks it, and ask what they want to do.
 - **A proposal:** read it whole (`hwai state:proposals --state-id <fs_...> --json`): its `note` is why, its `ops`
   hold what taking it does, a task's full instruction and the evidence it cites. 3rdI shows the person only the
-  gist, so say the rest in a few plain lines, then ask whether to take it, change it or drop it. Never accept it
-  for them.
+  gist, so say the rest in a few plain lines, then ask whether to take it, change it or drop it.
+  3rdI shows what you do to it as you do it, if each command below is run by itself with `--json`, its answer printed whole:
+  - **Change it,** when they ask for other words or another step. A proposed goal is edited where it is:
+    `hwai state:edit "<goal>" --key "<new words>" --description "<...>" --state-id <fs_...>`. Any other proposal: propose
+    the new version whole (`state:add`, `state:edit` or `state:delete` with `--propose "<why>"`, or `state:propose`), then
+    dismiss the old one (`hwai state:proposals --dismiss <prp_...> --state-id <fs_...>`). Do not accept it yet.
+  - **Take it or drop it only when they say so:** `state:proposals --accept <prp_...>` or `--dismiss <prp_...>`; for a
+    proposed goal, `state:edit "<goal>" --status stated` or `state:delete "<goal>"`. If you are not sure they said yes, ask.
+    A task you accept for them starts an agent of 3rdI's own, as SPAWN AGENT does: do not do its work yourself.
+- **"We're done discussing ...":** they closed the chat. Change nothing more on that proposal, and go on with what they
+  write after it. If they wrote nothing after it, one short line is enough.
 
 Act on what they write under the `===`.

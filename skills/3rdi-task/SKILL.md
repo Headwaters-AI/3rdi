@@ -34,7 +34,7 @@ Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premis
    ```
    While you hold the task, every write into its branch needs `--author <your name>`: without it the
    server refuses the write as someone else's (409).
-   3rdI then shows it as blocked on them; they verify it with UNBLOCK.
+   3rdI then shows it as blocked on them; they answer it with CHAT.
 4. **Release it:** `hwai state:task "<key>" <your name> --release --state-id <fs_...>`.
 5. **Tell the person** in one or two lines what you did and where it is.
 

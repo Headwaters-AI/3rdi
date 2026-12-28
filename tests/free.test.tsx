@@ -1,4 +1,5 @@
 import { test, expect } from 'claude-code/testing'
+import { clearGarden } from '../hooks/flowers'
 import { APP0, checkCard, draw, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
@@ -54,6 +55,7 @@ test('the first move is looked for once, only when the new map has goals and not
 })
 
 test('before joining there is only Home: a face, a goal\'s page, a list, a team or a search is never drawn', async () => {
+  clearGarden()
   const home = (await see(at())).s.map(x => x.t ?? '').join('|')
   for (const o of [{ openFace: 'me' }, { open: { state: 'fs_h', number: '1', key: 'The bakery is thriving' }, selected: '1.1' }, { filter: 'faces' }, { filter: 'teams', openTeam: 't' }, { newFace: true }, { newPick: { kind: 'pick' } },
     { search: { q: '', busy: false, faces: null, fit: null } }, { openFace: 'me', open: { state: 'fs_h', number: '2', key: 'I am strong and rested' } }])
