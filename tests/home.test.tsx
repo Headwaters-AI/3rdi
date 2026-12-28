@@ -499,9 +499,24 @@ test('a step found done: COMPLETE STEP and why, in one sentence; CHAT gives the 
   else throw new Error('CHAT wrote nothing')
 })
 
-test('a proposal names a team it is held for, never the face it is shown in', async () => {
-  const see = async (o: any) => { const p = await page(at({ ...onlyChange(o), teams: [{ name: 'Bakers', states: [{ id: 'fs_t' }], goals: [], faces: [], members: [] }] })); return p.slice(p.indexOf('UPDATE GOAL')).split('\n')[0]! }
-  expect([(await see({})).includes('~me'), (await see({ target: 'fs_t' })).includes('Bakers')]).toEqual([false, true])
+test("a proposal is shown with the goals it changes: a team's on TEAMS and never among ~me's, wherever it was found", async () => {
+  const team = { id: 'g1', name: 'Bakers', description: '', manager: true, states: [{ id: 'fs_t' }], goals: goalsOf('fs_t', tree(1, 'The stall is open on Sundays', [['a pitch is rented']]) as any), faces: [], members: [] }
+  const mine = change({ id: 'prp_1', what: 'a walk every evening' }), theirs = change({ id: 'prp_2', target: 'fs_t', goal: 'The stall is open on Sundays', what: 'a till is bought', author: 'feed:gmail' })
+  const see = (o: any, t: any = [team]) => page(at({ next: { fs_h: { picks: [], order: [{ proposal: 'prp_2' }, { proposal: 'prp_1' }] } }, changes: { fs_h: [mine, theirs] }, teams: t, ...o }), 108, 60)
+  const has = (p: string) => [p.includes('a walk every evening'), p.includes('a till is bought')]
+  const home = await see({})
+  expect(has(home)).toEqual([true, false])                                           // Home, though the agent ranked the team's first
+  expect(home.split('\n')[0]!.includes(' 2 ')).toBe(true)                            // ~me's proposed goal and its one change
+  expect(has(await see({ filter: 'faces', propsOpen: ['me'] }))).toEqual([true, false])
+  const shut = await see({ filter: 'teams' }), open = await see({ filter: 'teams', propsOpen: ['team-g1'] })
+  expect([shut.includes(' 1 NEW + '), ...has(shut)]).toEqual([true, false, false])
+  expect([open.includes(' 1 NEW − '), ...has(open)]).toEqual([true, false, true])
+  expect(open.split('\n').find(l => l.includes('UPDATE GOAL'))!.includes('Bakers')).toBe(false)      // inside the team its name goes without saying
+  // the feed it was read from still lists it, and there it says whose it is
+  const fed = await see({ openFace: 'me', faceTab: 'feeds' })
+  expect([fed.includes('a till is bought'), fed.split('\n').some(l => l.includes('UPDATE GOAL') && l.includes('Bakers'))]).toEqual([true, true])
+  // for a team you are no longer in, it stays where it was found; until the teams are read, it waits
+  expect([has(await see({ changes: { fs_h: [theirs] } }, []))[1], has(await see({ changes: { fs_h: [theirs] }, teams: undefined }))[1]]).toEqual([true, false])
 })
 
 test('UNBLOCK says what it costs and who it needs beside its name, on the same row at any width', async () => {

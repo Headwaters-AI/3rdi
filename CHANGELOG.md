@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.20.6
+
+- A proposal is shown with the goals it changes. One for a team, even if it was read from your own feeds, is on TEAMS under that team (N NEW +), no longer on your Home map or under ~me on FACES. The feed it was read from still lists it.
+
 ## 0.20.5
 
 - The first screen says: Give your agents causal reasoning, taste, judgment. You set the goals.
