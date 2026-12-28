@@ -1062,7 +1062,7 @@ export async function loadFeeds($: Api, c: Ctx, face?: string) {
   await readKept($, checks, at).catch(() => undefined)
   // a feed whose only lack is its sign-in ("run hwai feed:connect <feed>") is what CONNECT does: offer it,
   // never "not readable here"
-  const all = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[]; each?: string }[] | undefined) ?? []
+  const all = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[]; each?: string; accounts?: { id: string; name: string }[] }[] | undefined) ?? []
   // GitHub is not a feed but one for each repository: ADD FEED's picker connects them
   const gh = all.find(f => f.feed === 'github' && f.each)
   await update($, app, x => ({ ...x, github: gh ? { ...x.github, problem: gh.problem } : null }))
@@ -1070,7 +1070,7 @@ export async function loadFeeds($: Api, c: Ctx, face?: string) {
   const list = all.filter(f => !f.each && (held.has(f.feed) || !Object.values(TAKES_OVER).includes(f.feed)))
     .map(f => f.problem && /run hwai feed:connect\b/.test(f.problem) ? { ...f, problem: null } : f)
   const modes = await feedModes($)
-  const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; every_seconds?: number | null; folders?: Folder[]; goal?: { key: string; state: string } | null; counts?: Record<string, number> | null }[] | undefined) ?? [])
+  const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; every_seconds?: number | null; folders?: Folder[]; accounts?: { id: string; name: string; read: boolean }[]; goal?: { key: string; state: string } | null; counts?: Record<string, number> | null }[] | undefined) ?? [])
   // what agents may do to the goals with what a feed shows: the CLI says (0.3.20 on); an older one, the defaults
   const goalsOf = (feed: string) => on.find(x => x.feed === feed)?.goals ?? (feed === 'files' ? 'ask' : 'settle')
   const folders = on.find(x => x.feed === 'files')?.folders
@@ -1094,6 +1094,7 @@ export async function loadFeeds($: Api, c: Ctx, face?: string) {
     // the server says which feeds are connected: only a pull still running here, or a skip, outlives it
     const next = conn && !conn.disabled && conn.last_pull ? nextSync(nextAt(k, conn)) : undefined
     const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'], goals: goalsOf(f.feed), next, goal: conn?.goal ?? null,
+      accounts: conn?.accounts ?? f.accounts?.map(x => ({ ...x, read: true })),
       at: conn && !conn.disabled ? nextAt(k, conn) : null,
       ...(typeof conn?.every_seconds === 'number' ? { every: conn.every_seconds } : {}) }
     if (old && (old.status === 'running' || old.status === 'skipped' || (old.status === 'paused' && conn))) return { ...old, ...m, problem: f.problem }
@@ -1254,6 +1255,17 @@ async function setEvery($: Api, c: Ctx, feed: string, n: number) {
   const r = await hwai($, ['feed:every', feed, String(n), '--face', await who($)])
   await set($, { busy: null, error: r.ok ? null : /command feed:every not found/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to choose this.' : r.error })
   await loadFeeds($, c)
+}
+/** an account of a feed ticked or not: the next sync, and every search, reads only those ticked. One stays: with none
+ *  there is nothing to read, and DISCONNECT is for that */
+async function setAccount($: Api, c: Ctx, f: FeedRow, id: string, on: boolean) {
+  if (!on && !(f.accounts ?? []).some(x => x.read && x.id !== id)) { $.ui.toast('Keep at least one, or disconnect the feed'); return }
+  const at = await atFace($), mark = (v: boolean) => setRows($, at.face, rows => rows.map(x => x.feed === f.feed ? { ...x, accounts: x.accounts?.map(y => y.id === id ? { ...y, read: v } : y) } : x))
+  // what was sorted under the other choice is not sent
+  UPLOADS.delete(keyOf(at.face, f.feed))
+  await mark(on)
+  const r = await hwai($, ['feed:accounts', f.feed, on ? '--add' : '--remove', id, '--face', at.face])
+  if (!r.ok) { await mark(!on); await set($, { error: r.error }) }
 }
 const FOLDER_HINT: Record<string, string> = {
   read: 'Agents only read it.',
@@ -1761,14 +1773,18 @@ async function connect($: Api, c: Ctx, feed: string) {
   await setFeed($, at, feed, { status: 'running', phase: 0, pct: 0, note: 'Connecting… if your browser opens, sign in there.' })
   const a0 = await read($, app)
   const trust = a0.addTrust ?? 'some', i = Math.max(0, TRUST.indexOf(trust as typeof TRUST[number]))
-  const multi = (a0.feeds.find(x => x.feed === feed)?.modes ?? []).length > 1
+  const row = a0.feeds.find(x => x.feed === feed), multi = (row?.modes ?? []).length > 1
+  // when there was a choice, the accounts ticked are named: one added to the computer later is then not read by itself
+  const left = a0.addLeft?.feed === feed ? a0.addLeft.ids : []
+  const accts = (row?.accounts ?? []).length > 1 ? row!.accounts!.filter(x => !left.includes(x.id)).flatMap(x => ['--account', x.id]) : []
   const mode = multi ? ['read', 'drafts', 'full'][i]! : null
   const first = a0.stage < STAGES
   await toHome($, { addFeed: false, addPick: null, addTrust: null })
   // held while it connects: the check for a read that was cut off leaves it alone
   running.set(k, { stop: false })
-  const r = await hwai($, ['feed:connect', feed, '--face', at.face, '--window', '30d', ...(mode ? ['--mode', mode] : [])], 330_000)
+  const r = await hwai($, ['feed:connect', feed, '--face', at.face, '--window', '30d', ...(mode ? ['--mode', mode] : []), ...accts], 330_000)
   running.delete(k)
+  if (r.ok) await set($, { addLeft: null })
   if (!r.ok && !/already connected/i.test(r.error)) { await syncFailed($, { at, feed, step: 'connect', error: r.error, tries: 1 }); return notHome($, first, r.error) }
   await hwai($, ['feed:goals', feed, ['ask', 'settle', 'edit'][i]!])
   void pull($, c, feed, at)
@@ -3683,6 +3699,10 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         ? [...sp(1), { t: lead, fg: K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
         : [...sp(1 + lead.length), ...r])
     })
+  // the accounts of a feed that holds several, a line each, ticked when it is read; nothing for a feed with only one
+  const accountLines = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown): Row[] => (xs ?? []).length < 2 ? [] : [[],
+    [...sp(1), ...g('ACCOUNTS', K.text, true)], ...xs!.map((x): Row => [...sp(1),
+      { t: `${x.read ? '✓' : ' '} ${clip(x.name, inner - 5)}`, fg: x.read ? K.bright : K.dim, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) }])]
   // the goal a repository is for, a line each: none (each piece goes where it belongs), then the open face's
   // goals and those of its teams
   const goalLines = (key: string, now: { key: string; state: string } | null, inner: number, pick: (x: { key: string; state: string } | null) => unknown): Row[] => {
@@ -3787,6 +3807,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...EVERY.flatMap(n => [...btn(`every-${key}-${n}`, `${n === everyNow ? '●' : '○'} ${everyWord(n)}`, false, async () => { if (n !== everyNow) await setEvery($, c, f.feed, n) }, undefined, true), ...sp(1)])]
     const modeRows: Row[] = a.modePick === key && !busyNow ? [[],
       [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustRows,
+      ...(fo ? [] : accountLines(key, f.accounts, inner, (id, on) => setAccount($, c, f, id, on))),
       ...(everyRow.length ? [[] as Row, everyRow] : []),
       ...(repo ? [[], [...sp(1), ...label('GOAL')], ...goalLines(key, f.goal ?? null, inner, x => setRepoGoal($, c, f.feed, x))] : []),
       [], [...sp(1), ...muted(`disc-${key}`, 'Disconnect', drop)], []] : []
@@ -4613,9 +4634,15 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const id = a.addPick!, ours = con && a.feeds.find(f => f.feed === TAKES_OVER[con.server] && f.status !== 'new' && f.status !== 'skipped')
       const kind = con ? (MAIL.test(id) ? 'send' : 'read') : (own!.modes ?? []).length > 1 ? 'send' : 'read'
       const back = async () => { await set($, { addPick: null, addTrust: null }) }
+      // every account is ticked until one is taken off, and one stays: nothing is read before CONNECT
+      const left = a.addLeft?.feed === id ? a.addLeft.ids : [], accts = own?.accounts?.map(x => ({ ...x, read: !left.includes(x.id) }))
+      const tick = async (x: string, on: boolean) => {
+        if (!on && accts!.filter(y => y.read).length < 2) { $.ui.toast('Keep at least one'); return }
+        await set($, { addLeft: { feed: id, ids: on ? left.filter(y => y !== x) : [...left, x] } })
+      }
       return panel(C, addSize, [[], [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)],
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : []), [],
-        ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), [],
+        ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), ...accountLines(`new-${id}`, accts, inner, tick), [],
         pbtns([], [...(first ? [] : [...muted('feed-back', 'Back', back), ...sp(2)]), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
         K.line, g(' TRUST LEVEL ', K.bright, true), shut)
     }

@@ -1,0 +1,65 @@
+import { test, expect } from 'claude-code/testing'
+import { APP0, AT_BOTTOM, FIRST_SYNC, draw, resetApp } from '../hooks/app'
+
+const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.block ? flat(x.block.rows) : x.input ? x.input.value : x.t).join('')).join('\n')
+const spans = (rs: any[]): any[] => rs.flatMap(r => r.flatMap((x: any) => x.block ? spans(x.block.rows) : [x]))
+const ada = { alias: 'me', name: 'Ada', state: 'fs_s', attributes: { age: '34', gender: 'woman' } }
+const gmail = { feed: 'gmail', title: 'Gmail', blurb: '', problem: null, status: 'new', phase: 0, pct: 0, note: '', modes: ['read', 'drafts'] }
+const me = (goals: any[]) => [{ alias: 'me', name: 'Ada', specialty: '', stateId: 'fs_s', shared: [], goals }]
+// an account whose hwai answers from `said`, and fails for the commands in `fails`
+const world = (a: any, said: Record<string, any> = {}, fails: Record<string, string> = {}) => {
+  const w = { held: { app: { ...APP0, ...a }, me: 'ada' } as any, n: 1, kept: {} as any, calls: [] as string[], said: { 'account:balance': { is_active: true }, 'face:get': ada, 'feed:list': { feeds: [{ feed: 'gmail', title: 'Gmail', problem: null }] }, 'feed:status': { feeds: [] }, 'state:get': { data: [] }, ...said } as any, fails }
+  const $: any = {
+    state: { get: async (r: any) => ({ value: w.held[r.key], version: w.n }), set: async (r: any, v: any, o: any) => { if (o?.ifVersion !== undefined && o.ifVersion !== w.n) return { isSet: false }; w.held[r.key] = v; w.n++; return { isSet: true } } },
+    ui: { toast: () => undefined, scroll: async () => undefined, open: async () => ({ isPlaced: true }), focus: async () => ({}), status: () => undefined },
+    store: { get: async (k: string, o?: any) => o?.isVersioned ? { value: w.kept[k], version: 0 } : w.kept[k], set: async (k: string, v: any) => { w.kept[k] = v; return { isSet: true } }, delete: async () => undefined },
+    clock: { sleep: async () => undefined }, tool: { list: async () => [] }, agent: { list: async () => [] },
+    process: { run: async (x: any) => { const v = Array.isArray(x) ? x : x.argv
+      if (v[0] !== 'hwai') return { exitCode: 0, stdout: '', stderr: '' }
+      w.calls.push(v.slice(1).join(' '))
+      return w.fails[v[1]] ? { exitCode: 2, stdout: '', stderr: `Error: ${w.fails[v[1]]}` } : { exitCode: 0, stdout: JSON.stringify(w.said[v[1]] ?? {}), stderr: '' } } } }
+  return { w, $, a: () => w.held.app }
+}
+const c = { focus: () => undefined, logout: async () => undefined } as any
+const see = async ($: any) => (AT_BOTTOM.id = null, draw($, c, 108, 'ada', 0, 48))
+const fresh = async ($: any) => { await resetApp($); FIRST_SYNC.on = false }
+
+const mail = { ...gmail, feed: 'mail', title: 'Apple Mail', accounts: [{ id: 'ada@work.example', name: 'Work (ada@work.example)', read: true }, { id: 'ada@home.example', name: 'Home (ada@home.example)', read: true }] }
+const press = async ($: any, k: string) => spans(await see($)).find(x => x.k === k)!.on()
+
+test('a feed with several accounts asks which to read before it is connected, and names those ticked', async () => {
+  const { w, $, a } = world({ stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feeds: [mail], feedsLoaded: true, faces: me([]) }); await fresh($)
+  await $.state.set({ key: 'app' }, { ...APP0, stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feeds: [mail], feedsLoaded: true, faces: me([]) })
+  const t = flat(await see($))
+  expect(t.includes('ACCOUNTS') && t.includes('✓ Work (ada@work.example)') && t.includes('✓ Home (ada@home.example)')).toBe(true)
+  expect(w.calls.some(x => x.startsWith('feed:connect') || x.startsWith('feed:pull'))).toBe(false)
+  await press($, 'acct-new-mail-ada@work.example')
+  expect(flat(await see($)).includes('✓ Work')).toBe(false)
+  // the last one stays
+  await press($, 'acct-new-mail-ada@home.example')
+  expect(flat(await see($)).includes('✓ Home')).toBe(true)
+  await press($, 'feed-connect')
+  for (let i = 0; i < 40 && !w.calls.some(x => x.startsWith('feed:connect')); i++) await Promise.resolve()
+  expect(w.calls.find(x => x.startsWith('feed:connect'))!.includes('--account ada@home.example')).toBe(true)
+  expect(w.calls.find(x => x.startsWith('feed:connect'))!.includes('work.example')).toBe(false)
+  expect(a().addLeft ?? null).toBe(null)
+})
+test('a feed with one account, or an hwai that does not say, asks nothing', async () => {
+  for (const accounts of [undefined, [mail.accounts[0]]]) {
+    const { $ } = world({ stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feeds: [{ ...mail, accounts }], feedsLoaded: true, faces: me([]) })
+    expect(flat(await see($)).includes('ACCOUNTS')).toBe(false)
+  }
+})
+test("a feed's settings tick and untick its accounts, between TRUST LEVEL and SYNC EVERY", async () => {
+  const on = { ...mail, status: 'done', phase: 3, goals: 'settle', mode: 'read', every: 14400 }
+  const { w, $, a } = world({ page: 'home', stage: 4, openFace: 'me', filter: 'faces', faceTab: 'feeds', stateId: 'fs_s', feeds: [on], feedsLoaded: true, faces: me([]), modePick: 'mail', face: { specialty: '', description: '', attributes: {} } })
+  const t = flat(await see($))
+  expect(t.indexOf('TRUST LEVEL') < t.indexOf('ACCOUNTS') && t.indexOf('ACCOUNTS') < t.indexOf('SYNC EVERY') && t.includes('ACCOUNTS')).toBe(true)
+  await press($, 'acct-mail-ada@work.example')
+  expect(w.calls).toEqual(['feed:accounts mail --remove ada@work.example --face me --json'])
+  expect(a().feeds[0].accounts.map((x: any) => x.read)).toEqual([false, true])
+  // one that could not be saved is shown as it was
+  w.fails = { 'feed:accounts': 'The server did not answer.' }
+  await press($, 'acct-mail-ada@work.example')
+  expect([a().feeds[0].accounts[0].read, a().error]).toEqual([false, 'The server did not answer.'])
+})

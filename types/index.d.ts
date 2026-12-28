@@ -21,6 +21,8 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
   due?: boolean
   /** what agents may do with it on this machine (read, drafts, full), and what it can be */
   mode?: string; modes?: string[]
+  /** the accounts it holds on this computer, for a feed with several, and whether it reads each (hwai feed:accounts) */
+  accounts?: { id: string; name: string; read: boolean }[]
   /** what agents may do to the goals with what it shows: ask, settle or edit (hwai feed:goals) */
   goals?: string
   /** how often it is synced, in seconds (its premise's TTL; hwai feed:every) */
@@ -194,6 +196,7 @@ export type App = {
   goalTyped?: boolean                  // ADD GOAL's field holds something, so Add is live
   addMode?: string | null              // the mode picked for a feed being connected (before #2578)
   trustPick?: string | null            // the feed (or 'folder') whose trust is being chosen before CONNECT
+  addLeft?: { feed: string; ids: string[] } | null   // the accounts of it not to be read, unticked before it is connected
   addTrust?: string | null             // the trust chosen for it: none, some or full
   folderPick?: string | null           // a folder picked, waiting for its trust and CONNECT
   modePick?: string | null             // the feed whose mode choices are open
