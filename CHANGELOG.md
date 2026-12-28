@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.24.3
+
+- ABOUT, the short film, is at the top of every page from the login page on, also once you have a plan. Before, it came only after the first goal and left once you joined.
+
 ## 0.24.2
 
 - Everyone starts the same way, whether the account was made here or on the website, paid or not: a first feed, then a first goal on the map. Until both are there, nothing else opens. My Account stays open, to log out or see to a card.

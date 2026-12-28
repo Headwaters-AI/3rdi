@@ -19,6 +19,26 @@ test('the first screen shows a grown map, the three lines and two buttons', asyn
   }
 })
 
+test('ABOUT plays on the login page and on sign-up, before there is an account', async ($, on) => {
+  on('command.register', () => ({ value: { command: '3rdi' } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.focus', () => ({}))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('store.get', () => ({ value: undefined }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'about-film' })
+  expect(await ui.find({ type: 'Button', key: 'about-close' } as never)).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'login' } as never)).toBeFalsy()
+  await ui.press({ key: 'about-close' })
+  await ui.press({ key: 'signup' })
+  await ui.press({ key: 'about-film' })
+  expect(await ui.find({ type: 'Button', key: 'about-close' } as never)).toBeTruthy()
+  await ui.press({ key: 'about-close' })
+  expect(await ui.find({ type: 'Button', key: 'close-signup' } as never)).toBeTruthy()
+})
+
 import { checkField, formReady } from '../hooks/register'
 
 test('sign up: the form asks for a username, an email and a password, and back returns to login', async ($, on) => {

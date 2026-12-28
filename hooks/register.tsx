@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 import type { App, Field, Screen, SignupForm } from '../types'
 
-import { inFaces, APP0, levelsAt, started, stream, halt, type Halt, copyUrl, openUrl } from './app'
+import { inFaces, aboutLink, withFilm, APP0, levelsAt, started, stream, halt, type Halt, copyUrl, openUrl } from './app'
 import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
 import { SETUP_TOOL, PLACES, isPlace } from './setup'
 import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending as updPending, setMeName } from './app'
@@ -418,6 +418,7 @@ export const register: Register = on => {
     const go = (to: Screen) => async () => {
       await update($, checked, () => ({}))
       await update($, serverError, () => null)
+      await update($, appAtom, a => (a.film ? { ...a, film: false } : a))
       // leaving for the first screen drops what was typed: sign-up starts empty every time
       if (to === 'login') { typed = { username: '', email: '', password: '' }; setMeName(null); await update($, me, () => null) }
       await update($, screen, () => to)
@@ -474,10 +475,10 @@ export const register: Register = on => {
     if (where === 'login') await read($, fast)
     const link = where === 'login' ? await read($, signin) : null
     const now = Date.now()
-    if (where === 'login') return drawn('page-welcome', welcomePage(cols, rows, await read($, anim),
+    if (where === 'login') return drawn('page-welcome', await withFilm($, welcomePage(aboutLink($), cols, rows, await read($, anim),
       link ? loginButtons(cancelSignIn, () => copyUrl($, link), () => openUrl($, link))
         : [...wide('login', doing === 'login' ? 'Loading…' : 'Login', false, signIn), ...g('       '), ...btn('signup', '  Sign up  ', true, go('signup'), 'Sign up')],
-      said, opening(now), now, async () => { replay(); await update($, fast, n => n + 1) }, link))
+      said, opening(now), now, async () => { replay(); await update($, fast, n => n + 1) }, link), cols, rows))
 
     if (where === 'signup') {
       const f = typed, gens = await read($, gen), found = await read($, checked)
@@ -543,12 +544,12 @@ export const register: Register = on => {
       const go1: Row = formReady(f) && doing !== 'create' ? wide('create', 'Create account', true, create)
         : btn('create', `  ${doing === 'create' ? 'Creating…' : 'Create account'}  `, false, () => undefined, 'Create account (fill in all three first)', false, AK.dark, AK.field)
       const line = (r: Row) => pad(r, 11 + FW)
-      return drawn('page-signup', askPage('3rdI reads the feeds you already have, maps what matters to you, and spawns specialized agents to move it forward.', [
+      return drawn('page-signup', await withFilm($, askPage(aboutLink($), '3rdI reads the feeds you already have, maps what matters to you, and spawns specialized agents to move it forward.', [
         line(field('username', 'Username', 'my_handle')), [], line(field('email', 'Email', 'you@example.com')), [], line(field('password', 'Password', '\u2022'.repeat(8))), [],
         ...(err ? wrap(err, 50).map(t => g(t, AK.alert)) : [[]]), [], go1, [], [],
         [...g('Have an account? ', AK.dim), ...btn('to-login', doing === 'login' ? 'Loading…' : 'Login', false, signIn)],
         // back to the first screen, what was typed dropped; not while the account is being made
-      ], cols, rows, doing === 'create' ? [] : xBtn('close-signup', go('login'), AK.ink, AK.wait)))
+      ], cols, rows, doing === 'create' ? [] : xBtn('close-signup', go('login'), AK.ink, AK.wait)), cols, rows))
     }
 
     // the app: about you, the first feed, then Home and all the rest

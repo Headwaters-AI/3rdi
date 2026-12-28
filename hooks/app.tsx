@@ -3121,7 +3121,7 @@ async function cancelLink($: Api) { halt(LINKING); LINKING = null; await setLink
 // entering the app: a face with goals already goes Home; otherwise set-up starts (or goes on)
 export async function enterApp($: Api, c: Ctx) {
   // nothing an earlier account left, or a read of it that ended late, comes along
-  await set($, { ...SHUT, entering: true, unread: false, error: null, stage: 0, stateId: null, faces: [], goals: [], feeds: [], feedsLoaded: false, teams: undefined, account: null, accountTab: null, inbox: undefined, changes: {}, welcome: false })
+  await set($, { ...SHUT, film: false, entering: true, unread: false, error: null, stage: 0, stateId: null, faces: [], goals: [], feeds: [], feedsLoaded: false, teams: undefined, account: null, accountTab: null, inbox: undefined, changes: {}, welcome: false })
   STEP_AT = Date.now()
   void loadAlerts($); void loadFacesFilter($)
   try {
@@ -3287,6 +3287,8 @@ export const pageFor = (x: App): App['page'] => x.page === 'account' ? 'account'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
 export const AT_BOTTOM: { id: string | null } = { id: null }
 const ABOUT = '⏵ ABOUT'
+/** at the top of every page, before an account and after: opens the film, and closes it */
+export function aboutLink($: Api): Row { return muted('about-film', ABOUT, () => update($, app, a => ({ ...a, film: !a.film }))) }
 /** ABOUT: a film of what 3rdI does, in the middle of its box; clouds while it is read */
 function aboutBox($: Api, C: number, paneRows: number, close: () => unknown): Row[] {
   const inner = panelW(C, 'screen') - 2, fit = sizeFor(inner, paneRows - 4), film = fit && !filmFailed() ? filmNow($, fit, K.bg) : null
@@ -3299,7 +3301,9 @@ function aboutBox($: Api, C: number, paneRows: number, close: () => unknown): Ro
 }
 /** a page, whole. ABOUT's film takes the place of all but its top row, in the middle of the pane */
 export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now(), layRows = paneRows): Promise<Row[]> {
-  const rows = await drawPage($, c, cols, who, tick, paneRows, now, layRows)
+  return withFilm($, await drawPage($, c, cols, who, tick, paneRows, now, layRows), cols, paneRows)
+}
+export async function withFilm($: Api, rows: Row[], cols: number, paneRows: number): Promise<Row[]> {
   if (!(await read($, app)).film || !rows.some(r => r.some(x => x.k === 'about-film'))) return rows
   const box = aboutBox($, Math.min(cols, 110), paneRows, () => set($, { film: false }))
   return [rows[0]!, ...Array.from({ length: Math.max(1, ((paneRows - box.reduce((n, r) => n + rowH(r), 0)) >> 1) - 1) }, (): Row => []), ...box]
@@ -3331,9 +3335,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const setupDone = a.stage >= STAGES, free = isFree(a), only = onlyHome(a)
   const joinBtn: Row = a.page === 'join' ? xBtn('close-join', () => leaveJoin($, c), K.faceText, K.face).map(x => ({ ...x, t: ' JOIN ✕ ', name: 'Close, and carry on for free' }))
     : btn('join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)
-  // dim beside JOIN; on JOIN's own page it is in the page, bright
-  const aboutBtn: Row = (a.page === 'join' ? btn('about-film', ABOUT, false, () => set($, { film: true }), undefined, false, K.ink, K.wait) : muted('about-film', ABOUT, () => set($, { film: !a.film })))
-  // JOIN, and ABOUT beside it, wait for the first goal on the map: until then there is nothing yet to join for
+  // dim at the top of every page; on JOIN's own it is in the page, bright
+  const aboutBtn: Row = (a.page === 'join' ? btn('about-film', ABOUT, false, () => set($, { film: true }), undefined, false, K.ink, K.wait) : aboutLink($))
+  // JOIN waits for the first goal on the map: until then there is nothing yet to join for
   const begunMap = started(a) && (a.stage === STAGES || a.page === 'join' || !!a.faces.find(f => f.alias === 'me')?.goals.some(y => !y.proposed))
   // choosing the first feed, BACK beside HOME is the one way back: from a feed to the list, from the list to who you are
   const firstBack: Row = setupDone || a.page !== 'feeds' ? [] : [...sp(1), ...muted('first-back', '← Back', async () => {
@@ -3355,7 +3359,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const top: Row = only
     // before joining there is one place to be, with no FACES or TEAMS to go to: it carries 3rdI's name, and is the way back to it
     ? right([...sp(1), ...(atHome || !setupDone ? g(' ∴ 3rdI', K.bright, true) : link('back-home', ' ∴ 3rdI ', K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)), ...firstBack],
-      a.page === 'join' ? [...joinBtn, ...sp(1)] : [...(free && begunMap ? [...aboutBtn, ...sp(1), ...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
+      a.page === 'join' ? [...joinBtn, ...sp(1)] : [...aboutBtn, ...sp(1), ...(free && begunMap ? [...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
     // after it, the filter at the left, then home and the account
     // home and its view are one button at the far left (∴, 3rdI's mark, the view, ▽): bright on home itself, dim once a face,
     // a goal or the account is open. It opens to ∴ FACES TEAMS; picking one goes to that home
@@ -3368,7 +3372,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           ...link(`f-${f}`, f === 'home' ? 'HOME ' : ` ${f.toUpperCase()} `, K.dim, async () => { if (f === 'home') void loadFeeds($, c); await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
             .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
         : link('top-filter', ` ∴ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
-      [...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...waitingNow(), ...btn('new', 'New', false, async () => { await set($, { newPick: a.newPick ? null : { kind: 'pick' }, newFace: false, page: 'home', open: null, openFace: null, error: null }) }, 'Make a face, a goal or a team', false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
+      [...(C >= 72 ? [...aboutBtn, ...sp(1)] : []), ...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...waitingNow(), ...btn('new', 'New', false, async () => { await set($, { newPick: a.newPick ? null : { kind: 'pick' }, newFace: false, page: 'home', open: null, openFace: null, error: null }) }, 'Make a face, a goal or a team', false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
   // a newer CLI or 3rdI: a banner at the top of Home with UPDATE; Later puts it away until a newer one comes
   const u = a.upd
@@ -5409,7 +5413,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       await go('feeds', { stage: st })(); await openChooser($)
     }
     // every answer is required: until all three are in, NEXT is dim text the cursor cannot reach
-    return askPage('Your agents work for you. Tell them who you are.', [field('Name', 'name', 'Ada Ruiz'), [], field('Age', 'age', '34'), [], field('Gender', 'gender', 'woman'), [],
+    return askPage(aboutLink($), 'Your agents work for you. Tell them who you are.', [field('Name', 'name', 'Ada Ruiz'), [], field('Age', 'age', '34'), [], field('Gender', 'gender', 'woman'), [],
       ...(a.error ? wrap(a.error, 50).map(t => g(t, K.alert)) : [[]]), [],
       a.busy ? g(` ${a.busy} `, K.dim) : order.every(k => a.about[k].trim()) ? btn('about-continue', '  Next  ', false, next, 'Next', false, K.ink, K.wait) : offBtn('  NEXT  ')], cols, paneRows)
   }
