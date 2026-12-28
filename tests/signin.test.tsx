@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-const PANE = { plugin: '3rdi', component: 'Pane', requestId: '3rdi', props: { title: '3rdi', isFocused: true, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 26 }, view: {} } } as const
+const PANE = { plugin: '3rdi', component: 'Pane', requestId: '3rdi', props: { title: '3rdi', isFocused: true, bodyColumns: 70, placement: 'dock', scroll: { offset: 0, bodyRows: 26 }, view: {} } } as const
 const LINK = 'https://api.example/oauth/authorize?response_type=code&client_id=hwai&redirect_uri=http%3A%2F%2F127.0.0.1%3A5555%2Fcallback&state=abc'
 
 // the first screen signed out, with a CLI whose login says its link and then waits for `answer`
@@ -40,7 +40,7 @@ test('login: shows the link and opens no browser until it is asked to', async ($
   const { ui, ran, copied, sees } = await first($, on)
   await ui.press({ key: 'login' })
   const p = await sees(/OPEN BROWSER/)
-  for (const t of [/Log in on headwaters\.ai/, /Not you\?/, /https:\/\/api\.example/, /COPY LINK/, /CANCEL/]) expect(p).toMatch(t)
+  for (const t of [/Open this link in the browser you use/, /https:\/\/api\.example/, /COPY LINK/, /CANCEL/]) expect(p).toMatch(t)
   for (const t of [/Give your agents/, /SIGN UP/]) expect(p).not.toMatch(t)
   expect(ran.find(v => v[1] === 'account:login')).toContain('--no-browser')
   expect(ran.some(v => v[0] === 'open')).toBe(false)
