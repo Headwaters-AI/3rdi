@@ -655,10 +655,10 @@ const mapKey = (w: number): Row[] => {
   }
   return lines
 }
-/** centred text on as few lines as fit, all about as long */
-export const evenly = (text: string, n: number): string[] => {
+/** centred text on as few lines as fit, all about as long: the narrowest width from `from` that takes no more */
+export const evenly = (text: string, n: number, from?: number): string[] => {
   const k = wrap(text, n).length
-  let w = Math.ceil(len(text) / Math.max(1, k))
+  let w = from ?? Math.ceil(len(text) / Math.max(1, k))
   while (w < n && wrap(text, w).length > k) w++
   return wrap(text, Math.min(w, n))
 }
