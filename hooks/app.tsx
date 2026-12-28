@@ -12,6 +12,7 @@ import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
+import { UNDER_FILM, filmFailed, filmNow, isPaused, restart, sizeFor, toggle } from './film'
 import { isAir } from './sky'
 import { actsOf, chatOf, chatting, chatWord, closeChat, failedIn, askChat, proposedIn } from './chat'
 import { type Petal, became, GROUND, growing, leftFrom, petals, standsAt, stir, tend } from './flowers'
@@ -239,6 +240,7 @@ export type Sg = {
   here?: { fg: string; bg?: string }               // a button's colours while the pointer is on it alone (before the terminal inverts it)
   lightBg?: string                                 // its colour lit: the group's own (lime for waiting, a task's colour)
   input?: { key: string; value: string; hint?: string; w: number; rows?: number; auto?: true; submit: (v: string) => unknown; change?: (v: string) => unknown }
+  raster?: { key: string; w: number; h: number; cells: string }   // a picture, repainted in place (film.ts)
   block?: { w: number; rows: Row[] }               // a column of rows side by side with the rest: see columns()
   // drawn over the row's start, hidden until its hover group lights: the surface shows it, no hook runs
   // (the legend under a goal's map gives way to the name of the premise under the pointer)
@@ -260,9 +262,9 @@ const len = (s: string) => {
   })
   return n
 }
-export const width = (r: Row) => r.reduce((n, s) => n + (s.input ? s.input.w : s.block ? s.block.w : len(s.t)), 0)
+export const width = (r: Row) => r.reduce((n, s) => n + (s.input ? s.input.w : s.raster ? s.raster.w : s.block ? s.block.w : len(s.t)), 0)
 // how many terminal lines a row takes: one, or its tallest field or block
-export const rowH = (r: Row): number => Math.max(1, ...r.map(s => s.input ? (s.input.rows ?? 1) : s.block ? s.block.rows.reduce((n, x) => n + rowH(x), 0) : 1))
+export const rowH = (r: Row): number => Math.max(1, ...r.map(s => s.input ? (s.input.rows ?? 1) : s.raster ? s.raster.h : s.block ? s.block.rows.reduce((n, x) => n + rowH(x), 0) : 1))
 // text from the CLI or a feed can carry escape sequences and other control characters, which the pane refuses
 // (mail decoded wrongly leaves Windows quotes and dashes as C1 controls: those become what they meant, the rest go)
 const C1: Record<string, string> = { '\u0091': '‘', '\u0092': '’', '\u0093': '“', '\u0094': '”', '\u0096': '–', '\u0097': '–', '\u0085': '…' }
@@ -3117,17 +3119,22 @@ const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
 export const AT_BOTTOM: { id: string | null } = { id: null }
 const ABOUT = '⏵ ABOUT'
-/** ABOUT: a film of what 3rdI does, 16:9 (a cell is about twice as tall as wide), never taller than the pane. Clouds until there is one */
-const aboutBox = (C: number, paneRows: number, close: () => unknown): Row[] => {
-  const inner = panelW(C, 'screen') - 2, h = Math.max(6, Math.min(Math.round(inner * 9 / 32), paneRows - 6)), w = Math.min(inner, Math.round(h * 32 / 9)), x = (inner - w) >> 1
-  return panel(C, 'screen', Array.from({ length: h }, (_, y) => [...sp(x), ...airRow(0, y, w)]), K.line, g(' ABOUT ', K.bright, true), xBtn('about-close', close))
+/** ABOUT: a film of what 3rdI does, the largest that fits the pane; clouds while it is read */
+function aboutBox($: Api, C: number, paneRows: number, close: () => unknown): Row[] {
+  const inner = panelW(C, 'screen') - 2, fit = sizeFor(inner, paneRows - 4), film = fit && !filmFailed() ? filmNow($, fit[0]) : null
+  const framed = (rows: Row[]) => panel(C, 'screen', rows, K.line, g(' ABOUT ', K.bright, true), xBtn('about-close', close))
+  if (!fit || filmFailed()) return framed([[], ...ptext(fit ? 'The film could not be read. Update 3rdI, or install it again.' : 'This window is too small for the film. Make it bigger, or its text smaller.', inner, K.text), []])
+  const w = fit[0], lead = sp((inner - w) >> 1)
+  const picture: Row[] = film ? [[...lead, { t: '', raster: film }]] : Array.from({ length: fit[1] + UNDER_FILM - 1 }, (_, y) => [...lead, ...airRow(0, y, w)])
+  const controls = film ? right([...btn('film-play', isPaused() ? 'Play' : 'Pause', false, () => toggle($)), ...sp(1), ...btn('film-restart', 'Restart', false, () => restart($))], g(film.time, K.dim), w) : []
+  return framed([...picture, [...lead, ...controls]])
 }
 /** a page, whole. ABOUT's film takes the place of all but its top row, in the middle of the pane */
 export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now(), layRows = paneRows): Promise<Row[]> {
   const rows = await drawPage($, c, cols, who, tick, paneRows, now, layRows)
   if (!(await read($, app)).film || !rows.some(r => r.some(x => x.k === 'about-film'))) return rows
-  const box = aboutBox(Math.min(cols, 110), paneRows, () => set($, { film: false }))
-  return [rows[0]!, ...Array.from({ length: Math.max(1, ((paneRows - box.length) >> 1) - 1) }, (): Row => []), ...box]
+  const box = aboutBox($, Math.min(cols, 110), paneRows, () => set($, { film: false }))
+  return [rows[0]!, ...Array.from({ length: Math.max(1, ((paneRows - box.reduce((n, r) => n + rowH(r), 0)) >> 1) - 1) }, (): Row => []), ...box]
 }
 async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows: number, now: number, layRows: number): Promise<Row[]> {
   TICK = tick
@@ -6129,6 +6136,10 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
         const f = s.input
         kids.push(<Box key={f.key} width={f.w} height={f.rows ?? 1} backgroundColor={K.field}><Input key={f.key} placeholder={f.hint} value={f.value} submitLabel="" rows={f.rows ?? 1} {...(f.auto ? { autoFocus: true as const } : {})}
           onInput={(v: string) => { TYPED_AT = ACTIVE_AT = Date.now(); f.change?.(v) }} onSubmit={(v: string) => f.submit(v)} /></Box>)
+      } else if (s.raster) {
+        flush()
+        const { key, cells } = s.raster, Raster = ui.Raster
+        kids.push(Raster ? <Raster key={key} columns={s.raster.w} rows={s.raster.h} cells={cells} /> : <Text key={key}>The film plays in a terminal.</Text>)
       } else if (s.block) {
         flush()
         const bl = s.block
@@ -6138,7 +6149,7 @@ export const paint = (ui: any, rows: Row[], cols: number, ring: string | null = 
         for (const [j, rv] of s.reveals.entries()) late.push(<Box key={`rv${j}`} position="absolute" left={x} top={0} width={rv.w} height={rv.rows.length}
           display="none" flexDirection="column" backgroundColor={K.bg} hover={{ scope: sid(rv.scope), display: 'flex' }}>{paintOnce(ui, rv.rows, rv.w, ring, paneFocused) as never}</Box>)
       } else if (s.t) run.push(s)
-      x += s.input ? s.input.w : s.block ? s.block.w : len(s.t)
+      x += s.input ? s.input.w : s.raster ? s.raster.w : s.block ? s.block.w : len(s.t)
     }
     flush()
     kids.push(...late)

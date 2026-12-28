@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.23.0
+
+- ⏵ ABOUT plays its film: two and a half minutes, silent, with captions. PAUSE and RESTART stand under it with the time, and it starts over at its end.
+
 ## 0.22.1
 
 - During the first sync Home waits for it to end: it no longer asks for a goal of your own while the feed is still being connected.
@@ -12,7 +16,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 ## 0.22.0
 
-- Before joining, ⏵ ABOUT stands left of JOIN. It opens a film in the middle of the pane, in place of the map. JOIN's page has it too, beside its title, and only JOIN ✕ in its top row. The film is still to come: braille clouds hold its place.
+- Before joining, ⏵ ABOUT stands left of JOIN. It opens a film in the middle of the pane, in place of the map. JOIN's page has it too, beside its title, and only JOIN ✕ in its top row.
 - The map's arrows show only when the map has somewhere to go.
 - ◔ VIEW is off for now.
 - A button that can do nothing now is darker than a dim one, everywhere.
