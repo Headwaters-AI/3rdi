@@ -115,7 +115,7 @@ export type App = {
   /** the account has never paid (absent until the account says) */
   free?: boolean
   /** JOIN: the plans, the payment page of the one chosen, then linking ChatGPT */
-  join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null } | null
+  join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null; /** the plan the account is on once paid, whichever was chosen here */ got?: string } | null
   /** proposed goals rejected in this session; states where an agent has finished a task; ~me's own offer turned down */
   rejected?: number; begun?: string[]; awakenNo?: boolean
   /** when an agent was sent to look for the first move on ~me's map; 1 once that is over, found or not */

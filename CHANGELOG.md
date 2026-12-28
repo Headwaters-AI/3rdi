@@ -2,6 +2,13 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.23.2
+
+- The payment page goes on once you have paid on the TEAM plan too; before, it kept waiting.
+- If you pay for another plan than the one you chose, the page says which plan you are on. BACK opens your account, where
+  you can change it.
+- On the TEAM plan you can link ChatGPT from your account page.
+
 ## 0.23.1
 
 - ABOUT plays the film's second cut, 2:40 long, with new captions. It is drawn sharper: each window width has a film made
