@@ -1,6 +1,7 @@
 // 3rdI after checkout: set-up (about you, feeds, goals, face), then Home and the account.
 // Drawn as rows of segments, the way the design canvas is, so the two stay alike. Everything it
 // reads or writes goes through the hwai CLI, so any agent harness can do the same with hwai alone.
+import { PLACES, setupSteps, welcomeNext, type Place, type SetupStep, type Welcome } from './setup'
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
@@ -104,8 +105,63 @@ async function loadFree($: Api) {
 }
 // paid, by a plan or a first top-up: nothing is held to one goal any more
 async function paidOr($: Api, bal: Awaited<ReturnType<typeof hwai>>) {
-  if (bal.ok && typeof bal.data?.is_active === 'boolean') await set($, bal.data.is_active ? { free: false, working: {} } : { free: true })
+  if (!bal.ok || typeof bal.data?.is_active !== 'boolean') return
+  await set($, bal.data.is_active ? { free: false, working: {} } : { free: true })
+  await welcome($, bal.data.is_active)
 }
+// ---- the first time an account pays, wherever it does: WELCOME! at the top of Home, until it is answered
+const welcomeKey = () => `welcome.${ME_NAME ?? ''}`
+// never in the way of what called it: with nowhere to keep it, nobody is told
+async function welcome($: Api, paid: boolean) { try { await tellPaid($, paid) } catch { /* the next look at the account tries again */ } }
+async function tellPaid($: Api, paid: boolean) {
+  if (!ME_NAME) return
+  const was = (await $.store.get(welcomeKey())) as Welcome | undefined, now = welcomeNext(was, paid)
+  if (now && now !== was) await $.store.set(welcomeKey(), now)
+  if (((await read($, app)).welcome ?? false) !== (now === 'due')) await set($, { welcome: now === 'due' })
+}
+async function welcomed($: Api) { await set($, { welcome: false }); if (ME_NAME) await $.store.set(welcomeKey(), 'seen') }
+async function askSetup($: Api) {
+  const f = await fillChat($, { text: 'Show me what my plan opens in 3rdI and set it up with me, starting with my ~me face.', act: 'setup' })
+  if (!f.isFilled) $.ui.toast('Could not reach the chat box')
+  return f.isFilled
+}
+/** what of the set-up is done, read now; null when it could not be */
+export async function readSetup($: Api): Promise<SetupStep[] | null> {
+  const [f, s, fd, cn, ac] = await Promise.all([hwai($, ['face:get', 'me']), hwai($, ['face:sources', 'me']), hwai($, ['feed:status', '--face', 'me']), hwai($, ['account:connections']), hwai($, ['account:show'])])
+  if (![f, s, fd, cn, ac].every(x => x.ok)) return null
+  const rows = (x: unknown) => (Array.isArray(x) ? x : []) as Record<string, unknown>[], list = (x: typeof cn, k: string) => rows(Array.isArray(x.data) ? x.data : x.data?.[k])
+  const all = [...list(s, 'documents'), ...list(s, 'threads')].filter(x => x.compile_blocked_reason !== 'corpus_thread'), wait = all.filter(x => (x.compile_status ?? x.status) === 'not_compiled')
+  return setupSteps({ monthly: MONTHLY.includes(String(ac.data?.plan ?? '')), specialty: String(f.data?.specialty ?? ''), description: String(f.data?.description ?? ''), trust: String(f.data?.trust ?? ''),
+    sources: { waiting: wait.length, tokens: wait.reduce((n, x) => n + Number(x.token_count ?? 0), 0), compiled: all.filter(x => (x.compile_status ?? x.status) === 'compiled').length },
+    files: list(fd, 'feeds').some(x => x.feed === 'files' && x.status !== 'new' && x.status !== 'skipped'), chatgpt: list(cn, 'data').some(x => x.provider === 'openai') })
+}
+/** the agent brings the person to a place in 3rdI and lights its button there: nothing is pressed for them */
+export async function showPlace($: Api, c: Ctx, p: Place) {
+  await set($, { join: null, search: null, newPick: null, newFace: false, open: null, selected: null, openSource: null, openTeam: null, topFilterOpen: false, film: false, error: null, lit: null })
+  if (p === 'chatgpt') { await set($, { page: 'account', prev: 'home', accountTab: 'links' }); await loadAccount($, c) }
+  else if (p === 'home' || p === 'feeds' || p === 'new') { if ((await read($, app)).openFace) await openFaceAt($, c, null); await set($, { page: 'home', filter: 'home', addFeed: false }) }
+  else { await set($, { page: 'home' }); await openFaceAt($, c, 'me'); await set($, { faceTab: p === 'sources' ? 'sources' : p === 'files' ? 'files' : 'goals' }) }
+  await set($, { lit: PLACES[p].keys })
+  // drawn first, then brought into view
+  await $.clock.sleep(80)
+  for (const key of PLACES[p].keys) if (await $.ui.scroll({ in: '3rdi', to: { key }, block: 'center' }).then(() => true, () => false)) break
+}
+/** the button the agent points at, on a drawn page: yellow, its ghost beside it where there is room; pressed, it goes dark */
+export const lightUp = (rows: Row[], keys: readonly string[] | null | undefined, tick: number, off: () => Promise<void>): Row[] => {
+  if (!keys?.length) return rows
+  const has = (k: string, rs: Row[]): boolean => rs.some(r => r.some(x => x.k === k || !!x.block && has(k, x.block.rows)))
+  const key = keys.find(k => has(k, rows))
+  if (!key) return rows
+  const one = (r: Row): Row => {
+    const i = r.findIndex(x => x.k === key)
+    if (i < 0) return r.some(x => x.block) ? r.map(x => x.block ? { ...x, block: { ...x.block, rows: x.block.rows.map(one) } } : x) : r
+    const b = r[i]!, before = r.slice(0, i), gap = before[i - 1]
+    if (gap && !gap.k && !gap.bg && /\s{2}$/.test(gap.t)) before.splice(i - 1, 1, { ...gap, t: gap.t.slice(0, -2) }, ...g(`${Math.floor(tick / 2) % 2 ? AGENT : 'ᗧ'} `, K.wait, true))
+    return [...before, { ...b, fg: K.ink, bg: K.wait, b: true, on: async () => { await off(); await b.on?.() } }, ...r.slice(i + 1)]
+  }
+  return rows.map(one)
+}
+export function unlight($: Api) { return async () => { await set($, { lit: null }) } }
 /** a card being added in the browser: once it is there the page shows it, with the amounts to add for an account's first */
 export async function checkCard($: Api, c: Ctx) {
   const at = async () => (await read($, app)).account as { cardUrl?: string } | null
@@ -145,10 +201,11 @@ export async function checkPaid($: Api, c: Ctx) {
   if (!r.ok || !MONTHLY.includes(got) || r.data?.subscription_status !== 'active') return
   if (now?.step !== 'pay' || now.plan !== j.plan) return   // gone BACK, or another plan chosen, meanwhile
   if (got !== j.plan && got !== 'team') {
-    if (now.got !== got) await set($, { free: false, working: {}, join: { ...now, got } })
+    if (now.got !== got) { await set($, { free: false, working: {}, join: { ...now, got } }); await welcome($, true) }
     return
   }
   await set($, { free: false, working: {}, join: { step: 'link', plan: j.plan, got } })
+  void welcome($, true)
   void linkChatGPT($, c)
   void loadHome($, c)
 }
@@ -230,7 +287,7 @@ const DOCK_PROMPT = `3rdI opens above my prompt instead of docked on the right, 
 1. Add \`export CLAUDE_CODE_NO_FLICKER=1\` to my shell's startup file (~/.zshrc for zsh, ~/.bashrc for bash), unless it is already there. Change nothing else in the file.
 2. Tell me to quit Claude Code and start it again in a new terminal window, then run /3rdI.
 3. Tell me the window must be at least 110 columns wide for 3rdI to dock on the right.`
-function fillChat($: Api, o: { text: string; act?: 'unblock' | 'discuss' | 'purpose' | 'task' }) { return $.prompt.fill({ text: `[3rdI${o.act ? ` ${o.act}` : ''}] ${o.text}\n===\n` }) }
+function fillChat($: Api, o: { text: string; act?: 'unblock' | 'discuss' | 'purpose' | 'task' | 'setup' }) { return $.prompt.fill({ text: `[3rdI${o.act ? ` ${o.act}` : ''}] ${o.text}\n===\n` }) }
 // ---- rows of segments
 // a colour moved part of the way to white: a tasked cell's ground, lit
 const lighter = (hex: string, by = 0.4): string => {
@@ -2954,6 +3011,8 @@ export async function loadAccount($: Api, c: Ctx) {
     ...(prefs.ok ? { prefs: prefs.data } : {}) }
   await set($, { account, accountTab: (await read($, app)).accountTab ?? (toLink(account) ? 'links' : 'usage') })
   await paidOr($, bal)
+  // what is left of the set-up, for an account that has paid
+  if (bal.data?.is_active === true) { const setup = await readSetup($); const a = (await read($, app)).account; if (setup && a) await set($, { account: { ...a, setup } }) }
 }
 // how often a newly connected feed syncs: the account's choice, kept on the server so every app agrees
 async function setSyncDefault($: Api, c: Ctx, n: number) {
@@ -3256,6 +3315,14 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const close = !u.busy && !pending(u) ? xBtn('upd-close', async () => { await set($, { upd: { ...u, restart: false, error: null } }) }) : undefined
     out.push([], ...panel(C, 'content', [[], ...ptext(say, inner - 2, u.error ? K.alert : K.text).map(r => [...sp(1), ...r]), ...notes, ...(btns.length ? [[], pbtns([], btns, inner)] : [])],
       K.line, g(' UPDATE ', K.bright, true), close))
+  }
+  // paid for the first time: what the plan opens, and the agent that sets it up. Until CHAT or the ✕ is pressed
+  if (a.welcome && atHome && homeView(a) === 'home' && !free && setupDone) {
+    const inner = panelW(C, 'screen') - 2
+    const bs = [...btn('welcome-chat', `${AGENT} Chat`, false, async () => { if (await askSetup($)) await welcomed($) }, 'Chat', false, K.ink, K.wait), ...sp(1), ...xBtn('welcome-close', () => welcomed($))]
+    out.push([], ...panel(C, 'screen', [pbtns(g(' WELCOME!', K.wait, true), bs, inner), [],
+      ...ptext("Your plan opens many new features, built on Headwaters' causal tools for AI.", inner - 2, K.bright).map((r): Row => [...sp(1), ...r]),
+      ...ptext('Tap CHAT: your agent will show you what they do, and set them up with you.', inner - 2, K.text).map((r): Row => [...sp(1), ...r])], K.wait))
   }
   // not in fullscreen: 3rdI sits above the prompt. FIX hands the agent the change; it takes a restart
   if (a.dock) {
@@ -3986,6 +4053,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         makers.push({ ...bites[i]!, i })
         return true
       })
+      // the step a TASK in the box is about: to and fro between its own colours and the one it takes on once the agent starts
+      const task = !firsts.length && !holds && n1?.eyebrow === 'TASK' ? n1.change?.task : undefined, aim = task && Math.floor(tick / 2) % 2 ? stepAt(goals, task.key) : undefined
+      const aimed = aim && n1?.change ? nextTaskColor(n1.change.state) : ''
       const dressed = new Map<unknown, Map<string, object>>()
       const dress = (z: Cell, x: number, y: number): Cell => {
         let fg = z.color, bg = z.bg, text = z.text
@@ -3997,6 +4067,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
             if (z.sprite) { text = '█'; fg = TRUTH_COLOR.open; bg = undefined } else { if (fg === hue) fg = TRUTH_COLOR.open; if (bg === hue) bg = TRUTH_COLOR.open }
           }
         }
+        if (aim && within(z, aim)) { if (fg === TRUTH_COLOR.open) fg = aimed; if (bg === TRUTH_COLOR.open) bg = aimed }
         for (const q of glows) if (z.goal === q.goal && (!q.n || z.node && (z.node === q.n || z.node.startsWith(`${q.n}.`)))) { if (fg && text.trim()) fg = mix(fg, '#ffffff', 0.55 * q.k); if (bg) bg = mix(bg, '#ffffff', 0.55 * q.k) }
         if (fg === z.color && bg === z.bg && text === z.text) return z
         // cells of one piece dressed alike are still one piece
@@ -4015,7 +4086,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       // the room left under those rows, more of the same map; a goal still being made is not there yet
       const making1 = (z: Cell) => { const k = z.goal === undefined ? undefined : goals[z.goal]?.key; return !!k && (fly?.goal === true && fly.key === k || BUILDS.some(b => b.key === k)) }
       const more = Array.from({ length: tall - H }, (_, i) => Array.from({ length: W }, (_, x): Cell => { const z = (kept ? redo!.was!.lines : map.lines)[H + i + corner.y]?.[x + corner.x]; return !z || making1(z) ? { text: ' ' } : kept ? { ...z, goal: undefined, node: undefined } : z }))
-      const drawn = [...(fly || glows.length || unmade.size ? win.map((r, y) => r.map((z, x) => isAir(z) ? z : dress(z, x, y))) : win), ...more].map((cells, i): Row => {
+      const drawn = [...(fly || aim || glows.length || unmade.size ? win.map((r, y) => r.map((z, x) => isAir(z) ? z : dress(z, x, y))) : win), ...more].map((cells, i): Row => {
         const row: Row = []
         for (let x = 0; x < cells.length;) {
           const z = cells[x]!, y = goalOf(z)
@@ -5102,7 +5173,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }
     // + ADD SOURCE at the left (on an opened face); Delete all and Compile all at the right, only when something waits
     const all = open.length
-      ? [...muted('delete-all', '✕ Delete all', async () => { await set($, { confirmDeleteAll: true }) }), ...sp(2), ...btn('compile-all', '↑ Compile all', true, async () => { for (const s of open) await compile($, c, s) })]
+      ? [...muted('delete-all', '✕ Delete all', async () => { await set($, { confirmDeleteAll: true }) }), ...sp(4), ...btn('compile-all', '↑ Compile all', true, async () => { for (const s of open) await compile($, c, s) })]
       : []
     // a locked face shows ADD SOURCE drawn dim, pressing nothing, and says why
     const add = withAdd && !a.addSource && a.face?.locked ? [...offBtn('ADD SOURCE'), ...g('  Unlock this face to add sources', K.dim)]
@@ -5310,7 +5381,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
 
   // ---------------- after set-up
   if (a.page === 'account') {
-    const d = (a.account ?? {}) as { sub?: Record<string, any>; bal?: Record<string, any>; conn?: Record<string, any>[]; connRead?: boolean; cards?: Record<string, any>[]; usage?: Record<string, any>; from?: string; picking?: boolean; topup?: boolean; cardUrl?: string; chatLink?: ChatLink; prefs?: Record<string, any> }
+    const d = (a.account ?? {}) as { sub?: Record<string, any>; bal?: Record<string, any>; conn?: Record<string, any>[]; connRead?: boolean; setup?: SetupStep[]; cards?: Record<string, any>[]; usage?: Record<string, any>; from?: string; picking?: boolean; topup?: boolean; cardUrl?: string; chatLink?: ChatLink; prefs?: Record<string, any> }
     const sub = d.sub ?? {}, al = (sub.allowances ?? {}) as Record<string, { limit: number; used: number; resets_at: string | null }>
     const day = (iso?: string | null) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
     const tok = (n: number) => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n)
@@ -5361,6 +5432,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       pr.push(g(' The difference is prorated on your default card.', K.dark))
     }
     out.push([], ...panel(C, 'screen', pr, K.line))
+    const left = d.setup ?? [], did = left.filter(x => x.done).length
+    if (did < left.length) out.push([], right([...sp(3), ...g('Set up ~me', K.bright, true), ...g(`  ${did} of ${left.length} done`, K.dim)], [...agentBtn('setup-chat', 'Finish set-up', async () => { if (await askSetup($)) await welcomed($) }), ...sp(3)], C))
     const tab = a.accountTab ?? (toLink(d) ? 'links' : 'usage')
     out.push([], ...tabBar(ACCOUNT_TABS, tab, 'account-tab', async t => { await set($, { accountTab: t, error: null }) }, 3, C - 6, t => t === 'links' && toLink(d)))
     if (tab === 'usage') {

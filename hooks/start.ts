@@ -383,7 +383,7 @@ export const homeNote = (n: Now): string | null => {
   if (!n.live) return n.rejected ? `None of the ${count(n.rejected)} were right. Start with one of your own.`.replace('None of the one were', 'That one was not') : 'Your map starts with one thing you want to be true.'
   if (e === 'TASK' && n.paid && n.working) return `Your agent can move a second goal at the same time: ${n.e!.change?.goal ?? ''}.`
   if (n.work && (early || n.working !== undefined)) return `${AGENT} Your agent is on it. Watch it work on your map.`
-  if (e === 'TASK' && (early || n.working !== undefined)) return `Your agent sees a move it can make for you.`
+  if (e === 'TASK' && (early || n.working !== undefined)) return 'Your agent identified a task it can do for you.'
   if (!n.e && early && n.looking) return 'This is your map, and it is all real. Your agent is looking for its first move.'
   return null
 }

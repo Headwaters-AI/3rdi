@@ -118,6 +118,8 @@ export type App = {
   join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null; /** the plan the account is on once paid, whichever was chosen here */ got?: string } | null
   /** proposed goals rejected in this session; states where an agent has finished a task; ~me's own offer turned down */
   rejected?: number; begun?: string[]; awakenNo?: boolean
+  /** paid for the first time and not yet told so: WELCOME! on Home. `lit`: the button the agent points at (the first of these on the page) */
+  welcome?: boolean; lit?: string[] | null
   /** when an agent was sent to look for the first move on ~me's map; 1 once that is over, found or not */
   moved?: number
   /** signing in: the account is asked which set-up step it is on, and no step is drawn until it answers */
