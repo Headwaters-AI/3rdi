@@ -85,3 +85,18 @@ test('while goals are written, only the feeds that found something show it', asy
   expect(['ALPHA', 'BRAVO', 'CAROL', 'DELTA', 'ECHO'].map(n => row(n).includes('GOALS'))).toEqual([true, false, false, true, true])
   expect(row('BRAVO').includes('↺ SYNC')).toBe(true)
 })
+test("a feed's error is over once any session has read it since, and only then", async () => {
+  const FAIL = Date.parse('2026-12-28T09:30:28Z'), note = 'Signal: the pull stopped.'
+  const see = async (sid: string, last_pull: string) => {
+    let a: any = { ...APP0, stateId: sid, feeds: [{ ...gmail, feed: 'signal', title: 'Signal', status: 'error', failed: true, note }] }
+    const kept: any = { [`feed-failed:${sid}`]: { signal: { at: FAIL, note } } }
+    const $ = { state: { get: async () => ({ value: a, version: 1 }), set: async (_r: any, v: any) => { a = v; return { isSet: true } } }, store: { get: async (k: string) => kept[k], set: async (k: string, v: any) => { kept[k] = v; return { isSet: true } } },
+      env: { get: async () => undefined }, session: { cwd: async () => '/w' }, clock: { sleep: async () => undefined, now: async () => 0 }, tool: { list: async () => [] },
+      process: { run: async (x: string[]) => ({ exitCode: 0, stderr: '', stdout: JSON.stringify(x.includes('feed:list') ? { feeds: [{ feed: 'signal', title: 'Signal', problem: null }] }
+        : x.includes('feed:status') ? { feeds: [{ feed: 'signal', title: 'Signal', status: 'verified', last_pull }] } : {}) }) } }
+    await loadFeeds($ as any, {} as any)
+    return [!!a.feeds[0].failed, a.feeds[0].note, 'signal' in kept[`feed-failed:${sid}`]]
+  }
+  expect(await see('fs_before', '2026-12-28T03:00:00Z')).toEqual([true, note, true])
+  expect(await see('fs_after', '2026-12-28T09:30:30Z')).toEqual([false, '', false])
+})
