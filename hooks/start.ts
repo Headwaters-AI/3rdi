@@ -13,7 +13,7 @@ export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floo
 // one goal, and how it goes, round after round: a ghost puts premises in, agents come and make some of them true, and
 // the next round begins. Each premise is written as the round it comes in and what becomes of it: a digit is the round
 // an agent makes it true, with its parts; d is true already, o open, b blocked, w waiting. Its parts are in brackets
-const NAME = ['Elm Street has', 'a place to', 'eat and sing']
+const NAME = ['Your goal', 'here']
 const STEPS = '00(0o(0o0o)0o)1o(11(1o1o)23(2o2o)2b3o(34(3o3o3o)4b4d)5o(55(5o5o)5d))01(0o0o1d)3o(3d3d4o(45(4o4o)4w)5b)0o(00(0o0o)12(1o1o)1b2o(23(2o)3d)4o(45(4o4o)5d))'
   + '0o(00(0o0o)01(0o0o)22(2o2o2o)3o(34(3o3o)3b)5o(55(5o5o)5b))4o(44(4o4o)4d5o(55(5o5o5o)5w))2o(22(2o2o)33(3o3o)4o(45(4o4o)4d))'
 export const LAST = Math.max(...[...STEPS].filter(c => c >= '0' && c <= '9').map(Number))
