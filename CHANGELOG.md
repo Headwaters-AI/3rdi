@@ -2,6 +2,13 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.23.3
+
+- My Account has tabs under your plan: USAGE, LINKS, CREDITS and SETTINGS.
+- On a monthly plan without ChatGPT linked, LINKS is yellow and My Account opens on it, with LINK CHATGPT in yellow.
+- UPGRADE PLAN on DIRECT and CONNECT; on PRO and TEAM it is a quiet CHANGE PLAN. LOG OUT is quieter too.
+- A long text beside a button takes the lines it needs, and is no longer cut.
+
 ## 0.23.2
 
 - The payment page goes on once you have paid on the TEAM plan too; before, it kept waiting.

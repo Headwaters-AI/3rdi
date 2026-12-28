@@ -152,7 +152,7 @@ export async function checkPaid($: Api, c: Ctx) {
 }
 /** paid for another plan than the one chosen here: the account page, read again, shows it and can change it */
 async function seePlan($: Api, c: Ctx) {
-  await set($, { join: null, error: null, account: null, page: 'account', prev: 'home' })
+  await set($, { join: null, error: null, account: null, accountTab: null, page: 'account', prev: 'home' })
   void loadAccount($, c)
   void loadHome($, c)
 }
@@ -401,13 +401,13 @@ const FACE_SET_TABS = ['details', 'tags', 'teams', 'admin'] as const
 const noDetailEdit = (a: App): Partial<App> => ({ addDetail: false, ...(a.editing === 'description' || a.editing?.startsWith('attr-') ? { editing: null } : {}) })
 async function closeFaceSettings($: Api) { await set($, { ...noDetailEdit(await read($, app)), faceSettings: null }) }
 // a tab menu and its rule, the one used everywhere (a face's tabs, a team's): the selected tab on the grey
-// ground, the others plain; a tab whose name is yellow holds something for the person
+// ground, the others plain; a yellow one holds something for the person
 // a face's or team's goals are its STATE: the purpose, what helps most now, then the goals
 const tabName = (t: string) => t === 'goals' ? 'STATE' : t.toUpperCase()
 const tabBar = <T extends string>(tabs: readonly T[], cur: T, key: string, pick: (t: T) => Promise<void>, lead: number, w: number,
   hot: (t: T) => boolean = () => false): Row[] => [
   [...sp(lead), ...tabs.flatMap((t, i) => [...(i ? sp(1) : []), ...(t === cur
-    ? g(` ${tabName(t)} `, hot(t) ? K.wait : K.bg, hot(t), K.dim)
+    ? g(` ${tabName(t)} `, K.bg, hot(t), hot(t) ? K.wait : K.dim)
     : link(`${key}-${t}`, ` ${tabName(t)} `, hot(t) ? K.wait : K.dim, () => pick(t), hot(t)))])],
   [...sp(lead), ...g(rp('─', Math.max(0, w)), K.rule)]]
 const pbtns = (left: Row, btns: Row, inner: number): Row => {
@@ -2935,7 +2935,11 @@ async function ring($: Api, text: string, s: Alerts | undefined) {
   }
   if (s?.chime) await $.audio.play({ asset: 'assets/chime.wav' }).catch(() => undefined)
 }
-// the account page: plan and allowances, credits and cards, connections, this month's usage
+// the account page: the plan, then its tabs: USAGE (allowances and this month), LINKS (ChatGPT), CREDITS, SETTINGS
+const ACCOUNT_TABS = ['usage', 'links', 'credits', 'settings'] as const
+/** a monthly plan with ChatGPT known not to be linked: LINKS is yellow, and the page opens on it */
+const toLink = (d: { sub?: Record<string, any> | null; conn?: Record<string, any>[]; connRead?: boolean }) =>
+  MONTHLY.includes(d.sub?.plan) && d.connRead !== false && !(d.conn ?? []).some(x => x.provider === 'openai')
 export async function loadAccount($: Api, c: Ctx) {
   void checkUpdates($)
   const from = new Date(); from.setUTCDate(1)
@@ -2944,8 +2948,9 @@ export async function loadAccount($: Api, c: Ctx) {
     hwai($, ['account:cards']), hwai($, ['account:usage', '--from', from.toISOString().slice(0, 10)]), hwai($, ['account:preferences'])])
   if (!sub.ok) { await set($, { error: sub.error }); return }
   const list = (r: typeof conn) => (Array.isArray(r.data) ? r.data : (r.data?.data ?? r.data?.cards ?? [])) as Record<string, unknown>[]
-  await set($, { account: { sub: sub.data, bal: bal.data, conn: list(conn), cards: list(cards), usage: usage.data, from: from.toISOString().slice(0, 10),
-    ...(prefs.ok ? { prefs: prefs.data } : {}) } })
+  const account = { sub: sub.data, bal: bal.data, conn: list(conn), connRead: conn.ok, cards: list(cards), usage: usage.data, from: from.toISOString().slice(0, 10),
+    ...(prefs.ok ? { prefs: prefs.data } : {}) }
+  await set($, { account, accountTab: (await read($, app)).accountTab ?? (toLink(account) ? 'links' : 'usage') })
   await paidOr($, bal)
 }
 // how often a newly connected feed syncs: the account's choice, kept on the server so every app agrees
@@ -3174,7 +3179,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const meBtn = a.page === 'account'
     // MY ACCOUNT ✕: says what is open, and closes it
     ? xBtn('close-account', async () => { await go(a.prev ?? (a.stage >= STAGES ? 'home' : SETUP_PAGES[a.stage]!))() }).map(x => ({ ...x, t: ' My Account ✕ ', name: 'Close my account' }))
-    : btn('account', `@${who ?? '…'}`, false, async () => { await set($, { prev: a.page }); await go('account')() }, `Account @${who ?? ''}`, true)
+    : btn('account', `@${who ?? '…'}`, false, async () => { await set($, { prev: a.page, accountTab: null }); await go('account')() }, `Account @${who ?? ''}`, true)
   const setupDone = a.stage >= STAGES, free = isFree(a)
   const joinBtn: Row = a.page === 'join' ? xBtn('close-join', () => leaveJoin($, c), K.faceText, K.face).map(x => ({ ...x, t: ' JOIN ✕ ', name: 'Close, and carry on for free' }))
     : btn('join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)
@@ -5304,14 +5309,14 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
 
   // ---------------- after set-up
   if (a.page === 'account') {
-    const d = (a.account ?? {}) as { sub?: Record<string, any>; bal?: Record<string, any>; conn?: Record<string, any>[]; cards?: Record<string, any>[]; usage?: Record<string, any>; from?: string; picking?: boolean; topup?: boolean; cardUrl?: string; chatLink?: ChatLink; prefs?: Record<string, any> }
+    const d = (a.account ?? {}) as { sub?: Record<string, any>; bal?: Record<string, any>; conn?: Record<string, any>[]; connRead?: boolean; cards?: Record<string, any>[]; usage?: Record<string, any>; from?: string; picking?: boolean; topup?: boolean; cardUrl?: string; chatLink?: ChatLink; prefs?: Record<string, any> }
     const sub = d.sub ?? {}, al = (sub.allowances ?? {}) as Record<string, { limit: number; used: number; resets_at: string | null }>
     const day = (iso?: string | null) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
     const tok = (n: number) => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n)
     // a plan paid by the month, one we manage, or none: DIRECT, paid from credits
     const plan = sub.plan === 'connect' || sub.plan === 'pro' ? planOf(sub.plan) : undefined, direct = !plan && (sub.plan ?? 'free') === 'free'
     const W = C - 6
-    out.push([], right([...sp(3), ...g(`@${who ?? ''}`, K.bright, true), ...sp(3), ...g(a.about.name, K.text)], [...btn('logout', 'Log out', false, async () => { await set($, { confirmLogout: true }) }), ...sp(3)], C))
+    out.push([], right([...sp(3), ...g(`@${who ?? ''}`, K.bright, true), ...sp(3), ...g(a.about.name, K.text)], [...muted('logout', 'Log out', async () => { await set($, { confirmLogout: true }) }), ...sp(3)], C))
     // Log out asks first: 3rdI signs in and out as hwai does, so it signs this computer out of hwai everywhere
     if (a.confirmLogout) {
       const inner = panelW(C, 'content') - 2
@@ -5331,14 +5336,19 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const ls = wrap(text, Math.max(20, PW - width(b) - 4))
       return ls.map((l, i) => i < ls.length - 1 ? g(` ${l}`, K.dim) : pbtns(g(` ${l}`, K.dim), b, PW))
     }
+    // from CONNECT there is a larger plan to go to; from the others it is a change, and quiet
+    const planBtn = (on: () => unknown): Row => sub.plan === 'connect' ? btn('change-plan', d.picking ? 'Close' : 'Upgrade plan', false, on) : muted('change-plan', d.picking ? 'Close' : 'Change plan', on)
+    // a text on as many lines as it needs, its button on the first
+    const beside = (text: string, fg: string, b: Row): Row[] =>
+      wrap(text, Math.max(20, C - 6 - (b.length ? width(b) + 2 : 0))).map((l, i) => right([...sp(3), ...g(l, fg)], i || !b.length ? [] : [...b, ...sp(3)], C))
     const pr: Row[] = direct ? [
       g(' DIRECT', K.bright, true).concat(g('   pay as you go from your API credits', K.dim)),
-      ...gives(free ? '1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.' : 'No monthly plan. Link ChatGPT with Connect or Pro.', btn('change-plan', 'Change plan', false, () => goJoin($))),
+      ...gives(free ? '1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.' : 'No monthly plan. Link ChatGPT with Connect or Pro.', btn('change-plan', 'Upgrade plan', false, () => goJoin($))),
     ] : [
       right([...g(` ${String(sub.plan ?? '').toUpperCase()}`, K.bright, true), ...g(`   ${plan ? `${plan.price} / month · ` : ''}${sub.cancel_at_period_end ? 'ends' : String(sub.status ?? '')}`, K.dim)],
         g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), PW),
       ...gives(chatgpt ? `Qualifying OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run qualifying OpenAI decoders on your own plan',
-        btn('change-plan', d.picking ? 'Close' : 'Change plan', false, async () => { await set($, { account: { ...d, picking: !d.picking } }) })),
+        planBtn(async () => { await set($, { account: { ...d, picking: !d.picking } }) })),
     ]
     if (d.picking) {
       pr.push([])
@@ -5350,20 +5360,27 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       pr.push(g(' The difference is prorated on your default card.', K.dark))
     }
     out.push([], ...panel(C, 'screen', pr, K.line))
-    // allowances: a bar each, with what is left and when it resets
-    const bar = (used: number, limit: number) => { const n = Math.round(W * Math.min(1, used / Math.max(1, limit))); return [...sp(3), ...g(rp('━', n), K.accent), ...g(rp('─', W - n), K.rule)] }
-    sect('ALLOWANCES')
-    for (const [k, label, unit] of [['upstream_5h', 'Inference* · 5 hours', 'tokens'], ['upstream_week', 'Inference* · week', 'tokens'], ['upstream_month', 'Inference* · month', 'tokens'], ['compile_month', 'Compile · month', 'source tokens']] as const) {
-      const x = al[k]; if (!x) continue
-      out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} of ${tok(x.limit)} ${unit}${x.resets_at ? ` · resets ${k === 'upstream_5h' ? new Date(x.resets_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : day(x.resets_at)}` : ' · rolling'}   `, K.dim), C), bar(x.used, x.limit), [])
+    const tab = a.accountTab ?? (toLink(d) ? 'links' : 'usage')
+    out.push([], ...tabBar(ACCOUNT_TABS, tab, 'account-tab', async t => { await set($, { accountTab: t, error: null }) }, 3, C - 6, t => t === 'links' && toLink(d)))
+    if (tab === 'usage') {
+      // allowances: a bar each, with what is left and when it resets
+      const bar = (used: number, limit: number) => { const n = Math.round(W * Math.min(1, used / Math.max(1, limit))); return [...sp(3), ...g(rp('━', n), K.accent), ...g(rp('─', W - n), K.rule)] }
+      sect('ALLOWANCES')
+      for (const [k, label, unit] of [['upstream_5h', 'Inference* · 5 hours', 'tokens'], ['upstream_week', 'Inference* · week', 'tokens'], ['upstream_month', 'Inference* · month', 'tokens'], ['compile_month', 'Compile · month', 'source tokens']] as const) {
+        const x = al[k]; if (!x) continue
+        out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} of ${tok(x.limit)} ${unit}${x.resets_at ? ` · resets ${k === 'upstream_5h' ? new Date(x.resets_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : day(x.resets_at)}` : ' · rolling'}   `, K.dim), C), bar(x.used, x.limit), [])
+      }
+      if (direct) for (const t of ['Inference', 'Compile']) out.push(right([...sp(3), ...g(t, K.text)], g('pay as you go   ', K.dim), C))
+      if (plan || direct) out.push(right([...sp(3), ...g('Requests', K.text)], g(`up to ${plan?.rpm ?? 30} a minute   `, K.dim), C))
+      if (!direct) out.push([], [...sp(3), ...g('* choices/decisions only', K.dark)])
+      // this month's usage, and what the account holds
+      const t = (d.usage?.totals ?? {}) as Record<string, number>
+      sect('USAGE', g(`since ${day(d.from)}`, K.dim))
+      out.push([...sp(3), ...g(`$${Number(t.total_cost_usd ?? 0).toFixed(2)} spent · ${Number(t.request_count ?? 0).toLocaleString('en-US')} requests · ${tok(Number(t.input_tokens ?? 0))} in / ${tok(Number(t.output_tokens ?? 0))} out`, K.text)])
+      out.push([], [...sp(3), ...g(`${a.faces.length} face${a.faces.length === 1 ? '' : 's'} · ${a.faces.filter(f => f.stateId).length} state${a.faces.filter(f => f.stateId).length === 1 ? '' : 's'}`, K.dim)])
     }
-    if (direct) for (const t of ['Inference', 'Compile']) out.push(right([...sp(3), ...g(t, K.text)], g('pay as you go   ', K.dim), C))
-    if (plan || direct) out.push(right([...sp(3), ...g('Requests', K.text)], g(`up to ${plan?.rpm ?? 30} a minute   `, K.dim), C))
-    if (!direct) out.push([], [...sp(3), ...g('* choices/decisions only', K.dark)])
-    // credits: the balance, top up from the default card, cards
-    const bal = Number(d.bal?.balance_usd ?? 0)
-    // CHATGPT: linked, OpenAI decoders run on the person's own plan; Link starts the device code here
-    {
+    if (tab === 'links') {
+      // CHATGPT: linked, OpenAI decoders run on the person's own plan; Link starts the device code here
       const link = d.chatLink
       sect('CHATGPT')
       if (link && !link.error) {
@@ -5377,63 +5394,64 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
             right([], [...muted('chat-cancel', 'Cancel', () => cancelLink($)), ...sp(2), ...muted('chat-copy', 'Copy', () => copyUrl($, link.url)), ...sp(2), ...btn('chat-open', 'Open browser', true, () => openUrl($, link.url)), ...sp(3)], C))
         }
       } else if (chatgpt) {
-        out.push(right([...sp(3), ...g(`Linked${chatgpt.chatgpt_plan_type ? ` · ${String(chatgpt.chatgpt_plan_type)} plan` : ''}${chatgpt.account_email ? ` (${String(chatgpt.account_email)})` : ''}`, K.text)],
-          [...muted('chat-unlink', 'Unlink', () => accountAct($, c, ['account:disconnect', 'openai'], 'Unlinking…')), ...sp(3)], C),
-          [...sp(3), ...g('Qualifying OpenAI decoders run on your ChatGPT plan, at no extra cost.', K.dim)])
+        out.push(...beside(`Linked${chatgpt.chatgpt_plan_type ? ` · ${String(chatgpt.chatgpt_plan_type)} plan` : ''}${chatgpt.account_email ? ` (${String(chatgpt.account_email)})` : ''}`, K.text,
+          muted('chat-unlink', 'Unlink', () => accountAct($, c, ['account:disconnect', 'openai'], 'Unlinking…'))),
+          ...beside('Qualifying OpenAI decoders run on your ChatGPT plan, at no extra cost.', K.dim, []))
       } else {
         const canLink = MONTHLY.includes(sub.plan)
-        out.push(right([...sp(3), ...g(canLink ? 'Run qualifying OpenAI decoders on your ChatGPT plan, at no extra cost.' : 'Linking ChatGPT needs the Connect or Pro plan.', K.dim)],
-          canLink ? [...btn('chat-link', 'Link ChatGPT', true, () => { void linkChatGPT($, c) }), ...sp(3)] : [], C))
-        if (link?.error) out.push([...sp(3), ...g(link.error, K.alert)])
+        out.push(...beside(canLink ? 'Run qualifying OpenAI decoders on your ChatGPT plan, at no extra cost.' : 'Linking ChatGPT needs the Connect or Pro plan.', K.dim,
+          canLink ? btn('chat-link', 'Link ChatGPT', true, () => { void linkChatGPT($, c) }, undefined, false, K.ink, K.wait) : []))
+        if (link?.error) out.push(...beside(link.error, K.alert, []))
       }
     }
-    sect('API CREDITS')
-    const card = (d.cards ?? [])[0]
-    out.push(right([...sp(3), ...g('Balance  ', K.dim), ...g(`$${bal.toFixed(2)}`, K.bright, true), ...(card ? g(`   ${String(card.brand ?? 'card')} ·· ${String(card.last4 ?? '')}`, K.dark) : [])],
-      [...(card ? [] : [...g('no card yet', K.dark), ...sp(2)]), ...(card ? [...btn('topup', d.topup ? 'Close' : 'Top up', false, async () => { await set($, { account: { ...d, topup: !d.topup } }) }), ...sp(2)] : []),
-        ...btn('cards', card ? 'Cards' : 'Add a card', false, async () => {
-          const r = await accountAct($, c, ['account:card-add'], 'Opening a secure page…')
-          const url = String(r.data?.checkout_url ?? '')
-          // the link is shown with Copy and Open browser, as in set-up: the person picks the browser
-          if (url) await set($, { account: { ...(await read($, app)).account as object, cardUrl: url } })
-        }), ...sp(3)], C))
-    if (d.topup && card) out.push([], [...sp(3), ...g('Add  ', K.dim), ...(free ? [5, 10, 25, 50] : [10, 25, 50, 100]).flatMap(n => [...btn(`topup-${n}`, `$${n}`, false, () => accountAct($, c, ['account:topup', '--amount', String(n), '--yes'], `Charging $${n}…`)), ...sp(2)]), ...g(`to your balance, from ${String(card.brand ?? 'your card')} ·· ${String(card.last4 ?? '')}`, K.dark)])
-    if (d.cardUrl) {
-      const url = d.cardUrl, lw = Math.max(20, C - 6)
-      out.push([], [...sp(3), ...g('Add your card on this secure page, in any browser:', K.dim)])
-      // the whole link, over as many lines as it takes
-      for (let i = 0; i < url.length; i += lw) out.push([...sp(3), ...g(url.slice(i, i + lw), K.text)])
-      out.push([], right([], [...muted('card-cancel', 'Cancel', async () => { await set($, { account: { ...d, cardUrl: undefined } }) }), ...sp(2),
-        ...muted('card-copy', 'Copy', () => copyUrl($, url)), ...sp(2), ...btn('card-open', 'Open browser', true, () => openUrl($, url)), ...sp(3)], C))
-    }
-    // this month's usage, and what the account holds
-    const t = (d.usage?.totals ?? {}) as Record<string, number>
-    sect('USAGE', g(`since ${day(d.from)}`, K.dim))
-    out.push([...sp(3), ...g(`$${Number(t.total_cost_usd ?? 0).toFixed(2)} spent · ${Number(t.request_count ?? 0).toLocaleString('en-US')} requests · ${tok(Number(t.input_tokens ?? 0))} in / ${tok(Number(t.output_tokens ?? 0))} out`, K.text)])
-    out.push([], [...sp(3), ...g(`${a.faces.length} face${a.faces.length === 1 ? '' : 's'} · ${a.faces.filter(f => f.stateId).length} state${a.faces.filter(f => f.stateId).length === 1 ? '' : 's'}`, K.dim)])
-    // the versions installed here, and one press to update when either is behind
-    sect('VERSIONS', u?.busy ? g(u.busy, K.dim) : pending(u) ? btn('acct-upd', 'Update', true, () => doUpdate($)) : btn('acct-check', 'Check', false, () => checkUpdates($, true)))
-    const ver = (name: string, p: { have: string; latest: string } | null | undefined) => p
-      ? `${name} ${p.have}${behind(p) ? ` (${p.latest} is out)` : ''}` : `${name}: not checked`
-    out.push([...sp(3), ...g(`${ver('hwai CLI', u?.cli)} · ${u?.mod ? ver('3rdI', u.mod) : '3rdI: a working copy, updated by hand'}`, K.text)])
-    if (u?.restart) out.push([...sp(3), ...g('Restart Claude Code to load the new 3rdI.', K.wait)])
-    if (u?.error) out.push([...sp(3), ...g(u.error, K.alert)])
-    sect('3RDI SETTINGS', tryAlert())
-    {
-      const on = isDedicated()
-      optRow(btn('al-focus', on ? '● On ' : '○ Off', on, async () => { await setDedicated($, !on); await set($, { busy: null }) }), 'Focus',
-        'make this a 3rdI session: its look, and your goals in what your agent knows')
-    }
-    // how often a new feed syncs (each feed keeps its own after, in its ⚙︎): shown once the server says it
-    {
-      const now = typeof d.prefs?.feed_sync_seconds === 'number' ? d.prefs.feed_sync_seconds as number : null
-      if (now !== null) {
-        out.push([], [...sp(3), ...g('Sync feeds'.padEnd(15), K.text), ...EVERY.flatMap(n => [...btn(`sync-default-${n}`, `${n === now ? '●' : '○'} ${everyWord(n)}`, false,
-          async () => { if (n !== now) await setSyncDefault($, c, n) }, undefined, true), ...sp(1)])])
-        out.push([...sp(18), ...g('how often a feed you connect is read; change one feed in its ⚙︎', K.dim)])
+    if (tab === 'credits') {
+      // the balance, top up from the default card, cards
+      const bal = Number(d.bal?.balance_usd ?? 0)
+      sect('API CREDITS')
+      const card = (d.cards ?? [])[0]
+      out.push(right([...sp(3), ...g('Balance  ', K.dim), ...g(`$${bal.toFixed(2)}`, K.bright, true), ...(card ? g(`   ${String(card.brand ?? 'card')} ·· ${String(card.last4 ?? '')}`, K.dark) : [])],
+        [...(card ? [] : [...g('no card yet', K.dark), ...sp(2)]), ...(card ? [...btn('topup', d.topup ? 'Close' : 'Top up', false, async () => { await set($, { account: { ...d, topup: !d.topup } }) }), ...sp(2)] : []),
+          ...btn('cards', card ? 'Cards' : 'Add a card', false, async () => {
+            const r = await accountAct($, c, ['account:card-add'], 'Opening a secure page…')
+            const url = String(r.data?.checkout_url ?? '')
+            // the link is shown with Copy and Open browser, as in set-up: the person picks the browser
+            if (url) await set($, { account: { ...(await read($, app)).account as object, cardUrl: url } })
+          }), ...sp(3)], C))
+      if (d.topup && card) out.push([], [...sp(3), ...g('Add  ', K.dim), ...(free ? [5, 10, 25, 50] : [10, 25, 50, 100]).flatMap(n => [...btn(`topup-${n}`, `$${n}`, false, () => accountAct($, c, ['account:topup', '--amount', String(n), '--yes'], `Charging $${n}…`)), ...sp(2)]), ...g(`to your balance, from ${String(card.brand ?? 'your card')} ·· ${String(card.last4 ?? '')}`, K.dark)])
+      if (d.cardUrl) {
+        const url = d.cardUrl, lw = Math.max(20, C - 6)
+        out.push([], [...sp(3), ...g('Add your card on this secure page, in any browser:', K.dim)])
+        // the whole link, over as many lines as it takes
+        for (let i = 0; i < url.length; i += lw) out.push([...sp(3), ...g(url.slice(i, i + lw), K.text)])
+        out.push([], right([], [...muted('card-cancel', 'Cancel', async () => { await set($, { account: { ...d, cardUrl: undefined } }) }), ...sp(2),
+          ...muted('card-copy', 'Copy', () => copyUrl($, url)), ...sp(2), ...btn('card-open', 'Open browser', true, () => openUrl($, url)), ...sp(3)], C))
       }
     }
-    alertRows()
+    if (tab === 'settings') {
+      // the versions installed here, and one press to update when either is behind
+      sect('VERSIONS', u?.busy ? g(u.busy, K.dim) : pending(u) ? btn('acct-upd', 'Update', true, () => doUpdate($)) : btn('acct-check', 'Check', false, () => checkUpdates($, true)))
+      const ver = (name: string, p: { have: string; latest: string } | null | undefined) => p
+        ? `${name} ${p.have}${behind(p) ? ` (${p.latest} is out)` : ''}` : `${name}: not checked`
+      out.push([...sp(3), ...g(`${ver('hwai CLI', u?.cli)} · ${u?.mod ? ver('3rdI', u.mod) : '3rdI: a working copy, updated by hand'}`, K.text)])
+      if (u?.restart) out.push([...sp(3), ...g('Restart Claude Code to load the new 3rdI.', K.wait)])
+      if (u?.error) out.push([...sp(3), ...g(u.error, K.alert)])
+      sect('3RDI SETTINGS', tryAlert())
+      {
+        const on = isDedicated()
+        optRow(btn('al-focus', on ? '● On ' : '○ Off', on, async () => { await setDedicated($, !on); await set($, { busy: null }) }), 'Focus',
+          'make this a 3rdI session: its look, and your goals in what your agent knows')
+      }
+      // how often a new feed syncs (each feed keeps its own after, in its ⚙︎): shown once the server says it
+      {
+        const now = typeof d.prefs?.feed_sync_seconds === 'number' ? d.prefs.feed_sync_seconds as number : null
+        if (now !== null) {
+          out.push([], [...sp(3), ...g('Sync feeds'.padEnd(15), K.text), ...EVERY.flatMap(n => [...btn(`sync-default-${n}`, `${n === now ? '●' : '○'} ${everyWord(n)}`, false,
+            async () => { if (n !== now) await setSyncDefault($, c, n) }, undefined, true), ...sp(1)])])
+          out.push([...sp(18), ...g('how often a feed you connect is read; change one feed in its ⚙︎', K.dim)], [])
+        }
+      }
+      alertRows()
+    }
     if (a.busy) out.push([], [...sp(3), ...g(a.busy, K.dim)])
     err()
     return out

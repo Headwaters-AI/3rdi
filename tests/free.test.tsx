@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { clearGarden } from '../hooks/flowers'
-import { APP0, checkCard, checkPaid, draw, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
+import { APP0, checkCard, checkPaid, draw, loadAccount, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const goal = (n: number, key: string, part: string, o: any = {}) => [P(`${n}`, key, { role: 'goal', op: 'and', children: [part] }), P(`${n}.1`, part, { parent: key, ...o })]
@@ -112,8 +112,8 @@ test('the account page says what the plan gives in full, however narrow; the box
   for (const w of [108, 88, 60]) {
     const x = world(at({ page: 'account', account: { sub: { plan: 'free' }, conn: [] } }))
     const rows = await draw(x.$, {} as any, w, 'ada', 0, 48), t = rows.map((r: any) => spans([r]).map(z => z.t ?? '').join(''))
-    const i = t.findIndex((l: string) => l.includes('1 face')), j = t.findIndex((l: string) => l.includes('a plan.') || l.includes('CHANGE PLAN'))
-    expect([i > 0, t.slice(i, j + 1).join(' ').replace(/CHANGE PLAN|[║│]/g, ' ').replace(/\s+/g, ' ').includes(words), t.join('').includes('CHANGE PLAN')]).toEqual([true, true, true])
+    const i = t.findIndex((l: string) => l.includes('1 face')), j = t.findIndex((l: string) => l.includes('a plan.') || l.includes('UPGRADE PLAN'))
+    expect([i > 0, t.slice(i, j + 1).join(' ').replace(/UPGRADE PLAN|[║│]/g, ' ').replace(/\s+/g, ' ').includes(words), t.join('').includes('UPGRADE PLAN')]).toEqual([true, true, true])
   }
 })
 test('JOIN: the two plans are boxes side by side, near square; one under the other in a narrow pane', async () => {
@@ -127,7 +127,7 @@ test('JOIN: the two plans are boxes side by side, near square; one under the oth
 })
 test('a card added in the browser shows by itself with $5 to add, and paying lifts the free limits at once', async () => {
   let card = false, active = false
-  const x = world(at({ page: 'account', account: { sub: { plan: 'free' }, conn: [], cards: [], cardUrl: 'https://pay.example' } }))
+  const x = world(at({ page: 'account', account: { sub: { plan: 'free' }, conn: [], cards: [], cardUrl: 'https://pay.example' }, accountTab: 'credits' }))
   ;(x.$ as any).process = { run: async (argv: string[]) => { const l = argv.join(' ')
     return { exitCode: 0, stderr: '', stdout: JSON.stringify(l.includes('account:cards') ? { data: card ? [{ brand: 'visa', last4: '4242' }] : [] } : l.includes('account:balance') ? { is_active: active, balance_usd: active ? 5 : 0 } : l.includes('account:subscription') ? { plan: 'free' } : {}) } } }
   Object.assign(x.$, { env: { get: async () => undefined } })
@@ -220,5 +220,41 @@ test('the plan paid for counts: the one chosen or TEAM goes on, another one is s
     await s.find(x => x.k === 'pay-back')!.on(); await new Promise<void>(r => { (globalThis as any).setTimeout(r, 20) })
     expect([w.a.page, w.a.join, w.a.account?.sub?.plan]).toEqual(['account', null, got])
     expect((await page()).map(x => x.t ?? '').join('')).toContain(got.toUpperCase())
+  }
+})
+
+const acct = (plan: string, linked: boolean, o: any = {}) => at({ page: 'account', free: plan === 'free', account: { sub: { plan, status: 'active', allowances: {} }, conn: linked ? [{ provider: 'openai' }] : [], cards: [] }, ...o })
+const lines = async (a: any, w = 108) => { const x = world(a), rows = await draw(x.$, {} as any, w, 'ada', 0, 48); return { ...x, s: spans(rows), t: rows.map((r: any) => spans([r]).map(z => z.t ?? '').join('')) } }
+test('MY ACCOUNT: the plan button is quiet but where there is a larger plan to go to, and LOG OUT is quiet', async () => {
+  const quiet = (s: any[], k: string) => { const b = s.find(x => x.k === k); return [b.t.trim(), b.bg === '#2a383e'] }
+  for (const [plan, label, dim] of [['free', 'UPGRADE PLAN', false], ['connect', 'UPGRADE PLAN', false], ['pro', 'CHANGE PLAN', true], ['team', 'CHANGE PLAN', true]] as const) {
+    const { s } = await lines(acct(plan, true))
+    expect(quiet(s, 'change-plan')).toEqual([label, dim]); expect(quiet(s, 'logout')).toEqual(['LOG OUT', true])
+  }
+})
+test('MY ACCOUNT: opens on LINKS, in yellow, only for a monthly plan without ChatGPT; else on USAGE', async () => {
+  for (const [plan, linked, opens] of [['team', false, 'CHATGPT'], ['connect', false, 'CHATGPT'], ['pro', true, 'ALLOWANCES'], ['free', false, 'ALLOWANCES']] as const) {
+    const { s } = await lines(acct(plan, linked)), tab = s.find(x => x.t === ' LINKS ')
+    expect([s.some(x => x.t === opens), tab.bg === '#c8ff37', tab.k === undefined]).toEqual([true, opens === 'CHATGPT', opens === 'CHATGPT'])
+  }
+  // read, the page keeps the tab it opened on, or the one pressed; a list of links that could not be read is not "none"
+  for (const [plan, conn, was, tab] of [['team', '[]', null, 'links'], ['team', '[{"provider":"openai"}]', null, 'usage'], ['team', '[]', 'credits', 'credits'], ['team', null, null, 'usage']] as const) {
+    const x = world(at({ page: 'account', accountTab: was }))
+    ;(x.$ as any).process = { run: async (argv: string[]) => ({ exitCode: argv[1] === 'account:connections' && !conn ? 1 : 0, stderr: '', stdout: argv[1] === 'account:connections' ? conn ?? '' : JSON.stringify(argv[1] === 'account:subscription' ? { plan } : {}) }) }
+    await loadAccount(x.$, {} as any)
+    expect(x.w.a.accountTab).toBe(tab)
+  }
+})
+test('MY ACCOUNT: each tab shows its own sections and no other', async () => {
+  const all = { usage: ['ALLOWANCES', 'USAGE'], links: ['CHATGPT'], credits: ['API CREDITS'], settings: ['VERSIONS', '3RDI SETTINGS'] }, heads = Object.values(all).flat()
+  for (const [k, own] of Object.entries(all)) { const { s } = await lines(acct('pro', true, { accountTab: k })); expect(heads.filter(h => s.some(x => x.t === h))).toEqual(own) }
+  const x = await lines(acct('pro', true, { accountTab: 'usage' })); await x.s.find(z => z.k === 'account-tab-settings')!.on(); expect(x.w.a.accountTab).toBe('settings')
+})
+test('LINK CHATGPT is yellow and on the first line of its text, which is never cut', async () => {
+  for (const w of [108, 70, 50]) {
+    const { s, t } = await lines(acct('team', false), w), i = t.findIndex((l: string) => l.includes('LINK CHATGPT')), b = s.find(x => x.k === 'chat-link')
+    expect([t[i]!.includes('Run qualifying'), b.bg]).toEqual([true, '#c8ff37'])
+    expect(t.slice(i, i + 5).join(' ').replace('LINK CHATGPT', ' ').replace(/\s+/g, ' ')).toContain('Run qualifying OpenAI decoders on your ChatGPT plan, at no extra cost.')
+    expect(Math.max(...t.map((l: string) => [...l].length))).toBeLessThanOrEqual(w)
   }
 })
