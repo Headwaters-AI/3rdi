@@ -1,7 +1,7 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
 import { clearGarden } from '../hooks/flowers'
-import { heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
+import { evenly, NEWEST, READING, wrap, heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -314,7 +314,7 @@ test('SPAWN AGENT: its box goes at once, then the next one comes while its ghost
   const seen = async (now: number) => { const rs = await drawAt(a, now), ls = flat(rs).split('\n'); return { rows: ls, step: spans(rs).filter(x => x.k?.startsWith('hm-') && (x.fg === hue || x.bg === hue)).length, ghost: rs.map((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === hue)).lastIndexOf(true) } }
   const one = await seen(t0 + 50), mid = await seen(t0 + 800), end = await seen(t0 + 9000)
   const has = (x: { rows: string[] }, w: string) => x.rows.some(l => l.includes(w)), name = (x: { rows: string[] }) => x.rows.findIndex(l => l.includes('I am strong and'))
-  expect([one.ghost, has(one, 'SPAWN AGENT'), has(one, 'UPDATE GOAL'), one.step]).toEqual([box - 6, false, false, 0])       // the moment between
+  expect([one.ghost, has(one, 'SPAWN AGENT'), has(one, 'UPDATE GOAL'), one.step]).toEqual([box - 5, false, false, 0])       // the moment between
   expect([mid.ghost > 0 && mid.ghost < box, has(mid, 'SPAWN AGENT'), has(mid, 'The garden feeds us'), has(mid, '╧'), mid.step]).toEqual([true, false, true, true, 0])
   expect([name(one), name(mid), one.rows.length, mid.rows.length]).toEqual([name({ rows: flat(calm).split('\n') }), name(one), calm.length, calm.length])
   expect([has(end, 'The garden feeds us'), end.step > 0, lively(t0 + 9000)]).toEqual([true, true, false])
@@ -356,7 +356,7 @@ test("CREATE GOAL: ACCEPT lets a ghost go, which builds the goal where it lands;
   const a = at({ ...none, faces: [face(goalsOf('fs_h', withTaken(new Set([key]), born as any)))] })
   const see = async (ms: number) => { const rs = await drawAt(a, t0 + ms); return { ghost: rs.findIndex((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === '#c8ff37')), goal: spans(rs).filter(x => x.k?.startsWith('hm-fs_h-4.')).length, box: rs.findIndex((r: any) => r.some((x: any) => x.k?.startsWith(btn))), text: flat(rs) } }
   const one = await see(50), mid = await see(900), end = await see(16000)
-  expect([one.ghost, one.box, one.goal]).toEqual([row - 6, -1, 0])   // its box is gone at once
+  expect([one.ghost, one.box, one.goal]).toEqual([row - 5, -1, 0])   // its box is gone at once
   expect([mid.ghost < row && mid.ghost > 0, mid.box, mid.goal]).toEqual([true, -1, 0])
   expect([end.ghost, end.box, end.goal > 0, end.text.includes('The garden')]).toEqual([-1, -1, true, true])
 })
@@ -560,14 +560,14 @@ test('a flower for each proposal: the one in the box is in bloom and joined to i
   const cs = [change({ id: 'a', what: 'a walk every evening' }), change({ id: 'b', kind: 'task', what: 'x', task: { key: 'somebody opens every morning', prompt: 'ask' }, goal: 'The bakery on Elm Street is thriving' }), change({ id: 'c', kind: 'create_face', offer: 'A pastry chef' })]
   const { w, $ } = world(at({ changes: { fs_h: cs }, next: { fs_h: { picks: [], order: [{ proposal: 'a' }] } }, bottom: 'prp:a' })), see = async () => draw($, {} as any, 108, 'ada', 0, 48)
   const rs = await see(), ls = flat(rs).split('\n'), box = ls.findIndex(l => l.includes('╔')), x = [...ls[box]!].indexOf('╧')
-  expect([box > 0, x > 0, [...ls[box - 5]!][x], [...ls[box - 3]!][x]]).toEqual([true, true, 'ᗣ', '│'])
+  expect([box > 0, x > 0, [...ls[box - 4]!][x], [...ls[box - 1]!][x]]).toEqual([true, true, 'ᗣ', '│'])
   const ids = () => new Set(spans(rs).filter(q => q.scope?.startsWith('fl-')).map(q => q.scope))
   expect(ids()).toEqual(new Set(['fl-goal:The garden feeds us', 'fl-prp:a', 'fl-prp:b', 'fl-prp:c']))
   // the text under the map gives way to what the flower under the pointer is
   expect(rs.flat().flatMap((q: any) => q.reveals ?? []).find((q: any) => q.scope === 'fl-prp:c')!.rows.flat().map((q: any) => q.t).join('').trim()).toBe('CREATE FACE: A pastry chef')
   await spans(rs).find(q => q.scope === 'fl-prp:c').on()
   const next = flat(await see()).split('\n'), b2 = next.findIndex(l => l.includes('╔')), x2 = [...next[b2]!].indexOf('╧')
-  expect([next.some(l => l.includes('CREATE FACE')), x2 === x, [...next[b2 - 5]!][x2], next.length]).toEqual([true, false, '♥', ls.length])
+  expect([next.some(l => l.includes('CREATE FACE')), x2 === x, [...next[b2 - 4]!][x2], next.length]).toEqual([true, false, '♥', ls.length])
   expect(w.a.faces.length).toBe(1)
 })
 test('what a flower says takes two rows when it is long, each over the stem in its own row; under the pointer it keeps its ground', async () => {
@@ -586,4 +586,35 @@ test('a step blocked on the person has no flower, and no stem', async () => {
   clearWeather(); clearGarden()
   const p = await page(at({ changes: { fs_h: [] }, bottom: 'step:the oven is chosen' }))
   expect([p.includes(' UNBLOCK'), p.includes('╧')]).toEqual([true, false])
+})
+
+test('the text under the map has two rows, right under it: one line leaves the second empty, two are about as long; the map does not move', async () => {
+  const long = 'a small toy or a game from the list is picked, as she told her cousin'
+  expect(evenly(long, 66)).toEqual(['a small toy or a game from the list', 'is picked, as she told her cousin'])
+  for (const n of [20, 34, 50, 66, 104]) { const k = wrap(long, n), ls = evenly(long, n); expect([ls.length, ls.join(' '), Math.max(...ls.map(l => l.length)) <= n]).toEqual([k.length, long, true]) }
+  expect([evenly('', 40), evenly('short', 40)]).toEqual([[], ['short']])
+  const its = items.map((x: any) => x.key === 'the oven is chosen' ? { ...x, key: long } : { ...x, children: x.children.map((k: string) => k === 'the oven is chosen' ? long : k) })
+  for (const o of [{}, { changes: { fs_h: [] }, next: { fs_h: { picks: [], order: [] } } }]) {
+    clearWeather(); clearGarden()
+    const rs = await draw(world(at({ ...o, faces: [face(goalsOf('fs_h', its.filter((x: any) => !('order' in ((o as any).next?.fs_h ?? {})) || x.status !== 'proposed') as any))] })).$, {} as any, 76, 'ada', 0, 48)
+    const box = flat(rs).split('\n').findIndex(l => l.includes('╔')), foot = box < 0 ? 48 : box
+    const said = rs.flatMap((r: any, y: number) => r.flatMap((q: any) => q.reveals ?? []).filter((q: any) => q.scope === 'p-fs_h-1.2' && flat(q.rows).trim()).map((q: any) => [y, flat(q.rows).trim()]))
+    expect(said).toEqual([[foot - 2, '◆ 1.2 a small toy or a game from the'], [foot - 1, 'list is picked, as she told her cousin']])
+    // a short one: next to the map, or with nothing under it on the last row
+    const short = rs.flatMap((r: any, y: number) => r.flatMap((q: any) => q.reveals ?? []).filter((q: any) => q.scope === 'p-fs_h-2.1' && flat(q.rows).trim()).map(() => y))
+    expect([short, rs.length]).toEqual([[box < 0 ? foot - 1 : foot - 2], 48])
+  }
+})
+
+test('while the proposals are first read something yellow stirs where their flowers will stand, and it is said under the legend', async () => {
+  clearWeather(); clearGarden()
+  const a = at({ changes: {}, next: { fs_h: { picks: [], order: [] } }, faces: [face(goalsOf('fs_h', (items as any[]).filter((x: any) => x.status !== 'proposed') as any))] }), t = Date.now() + 9e7
+  const see = async (now: number) => { const rs = await draw(world(a).$, {} as any, 90, 'ada', 0, 48, now), ls = flat(rs).split('\n'); return { ls, y: ls.findIndex(l => l.includes('Loading proposals…')), rs } }
+  NEWEST.set('fs_h', 1 as any); const none = await see(t); READING.add('fs_h')
+  try {
+    const one = await see(t), two = await see(t + 900), ground = (x: { ls: string[]; y: number }) => x.ls.slice(x.y - 4, x.y - 1).join('\n')
+    expect([one.ls[one.y]!.trim(), one.y, one.ls[46]!.trim() !== '', one.ls.length, lively(t + 900)]).toEqual(['Loading proposals…', 47, true, 48, true])
+    expect([ground(one) === ground(two), Math.max(...two.ls.map(l => [...l].length)) <= 90]).toEqual([false, true])
+    expect(none.y).toBe(-1)
+  } finally { READING.clear(); NEWEST.delete('fs_h') }
 })

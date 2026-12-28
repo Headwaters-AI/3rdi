@@ -1,33 +1,29 @@
-// The chat about a proposal: which one is being discussed, whether the agent is at work on it now, and what its hwai
-// commands did to it. A chat is another way of pressing the proposal's button. Pure but for the chat it holds: no `$`.
+// The chat about a proposal: which one is being discussed, and what the agent's hwai commands did to it. A chat is another way of pressing the proposal's button. Pure but for the chat it holds: no `$`.
 export type Chat = {
   id: string          // the entry's lasting id (see hopper)
   state: string
   name: string        // what it says, for END CHAT's line
-  text: string        // what CHAT put in the message box
   mark: string        // what tells a message about it: its proposal id, or the goal's key
   btn: string         // its CHAT button
-  sent?: boolean      // the message was sent
-  busy?: boolean      // the agent is at work on its answer
   next?: string       // the last proposal the agent made meanwhile: the one that replaces this one, if it is dismissed
 }
-let CHAT: Chat | null = null
+// CHAT only writes a message: until it is sent (it may be deleted instead) nothing is being discussed
+let CHAT: Chat | null = null, ASKED: Chat | null = null
 export const chatOf = (): Chat | null => CHAT
 export const chatting = (id: string): boolean => CHAT?.id === id
-export const openChat = (c: Chat) => { CHAT = c }
+/** CHAT was pressed: its message is in the message box, not sent */
+export const askChat = (c: Chat) => { ASKED = c }
 /** the chat is over: whatever chat it is, or only the one about `id` */
-export const closeChat = (id?: string) => { if (!id || CHAT?.id === id) CHAT = null }
-/** a message went to the agent */
+export const closeChat = (id?: string) => { if (!id || CHAT?.id === id) CHAT = null; if (!id || ASKED?.id === id) ASKED = null }
+/** a message went to the agent: when it is the one CHAT wrote, the chat is on */
 export const heard = (text: string): boolean => {
-  if (!CHAT) return false
-  if (text.includes(CHAT.mark)) CHAT.sent = true
-  if (CHAT.sent) CHAT.busy = true
-  return !!CHAT.sent
+  if (!ASKED || !text.includes(ASKED.mark)) return false
+  CHAT = ASKED; ASKED = null
+  return true
 }
-export const rested = (): boolean => { const was = !!CHAT?.busy; if (CHAT) CHAT.busy = false; return was }
 
-/** the button's words: the ghost stands at the left, and while the agent is at work it eats there, as every ghost does */
-export const chatWord = (busy: boolean, tick: number): string => `${busy && Math.floor(tick / 2) % 2 === 0 ? 'ᗧ' : 'ᗣ'} CHATTING`
+/** the button's words: the ghost stands at the left and eats there, as every ghost does */
+export const chatWord = (tick: number): string => `${Math.floor(tick / 2) % 2 === 0 ? 'ᗧ' : 'ᗣ'} CHATTING`
 
 /** what one hwai command does to a state */
 export type Act =

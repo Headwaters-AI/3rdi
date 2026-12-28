@@ -107,6 +107,19 @@ export function petals(now: number): Petal[] {
   const { n, w } = G
   return G.beds.flatMap(b => cellsOf(b, xOf(b.slot, n, w), now))
 }
+/** while the proposals are still being read: something stirs in the ground, back and forth, never twice the same shape */
+export function stir(now: number, w: number, color: string): { row: number; x: number; ch: string; color: string }[] {
+  const R = 8, mid = R + (w - 2 * R) * (0.5 - 0.5 * Math.cos(now / 2400)), high = 1 + 0.5 * Math.sin(now / 420), beat = Math.floor(now / 130)
+  const out: { row: number; x: number; ch: string; color: string }[] = []
+  for (let row = 0; row < GROUND; row++) for (let x = Math.max(0, Math.ceil(mid - R)); x <= Math.min(w - 1, mid + R); x++) {
+    const k = 1 - Math.hypot((x - mid) / R, (row - high) / 2.2)
+    if (k <= 0) continue
+    let h = Math.imul(beat * 7919 + x * 31 + row * 1009, 2654435761) >>> 0, bits = 0
+    for (let b = 0; b < 8; b++) { h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0; if ((h >>> 8) % 100 < 85 * k) bits |= 1 << b }
+    if (bits) out.push({ row, x, ch: String.fromCodePoint(0x2800 + bits), color: mix(FADED, color, Math.min(1, 0.25 + k * 2)) })
+  }
+  return out
+}
 /** the cells of one flower that stands at x, as it is now */
 export const cellsOf = (b: Bed, x: number, now: number): Petal[] => {
   const { kind, flip } = kindOf(b.look ?? b.id), there = b.left === undefined

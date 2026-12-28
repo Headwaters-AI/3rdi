@@ -6,7 +6,7 @@ import { cellsOf, freeSlot, GONE_MS, GROUND, GROWN_MS, roomFor, xOf, type Bed } 
 import type { Entry } from './hopper'
 import { air, isAir } from './sky'
 import { BITE_MS, breath, flightMs, mix, rainFrom, raining, stepsOf, typed, wayTo, WET, wetAir, wetCells, type Bite, type Spot } from './weather'
-import { AGENT, atWork, btn, g, K, muted, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
+import { AGENT, atWork, btn, evenly, g, K, muted, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
 
 const sp = (n: number): Row => (n > 0 ? [{ t: ' '.repeat(n) }] : [])
 export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floor((n - width(r)) / 2)); return pad([...sp(l), ...r], n) }
@@ -347,7 +347,7 @@ export const welcomePage = (cols: number, rows: number, tick: number, login: Row
   return [...exampleLine(cols, tick, at, now, h, again), ...grownMap(cols, h, tick, h, at, now), ...foot]
 }
 /** the one line 3rdI speaks on, at the foot of a page */
-export const noteLines = (text: string, w: number): Row[] => wrap(text, Math.min(104, w - 4)).map(l => mid(g(l, K.accent), w))
+export const noteLines = (text: string, w: number): Row[] => evenly(text, Math.min(104, w - 4)).map(l => mid(g(l, K.accent), w))
 export const wide = (key: string, label: string, primary: boolean, on: () => unknown): Row =>
   btn(key, `  ${label}  `, false, on, label, false, primary ? K.ink : K.bright, primary ? K.wait : K.btn)
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
