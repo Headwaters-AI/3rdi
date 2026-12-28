@@ -47,6 +47,18 @@ const fieldOf = (element?: string) => FIELDS.find(k => element === k || element?
 // the signed-in username (for the top-right button)
 const me = atom({ plugin: '3rdi', key: 'me' } as const, null as string | null)
 let askingMe = false
+// hwai is signed in for the whole computer: a terminal, or another session, can sign it in as someone else while 3rdI is
+// open. Asked once a minute; another account starts from its own beginning, with nothing of the one before
+let WHO_AT = 0
+export async function sameAccount($: Api) {
+  const was = await read($, me)
+  if (!was || Date.now() - WHO_AT < 60_000) return
+  WHO_AT = Date.now()
+  const r = await hwai($, ['account:whoami']), now = r.data?.username
+  if (!r.ok || typeof now !== 'string' || now === was.replace(/^@/, '') || (await read($, me)) !== was) return
+  await resetApp($); setMeName(now); await update($, me, () => now)
+  await enterApp($, ctxOf())
+}
 const loadMe = async ($: Api) => {
   if (askingMe) return
   askingMe = true
@@ -217,7 +229,7 @@ export const register: Register = on => {
     })
     // while the person types in a text box the check waits: its updates, landing mid-typing, sent the keys to the chat
     // updates are looked up at most once an hour, the app open or not, so set-up offers them too
-    $.clock.every(5000, () => { void checkUpdates($).catch(() => undefined); if (appOn && !typingNow()) void pollApp($, ctxOf()).catch(() => undefined); if (watched() && !typingNow()) void checkViewed($, ctxOf()).catch(() => undefined) })
+    $.clock.every(5000, () => { void checkUpdates($).catch(() => undefined); if (appOn && !typingNow()) void sameAccount($).then(() => pollApp($, ctxOf())).catch(() => undefined); if (watched() && !typingNow()) void checkViewed($, ctxOf()).catch(() => undefined) })
     return next(e)
   })
   // the answer to what the person wrote on a goal's page shows on that page too
@@ -259,8 +271,9 @@ export const register: Register = on => {
       return $.ui.open({ id: PANE, title: '3rdI', focus: true, backgroundColor: GROUND })
     }
     // what waits on the person: the inbox, one read across every face
-    const blocked = a.inbox?.blocked ?? []
-    const proposals = a.inbox?.proposed.length ?? 0
+    // on the way in there is one thing to do, and it is in 3rdI
+    const ready = started(a), blocked = ready ? a.inbox?.blocked ?? [] : []
+    const proposals = ready ? a.inbox?.proposed.length ?? 0 : 0
     const first = blocked[0]
     const ask = first?.key ?? ''
     const clip = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n - 1).join('') + '…' : t)
@@ -274,7 +287,7 @@ export const register: Register = on => {
           <Text><Text color={AK.wait} bold>Blocked: </Text><Text color={AK.wait}>{clip(ask, 60)}</Text>{blocked.length > 1 ? <Text color={AK.dim}> +{blocked.length - 1} more</Text> : null}</Text>
         </Button>
       : proposals ? <Text color={AK.text}>{proposals} proposal{proposals === 1 ? '' : 's'} to review</Text>
-      : <Text color={AK.dim}>Nothing is blocked</Text>
+      : ready ? <Text color={AK.dim}>Nothing is blocked</Text> : null
     return (
       <Box gap={3}>
         <Button key="band-open" label="Open 3rdI" plain onPress={show}><Text color={first || proposals ? AK.wait : AK.dim} bold>∴ 3rdI</Text></Button>
@@ -415,7 +428,8 @@ export const register: Register = on => {
     // the page they are on stays, its button saying so, until the account has said which page is next: no page
     // that only says it is loading comes between
     const enter = async () => {
-      void loadMe($)
+      // who it is comes first: what is kept for an account is kept under its name
+      await loadMe($)
       try { await enterApp($, ctxOf()) } finally {
         await update($, screen, () => 'app' as Screen)
         await update($, busy, () => null)

@@ -6,6 +6,9 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 - Everyone starts the same way, whether the account was made here or on the website, paid or not: a first feed, then a first goal on the map. Until both are there, nothing else opens. My Account stays open, to log out or see to a card.
 - FINISH SET-UP, WELCOME! and the set-up chat wait for that first goal.
+- An account that cannot be read as 3rdI opens says so, with TRY AGAIN. Before, it could open as a new account, and ~me could be given a new, empty map in place of its own.
+- A first feed that could not be connected leaves you choosing one, with the reason.
+- A feed connected or removed on another computer is noticed while 3rdI is open, and so is another account signing in.
 
 ## 0.24.1
 

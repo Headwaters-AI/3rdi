@@ -67,7 +67,11 @@ const FEEDS_GOAL = 'all feeds up to date'
 const STAGES = 2
 /** has the account a feed, and a goal on its map? Until it has, 3rdI is the way in and nothing else: every page, button
  *  and tool that leads anywhere further asks here. The step (a.stage) is past STAGES once the account itself says so */
-export const started = (a: App): boolean => a.stage > STAGES || a.stage === STAGES && !!a.faces.find(f => f.alias === 'me')?.goals.some(y => !y.proposed)
+export const started = (a: App): boolean => a.stage > STAGES || a.stage === STAGES && hasGoal(a.faces.find(f => f.alias === 'me')?.goals ?? [])
+/** one accepted goal; a purpose is one only through a goal under it */
+const hasGoal = (gs: readonly GoalInfo[]): boolean => gs.some(y => y.purpose === undefined ? !y.proposed : (y.goals ?? []).some(z => !z.proposed))
+/** what only opens after the way in, put away: kept by a press that came too early, it would open by itself later */
+const SHUT: Partial<App> = { filter: 'home', openFace: null, openTeam: null, open: null, openSource: null, newPick: null, newFace: false, search: null, selected: null }
 /** Home is all there is: before the way in is over, and for an account that has never paid */
 const onlyHome = (a: App): boolean => isFree(a) || !started(a)
 // before #2840 set-up was kept as a goal in ~me's state: never shown, and deleted where one is still found
@@ -82,7 +86,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { FREE_AT = 0; FIRST_SYNC.on = false; await update($, app, () => APP0) }
+export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; await update($, app, () => APP0) }
 // ABOUT's film closes when the page changes
 function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, inFaces({ ...a, ...f, ...(f.page && f.page !== a.page ? { film: false } : {}) }), f)) }
 // a face opened from Home, by any way (its map, a feed, what blocks), is in FACES: the menu says so, and closing it lands there
@@ -98,8 +102,8 @@ async function setupStage($: Api, c: Ctx): Promise<number | null> {
   if (!items) return null
   if (items.some(x => x.type === 'premise' && x.key === SETUP_GOAL))
     void (async () => { for (const k of [...SETUP_STEPS, SETUP_GOAL]) await hwai($, ['state:delete', k, '--state-id', sid]) })().catch(() => undefined)
-  // a folder is not a feed: with one alone, the first feed is still to be chosen
-  if (items.some(x => x.type === 'premise' && /^the (?!Files ).+ feed is up to date$/.test(x.key))) return goalsOf(sid, items).some(y => !y.proposed) ? STAGES + 1 : STAGES
+  // a folder is not a feed, and neither is a feed that was disconnected (its record stays, to resume from)
+  if (items.some(x => x.type === 'premise' && /^the (?!Files ).+ feed is up to date$/.test(x.key) && !(x.value as { disconnected?: boolean } | null | undefined)?.disconnected)) return hasGoal(goalsOf(sid, items)) ? STAGES + 1 : STAGES
   const ab = (await read($, app)).about
   return ab.name.trim() && ab.age.trim() && ab.gender.trim() ? 1 : 0
 }
@@ -878,6 +882,12 @@ async function ensureState($: Api, c: Ctx): Promise<string | null> {
   const a = await read($, app)
   const had = a.openFace ? a.faces.find(x => x.alias === a.openFace)?.stateId ?? null : a.stateId
   if (had) return had
+  // none known is not none: only the face itself, read now, can say it has no state. A read that failed never makes
+  // a new one, which would take the place of theirs
+  const f = await hwai($, ['face:get', await who($)])
+  if (!f.ok || !f.data) { await set($, { error: f.error }); return null }
+  const st = f.data.state as { id?: string } | string | null | undefined, its = typeof st === 'string' ? st : st?.id
+  if (its) { await set($, { stateId: its }); return its }
   const made = await hwai($, ['state:create', '--face', await who($), '--name', await who($)])
   let id = made.data?.id ?? (made.data as { state?: { id?: string } } | null)?.state?.id
   // made, but its face does not point at it yet: point it, since a never-paid account gets no second state
@@ -1223,6 +1233,7 @@ async function useConnector($: Api, c: Ctx, server: string) {
   if (!id) return
   const a0 = await read($, app)
   const i = Math.max(0, TRUST.indexOf((a0.addTrust ?? 'some') as typeof TRUST[number]))
+  const first = a0.stage < STAGES
   await toHome($, { busy: 'Connecting…', error: null, addTrust: null, addFeed: false, addPick: null })
   const r = await hwai($, ['feed:connect', `connector:${server}`, '--face', await who($), '--window', '30d'])
   if (r.ok) await hwai($, ['feed:goals', `connector:${server}`, ['ask', 'settle', 'edit'][i]!])
@@ -1231,7 +1242,7 @@ async function useConnector($: Api, c: Ctx, server: string) {
   if (!r.ok) FIRST_SYNC.on = false
   await set($, { busy: null, error: r.ok ? null : /No feed called connector:/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to use a connector as a feed.' : r.error })
   await loadFeeds($, c)
-  if (!r.ok) return
+  if (!r.ok) return notHome($, first, (await read($, app)).error ?? r.error)
   void pull($, c, `connector:${server}`)
 }
 /** the first feed chosen, set-up is over: Home shows it being read */
@@ -1242,6 +1253,12 @@ async function toHome($: Api, f: Partial<App> = {}) {
   const first = (await read($, app)).stage < STAGES
   if (first) FIRST_SYNC.on = true
   await set($, { ...f, ...(first ? { page: 'home', filter: 'home', stage: STAGES } : {}) })
+}
+/** the first feed could not be connected: back to choosing one, saying why */
+async function notHome($: Api, first: boolean, why: string) {
+  if (!first) return
+  FIRST_SYNC.on = false
+  await set($, { page: 'feeds', stage: 1, busy: null, addPick: null, addTrust: null, error: why })
 }
 // GITHUB in ADD FEED: the person's repositories, to pick from (any public one can be typed)
 async function openGithub($: Api, pick: string | null = null) {
@@ -1580,9 +1597,13 @@ async function connect($: Api, c: Ctx, feed: string) {
   const trust = a0.addTrust ?? 'some', i = Math.max(0, TRUST.indexOf(trust as typeof TRUST[number]))
   const multi = (a0.feeds.find(x => x.feed === feed)?.modes ?? []).length > 1
   const mode = multi ? ['read', 'drafts', 'full'][i]! : null
+  const first = a0.stage < STAGES
   await toHome($, { addFeed: false, addPick: null, addTrust: null })
+  // held while it connects: the check for a read that was cut off leaves it alone
+  running.set(feed, { stop: false })
   const r = await hwai($, ['feed:connect', feed, '--face', await who($), '--window', '30d', ...(mode ? ['--mode', mode] : [])], 330_000)
-  if (!r.ok && !/already connected/i.test(r.error)) { await setFeed($, feed, { status: 'error', note: r.error }); return }
+  running.delete(feed)
+  if (!r.ok && !/already connected/i.test(r.error)) { await setFeed($, feed, { status: 'error', note: r.error }); return notHome($, first, r.error) }
   await hwai($, ['feed:goals', feed, ['ask', 'settle', 'edit'][i]!])
   void pull($, c, feed)
 }
@@ -1593,6 +1614,8 @@ async function disconnect($: Api, c: Ctx, feed: string) {
   // a feed that is not connected is already what Disconnect asks for
   if (!r.ok && !/not connected/i.test(r.error)) { await setFeed($, feed, { failed: true, note: `Could not disconnect: ${r.error}` }); return }
   await setFeed($, feed, { status: 'new', phase: 0, pct: 0, note: '' })
+  // it may have been the only one
+  if ((await read($, app)).stage <= STAGES) { STEP_AT = 0; await stepAgain($, c) }
 }
 // once no feed is still being read, an agent maps the evidence into goals: ONE per state, across every
 // session and tab, or two runs each write their own wording of the same goal. A lease in the cross-session
@@ -3023,7 +3046,7 @@ export async function loadAccount($: Api, c: Ctx) {
   const list = (r: typeof conn) => (Array.isArray(r.data) ? r.data : (r.data?.data ?? r.data?.cards ?? [])) as Record<string, unknown>[]
   const account = { sub: sub.data, bal: bal.data, conn: list(conn), connRead: conn.ok, cards: list(cards), usage: usage.data, from: from.toISOString().slice(0, 10),
     ...(prefs.ok ? { prefs: prefs.data } : {}) }
-  await set($, { account, accountTab: (await read($, app)).accountTab ?? (toLink(account) ? 'links' : 'usage') })
+  await set($, { account, accountTab: (await read($, app)).accountTab ?? (toLink(account) && started(await read($, app)) ? 'links' : 'usage') })
   await paidOr($, bal)
   // what is left of the set-up, for an account that has paid
   if (bal.data?.is_active === true) { const setup = await readSetup($); const a = (await read($, app)).account; if (setup && a) await set($, { account: { ...a, setup } }) }
@@ -3072,14 +3095,19 @@ async function linkChatGPT($: Api, c: Ctx) {
 async function cancelLink($: Api) { halt(LINKING); LINKING = null; await setLink($, null) }
 // entering the app: a face with goals already goes Home; otherwise set-up starts (or goes on)
 export async function enterApp($: Api, c: Ctx) {
-  await set($, { entering: true })
+  // nothing an earlier account left, or a read of it that ended late, comes along
+  await set($, { ...SHUT, entering: true, unread: false, error: null, stage: 0, stateId: null, faces: [], goals: [], feeds: [], feedsLoaded: false, teams: undefined, account: null, accountTab: null, inbox: undefined, changes: {}, welcome: false })
+  STEP_AT = Date.now()
+  void loadAlerts($); void loadFacesFilter($)
   try {
     void loadFree($)
     await loadAbout($, c)
     const a = await read($, app)
     // the step comes from the account, so every computer signed in to it opens on the same one
     const st = await setupStage($, c)
-    if (st !== null) { const s2 = Math.max(a.stage, st); await set($, { stage: s2, ...(s2 >= STAGES ? { page: 'home' } : {}) }) }
+    // not read: say so and offer to try again, rather than take a finished account for a new one
+    if (st === null) await set($, { unread: a.stage < STAGES })
+    else { const s2 = Math.max(a.stage, st); await set($, { stage: s2, ...(s2 >= STAGES ? { page: 'home' } : {}) }) }
   } finally { await set($, { entering: false }) }
   // the page as drawn: a set-up page follows the step (pageFor), so load for that one
   const b0 = await read($, app), page = pageFor(b0)
@@ -3096,11 +3124,26 @@ export async function poll($: Api, c: Ctx) {
   LOOKING = t
   try { await look($, c) } finally { if (LOOKING === t) LOOKING = 0 }
 }
+// until the account itself says there is a feed and a goal, the step is asked again now and then: a feed can be
+// connected, or gone, from another computer or by the agent in the chat. From a set-up page it only goes on to Home:
+// going BACK is the person's own
+let STEP_AT = 0
+async function stepAgain($: Api, c: Ctx) {
+  if (Date.now() - STEP_AT < 20_000) return
+  STEP_AT = Date.now()
+  const st = await setupStage($, c), x = await read($, app)
+  if (st === null || x.stage > STAGES || x.entering || x.unread) return
+  const stay = x.page === 'account'
+  if (x.stage < STAGES) { if (st >= STAGES) await set($, { stage: st, ...SHUT, ...(stay ? {} : { page: 'home' }) }) }
+  else if (st > STAGES) await set($, { stage: st })
+  // the only feed is gone before there was a goal: choosing one comes first again. Not while one is being connected or read
+  else if (st < STAGES && !FIRST_SYNC.on && !x.busy && !x.mapping && !x.feeds.some(f => f.status === 'running'))
+    await set($, { stage: 1, ...SHUT, ...(stay ? {} : { page: 'feeds' }) })
+}
 async function look($: Api, c: Ctx) {
   {
     const x = await read($, app), want = pageFor(x)
-    // the first goal is there: from now on the way in is over, whatever a later read of the map finds
-    if (x.stage === STAGES && started(x)) await set($, { stage: STAGES + 1 })
+    if (x.stage <= STAGES && !x.unread && !x.entering) await stepAgain($, c)
     if (x.page !== want) {
       await set($, { page: want })
       if (want === 'feeds') { void loadFeeds($, c); void openChooser($) }
@@ -3241,7 +3284,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const a1 = a0.page === pageFor(a0) ? a0 : { ...a0, page: pageFor(a0) }
   // before joining there is Home and nothing behind it: whatever asked for a face, a goal's page, a team, a list or
   // a search, Home is what is drawn
-  const a: App = onlyHome(a1) ? { ...a1, filter: 'home', openFace: null, openTeam: null, open: null, openSource: null, newPick: null, newFace: false, search: null, selected: null } : a1
+  const a: App = onlyHome(a1) ? { ...a1, ...SHUT } : a1
   LEAVE = a.editing ? async () => { await set($, { editing: null }) } : null
   // the width the sections draw at: a face board narrows it while it draws inside itself
   let C = Math.min(cols, 110)
@@ -5302,8 +5345,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // ---------------- set-up
   // while signing in, 3rdI asks the account which step it is on: until it answers, no step is drawn (a step that
   // shows for a second and then gives way to Home is the wrong page)
-  const opening = !!a.entering && SETUP_PAGES.includes(a.page)
-  if (opening) out.push([], [...sp(3), ...g('Loading ∴ 3rdI', K.dim)])
+  const opening = (!!a.entering || !!a.unread) && SETUP_PAGES.includes(a.page)
+  if (opening && a.entering) out.push([], [...sp(3), ...g('Loading ∴ 3rdI', K.dim)])
+  if (opening && !a.entering) { out.push([], ...ptext('Your account could not be read just now.', C - 6, K.bright).map((r): Row => [...sp(3), ...r])); err(); out.push([], [...sp(3), ...btn('enter-again', 'Try again', true, () => enterApp($, c))]) }
   if (!opening && a.page === 'about') {
     // Enter clears the field it leaves and then sends an empty change: a new key draws the field
     // again with what was kept, and the empty change after it is not kept
@@ -5439,7 +5483,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       right([...g(` ${String(sub.plan ?? '').toUpperCase()}`, K.bright, true), ...g(`   ${plan ? `${plan.price} / month · ` : ''}plan ${sub.cancel_at_period_end ? 'ends' : String(sub.status ?? '').replace(/_/g, ' ')}`, K.dim)],
         g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), PW), [],
       ...gives(chatgpt ? `Qualifying OpenAI decoders run on your linked ChatGPT ${String(chatgpt.chatgpt_plan_type ?? '')} plan` : 'Link ChatGPT to run qualifying OpenAI decoders on your own plan',
-        planBtn(async () => { await set($, { account: { ...d, picking: !d.picking } }) })),
+        !started(a) ? [] : planBtn(async () => { await set($, { account: { ...d, picking: !d.picking } }) })),
     ]
     if (d.picking) {
       pr.push([])
@@ -5451,8 +5495,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       pr.push(g(' The difference is prorated on your default card.', K.dark))
     }
     out.push([], ...panel(C, 'screen', pr, K.line))
-    const tab = a.accountTab ?? (toLink(d) ? 'links' : 'usage')
-    out.push([], ...tabBar(ACCOUNT_TABS, tab, 'account-tab', async t => { await set($, { accountTab: t, error: null }) }, 3, C - 6, t => t === 'links' && toLink(d)))
+    const tab = a.accountTab ?? (toLink(d) && started(a) ? 'links' : 'usage')
+    out.push([], ...tabBar(ACCOUNT_TABS, tab, 'account-tab', async t => { await set($, { accountTab: t, error: null }) }, 3, C - 6, t => t === 'links' && toLink(d) && started(a)))
     if (tab === 'usage') {
       // allowances: a bar each, with what is left and when it resets
       const bar = (used: number, limit: number) => { const n = Math.round(W * Math.min(1, used / Math.max(1, limit))); return [...sp(3), ...g(rp('━', n), K.accent), ...g(rp('─', W - n), K.rule)] }
@@ -5491,7 +5535,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       } else {
         const canLink = MONTHLY.includes(sub.plan)
         out.push(...beside(canLink ? 'Run qualifying OpenAI decoders on your ChatGPT plan, at no extra cost.' : 'Linking ChatGPT needs the Connect or Pro plan.', K.dim,
-          canLink ? btn('chat-link', 'Link ChatGPT', true, () => { void linkChatGPT($, c) }, undefined, false, K.ink, K.wait) : []))
+          canLink && started(a) ? btn('chat-link', 'Link ChatGPT', true, () => { void linkChatGPT($, c) }, undefined, false, K.ink, K.wait) : []))
         if (link?.error) out.push(...beside(link.error, K.alert, []))
       }
     }

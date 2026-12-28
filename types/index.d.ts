@@ -124,6 +124,8 @@ export type App = {
   moved?: number
   /** signing in: the account is asked which set-up step it is on, and no step is drawn until it answers */
   entering?: boolean
+  /** the account could not be read as it opened: which step it is on is not known, and no step is drawn */
+  unread?: boolean
   about: { name: string; age: string; gender: string }
   // trust, fidelity and tests: absent until the face is read (hwai face:get)
   face: { specialty: string; description: string; attributes: Record<string, string>; locked?: boolean; trust?: string; fidelity?: number | null; tests?: number } | null
