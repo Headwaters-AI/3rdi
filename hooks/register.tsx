@@ -184,8 +184,9 @@ export const register: Register = on => {
       .catch(() => undefined)
     setupTool = (await $.tool.register(SETUP_TOOL).catch(() => null))?.tool ?? ''
     await clearStale($).catch(() => undefined)
-    // a login that waited ended with the reload: its link leads nowhere now
-    if (await read($, signin)) { await update($, signin, () => null); await update($, busy, () => null) }
+    // whatever the first screen waited for (a login, an account being made) ended with the reload
+    await update($, signin, () => null).catch(() => undefined)
+    await update($, busy, () => null).catch(() => undefined)
     await loadAlerts($).catch(() => undefined)
     await loadFacesFilter($).catch(() => undefined)
     if ((await $.env.get('HWAI_3RDI')) === '1') await setDedicated($, true).catch(() => undefined)
