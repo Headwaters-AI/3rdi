@@ -477,6 +477,8 @@ let TICK = 0
 // pressed; the map keeps the size it had over it until all is drawn, whatever box comes next, so nothing moves meanwhile. `t0`: when its way was known; `asked`: when it was pressed
 type Flight = { btn: string; state: string; key: string; goal: boolean | 'redo'; asked: number; low: Row[]; t0?: number; way?: Spot[]; ms?: number; hue?: string; from?: string; talk?: boolean }
 let FLIGHT: Flight | null = null
+// the proposal a flower was pressed for, and what was in the box before it
+let BROUGHT: { id: string; was: string | null } | null = null
 let UNDER = 0                                         // how many rows that was
 const moving = () => !!FLIGHT || !!REDO || BUILDS.length > 0
 let LOW: Row[] = []                                   // what Home last drew under its map
@@ -1899,6 +1901,7 @@ export async function doneInChat($: Api, c: Ctx, cmd: string, out: { isError?: b
       if (next && chat) {
         ANSWERED.add(ch.id); became(chat.id, `prp:${next.id}`)
         if (AT_BOTTOM.id === chat.id) AT_BOTTOM.id = `prp:${next.id}`
+        if (BROUGHT?.id === chat.id) BROUGHT.id = `prp:${next.id}`
         chat.id = `prp:${next.id}`; chat.next = undefined
         await update($, app, z => ({ ...z, changes: { ...z.changes, [ch.state]: (z.changes?.[ch.state] ?? []).flatMap(q => q.id === ch.id ? [next] : q.id === next.id ? [] : [q]) } }))
         continue
@@ -3762,7 +3765,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const waits = all.filter(x => !x.help), blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
     tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) && chatOf()!.busy ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
     // a press brings its proposal into the box; with the first goals every one of them is there already
-    const bring = (id: string) => async () => { AT_BOTTOM.id = id; await set($, {}) }
+    // pressed again, what was in the box before comes back (or, answered since, what is first in the hopper)
+    const bring = (id: string) => async () => {
+      const now0 = AT_BOTTOM.id, had = BROUGHT && BROUGHT.id === now0 ? BROUGHT : null
+      if (now0 === id) { if (!had) return; AT_BOTTOM.id = had.was; BROUGHT = null }
+      else { BROUGHT = { id, was: had ? had.was : now0 }; AT_BOTTOM.id = id }
+      await set($, {})
+    }
 
     // the map takes what is left: what stands under it ends on the pane's last row
     // (with no goal there is no map: the first goals need only the room they take)

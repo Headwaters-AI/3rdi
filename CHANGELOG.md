@@ -5,7 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.21.0
 
 - Flowers grow at the foot of Home's map, one for each proposal that waits for you, up to nineteen, in the color of its box. One sprouts when a proposal comes in, and they come in four kinds.
-- The proposal in the box is the flower in bloom, and its stem runs down into the box. Press another flower to bring its proposal into the box; under the pointer it says what it is.
+- The proposal in the box is the flower in bloom, and its stem runs down into the box. Press another flower to bring its proposal into the box, and press it again to put back what was there; under the pointer it says what it is.
 - ACCEPT sends the ghost off from its flower. The box goes at once and the next one comes a moment later, while the ghost is still on its way. Once you answer, the flower wilts and goes.
 - CHAT on a proposal reads CHATTING while you talk about it, and its ghost moves through the word while your agent works. Under the pointer it is END CHAT, which leaves the proposal as it is.
 - What your agent does to a proposal in the chat shows on Home at once: new words appear in its box, and when you tell it to accept or reject, the ghost or the wilting flower shows it. Other changes it makes to your map send a ghost from CHAT.

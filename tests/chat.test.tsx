@@ -166,3 +166,14 @@ test('two accepted one after the other: the first being saved, or refused, does 
   launch('x', 'fs_h', 'I am strong and rested', 'redo', t2 + 20_000, 'settled'); redone(false, {}); expect(lively(t2 + 20_000)).toBe(true)
   redone(false); expect(lively(t2 + 20_000)).toBe(false)
 })
+
+test('a flower pressed brings its proposal; pressed again, what was there before comes back', async () => {
+  const three = { fs_h: [change(), change({ id: 'prp_2', what: 'swim more' }), change({ id: 'prp_3', what: 'stretch at noon' })] }, order = [{ proposal: 'prp_1' }, { proposal: 'prp_2' }, { proposal: 'prp_3' }]
+  const s = await stage({ changes: three, bottom: 'prp:prp_1', next: { fs_h: { picks: [], order } } })
+  const tap = async (id: string) => { await s.see(); await spans(await s.see(Date.now() + 5000)).find(x => x.k?.startsWith(`fl-prp:${id}-`))!.on() }
+  const box = async () => { const t = await s.text(); return ['a walk every evening', 'swim more', 'stretch at noon'].filter(w => t.includes(w)) }
+  await tap('prp_2'); expect(await box()).toEqual(['swim more'])
+  await tap('prp_2'); expect(await box()).toEqual(['a walk every evening'])
+  await tap('prp_1'); expect(await box()).toEqual(['a walk every evening'])                         // its own, never brought: it stays
+  await tap('prp_2'); await tap('prp_3'); await tap('prp_3'); expect(await box()).toEqual(['a walk every evening'])   // by way of another
+})
