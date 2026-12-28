@@ -1131,7 +1131,14 @@ async function owedOf($: Api, sid: string): Promise<Owed> { return ((await $.sto
 // one change after the other: two feeds can finish at the same moment
 let OWING: Promise<unknown> = Promise.resolve()
 function owe($: Api, sid: string, f: (o: Owed) => Owed): Promise<unknown> {
-  OWING = OWING.then(async () => { await $.store.set(owedKey(sid), f(await owedOf($, sid))) }).catch(() => undefined)
+  OWING = OWING.then(async () => {
+    // another session of the same state may write it too: taken again until it is ours that lands
+    for (let n = 0; n < 5; n++) {
+      const held = await $.store.get(owedKey(sid), { isVersioned: true }) as { value?: Owed; version: number }
+      const r = await $.store.set(owedKey(sid), f(held.value ?? {}), { ifVersion: held.version }) as { isSet: boolean }
+      if (r.isSet) return
+    }
+  }).catch(() => undefined)
   return OWING
 }
 // not written after all: owed as before, also when it was begun by a 3rdI that kept no list

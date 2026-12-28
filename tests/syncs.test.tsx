@@ -1,6 +1,6 @@
 // What a sync brings always becomes goals, and what stops one is always told, and only once
 import { test, expect } from 'claude-code/testing'
-import { APP0, AT_BOTTOM, background, draw, loadFeeds, poll, sendDraft, syncFailed, syncNow, wrap } from '../hooks/app'
+import { APP0, AT_BOTTOM, background, draw, feedDone, loadFeeds, poll, sendDraft, syncFailed, syncNow, wrap } from '../hooks/app'
 import { connectorGuard } from '../hooks/register'
 
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.block ? flat(x.block.rows) : x.input ? x.input.value : x.t).join('')).join('\n')
@@ -243,4 +243,20 @@ test('a SEND that no answer came back for is not sent again', async () => {
   expect(x.a().error).toContain('it may have been sent')
   await sendDraft(x.$, c, 'fs_send', 'the reply is sent', 'outbox:x:1'); await settle(2000)
   expect(n).toBe(1)
+})
+
+test('two sessions on one state: neither loses what the other has still to turn into goals', async () => {
+  const x = world('fs_two', { feeds: [row('twomail', { status: 'running', found: 2 })] }); told(x)
+  const key = 'feed-owed:fs_two', set = x.$.store.set; let v = 1, between = true
+  const get = x.$.store.get
+  x.$.store.get = async (k: string, o?: any) => k === key && o?.isVersioned ? { value: x.w.kept[k], version: v } : get(k, o)
+  x.$.store.set = async (k: string, val: any, o?: any) => {
+    // the other session writes between this one's read and its write
+    if (k === key && between) { between = false; x.w.kept[k] = { theirs: { n: 1, at: 1 } }; v++ }
+    if (k === key && o?.ifVersion !== v) return { isSet: false }
+    if (k === key) v++
+    return set(k, val, o)
+  }
+  await feedDone(x.$, 'twomail', at('fs_two')); await settle(1000)
+  expect(Object.keys(x.w.kept[key]).sort()).toEqual(['theirs', 'twomail'])
 })
