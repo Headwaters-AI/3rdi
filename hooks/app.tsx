@@ -121,7 +121,7 @@ async function tellPaid($: Api, paid: boolean) {
 }
 async function welcomed($: Api) { await set($, { welcome: false }); if (ME_NAME) await $.store.set(welcomeKey(), 'seen') }
 async function askSetup($: Api) {
-  const f = await fillChat($, { text: 'Show me what my plan opens in 3rdI and set it up with me, starting with my ~me face.', act: 'setup' })
+  const f = await fillChat($, { text: "I'm new here. Teach me Headwaters and 3rdI one small idea at a time, and set it up with me as we go.", act: 'setup' })
   if (!f.isFilled) $.ui.toast('Could not reach the chat box')
   return f.isFilled
 }

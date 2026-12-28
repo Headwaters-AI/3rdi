@@ -7,6 +7,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 LOGIN lets you pick the browser, and so the account.
 
 - LOGIN shows a link with COPY LINK, OPEN BROWSER and BACK. No browser opens by itself.
+- Set-up teaches first: your agent explains Headwaters, your map, faces, ~me and Maestro one small idea at a time, then sets each thing up with you.
 - SIGN UP on the first screen is white.
 - My Account: FINISH SET-UP stands beside LOG OUT, in white, while something is left to set up.
 - BACK ends the login: its link no longer works. CANCEL does the same when linking ChatGPT.
