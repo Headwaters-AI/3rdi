@@ -5,6 +5,8 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.20.3
 
 - The first screen shows one goal and how it lives. A ghost sets out at once and makes it. Agents come while it is still at work: they turn grey steps into their color, then into white, and go. New premises are put in meanwhile, the goal's shape changes, and more agents come. Round after round it grows.
+- UPDATE GOAL: ACCEPT answers at the press. A ghost flies to the step, works there while the change is saved, and then ghosts redraw what changed on the map. REJECT answers at the press too. What could not be saved comes back, with the reason.
+- On Home's map a goal keeps its place when it, or another one, grows.
 - An error inside 3rdI says so in plain words.
 
 ## 0.20.2

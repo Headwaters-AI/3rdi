@@ -33,6 +33,8 @@ export type FeedRow = { feed: string; title: string; blurb: string; problem: str
 export type Folder = { path: string; mode: string; goals: string }
 /** a change proposed to a goal that exists (hwai state:proposals): accepted, it is written; dismissed, it is not */
 export type Change = { state: string; id: string; kind: string; note: string | null; author: string | null
+  /** the first premise it changes, or adds a part to: where it is on the map */
+  at?: string
   goal: string | null; what: string; refs: string[]; applies: boolean; whyNot: string | null
   /** a proposal held in your own state for another state (a team's): that state's id */
   target?: string | null

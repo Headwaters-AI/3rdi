@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
-import { launch, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
+import { launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -435,4 +435,54 @@ test('an accepted goal is typed onto the map: row by row, one way and then back,
   // it goes both ways
   const ways = new Set(on.slice(1).flatMap((x, i) => x.ghost![0] === on[i]!.ghost![0] ? [Math.sign(x.ghost![1]! - on[i]!.ghost![1]!)] : []))
   expect([ways.has(1), ways.has(-1)]).toEqual([true, true])
+})
+
+const grown = [...items.map((x: any) => x.key === 'I am strong and rested' ? { ...x, children: [...x.children, 'a walk every evening'] } : x), P('2.4', 'a walk every evening', { parent: 'I am strong and rested' })] as any
+const onlyChange = (o: any = {}) => ({ next: { fs_h: { picks: [], order: [{ proposal: 'prp_1' }] } }, changes: { fs_h: [change({ at: 'I am strong and rested', ...o })] } })
+const YELLOW = '#c8ff37', ghostsOf = (rs: any[]) => rs.reduce((n, r) => n + r.filter((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === YELLOW).length, 0)
+const mapText = (rs: any[]) => flat(rs.slice(0, 40)).slice(mapAt(flat(rs))).replace(/[\u2800-\u28ffᗣᗧ ]/g, '')
+test('UPDATE GOAL: ACCEPT lets a ghost go; the map stays as it was until the change is saved, then ghosts redraw it', async () => {
+  clearWeather()
+  const t0 = Date.now() + 9e7, was = at(onlyChange()), calm = await drawAt(was, t0)
+  expect(flat(calm).includes('UPDATE GOAL')).toBe(true)
+  launch('acc-prp_1', 'fs_h', 'I am strong and rested', 'redo', t0)
+  const none = { changes: { fs_h: [] }, next: { fs_h: { picks: [], order: [] } } }, old = at(none), a = at({ ...none, faces: [face(goalsOf('fs_h', grown))] })
+  const has = (rs: any[]) => spans(rs).some(x => x.k?.startsWith('hm-fs_h-2.4-'))
+  const fly = await drawAt(old, t0 + 900), busy = [await drawAt(old, t0 + 4000), await drawAt(old, t0 + 9000)]
+  expect([ghostsOf(fly), ...busy.map(ghostsOf), lively(t0 + 9000)]).toEqual([1, 1, 1, true])      // saving takes long: it keeps at it
+  redone(true)
+  const first = await drawAt(a, t0 + 9100)
+  expect([ghostsOf(first) > 0, has(first)]).toEqual([true, false])
+  let ms = 9200, now = first
+  for (; ms < 60_000 && ghostsOf(now = await drawAt(a, t0 + ms)); ms += 200);
+  clearWeather()
+  expect([ghostsOf(now), has(now), ms > 10_000 && ms < 50_000]).toEqual([0, true, true])
+  expect(mapText(now)).toBe(mapText(await drawAt(a, t0 + ms + 9000)))
+})
+test('UPDATE GOAL: a change the map does not draw still has its ghost go over the step, and one not saved leaves no ghost', async () => {
+  clearWeather()
+  const t0 = Date.now() + 1.1e8, none = at({ changes: { fs_h: [] }, next: { fs_h: { picks: [], order: [] } } })
+  for (const saved of [true, false]) {
+    const t = t0 + (saved ? 0 : 1e6)
+    await drawAt(at(onlyChange({ at: 'the knee is looked at' })), t); launch('acc-prp_1', 'fs_h', 'the knee is looked at', 'redo', t)
+    for (const ms of [100, 3200]) await drawAt(none, t + ms)
+    redone(saved)
+    expect(ghostsOf(await drawAt(none, t + 3300))).toBe(saved ? 1 : 0)
+    for (let ms = 3400; ms < 30_000; ms += 400) await drawAt(none, t + ms)
+    expect([ghostsOf(await drawAt(none, t + 30_000)), lively(t + 30_000)]).toEqual([0, false])
+  }
+})
+test('ACCEPT and REJECT answer at the press; what was not saved comes back with the reason', async () => {
+  for (const [k, ok] of [['acc-prp_1', false], ['acc-prp_1', true]] as const) {
+    clearWeather()
+    const { w, $ } = world(at(onlyChange({ id: 'prp_1' }))); let done: (v: any) => void = () => undefined; const ran: string[][] = []
+    Object.assign($, { process: { run: (args: string[]) => { ran.push(args); return args.includes('--accept') ? new Promise(r => { done = r }) : Promise.resolve({ exitCode: 1, stdout: '{"error":"no"}', stderr: '' }) } }, ui: { toast: () => undefined }, clock: { sleep: async () => undefined }, store: { get: async () => undefined, set: async () => undefined } })
+    const b = spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === k)!
+    void Promise.resolve(b.on()).catch(() => undefined)
+    const tick = async () => { for (let i = 0; i < 60; i++) await Promise.resolve() }
+    await tick()
+    expect([w.a.changes.fs_h.length, ran.some(x => x.includes('--accept'))]).toEqual([0, true])
+    done(ok ? { exitCode: 0, stdout: '{}', stderr: '' } : { exitCode: 1, stdout: '{"error":"It was changed meanwhile."}', stderr: '' }); await tick()
+    expect([w.a.changes.fs_h.length, w.a.error ?? null]).toEqual(ok ? [0, null] : [1, 'It was changed meanwhile.'])
+  }
 })

@@ -1,5 +1,6 @@
-// Home's map: every goal of a state on one canvas, each with its name written at its centre (#2840). The biggest
-// is in the middle and the others settle around it, as close as they fit. Pure: the same goals give the same map.
+// Home's map: every goal of a state on one canvas, each with its name written at its centre (#2840). The first
+// is in the middle and the others settle around it in turn, as close as they fit: one that grows, or a new one last,
+// leaves the others their places. Pure: the same goals give the same map.
 import { draw, type BlockNode, type Seg } from './blocks'
 import { isAir } from './sky'
 
@@ -34,10 +35,9 @@ const hits = (a: Placed, b: Placed) => a.x < b.x + b.w + GAP_X && b.x < a.x + a.
 
 /** where each goal goes, in the order given, moved so the whole starts at 0,0 */
 export const layout = (sizes: { w: number; h: number }[]): Placed[] => {
-  const order = sizes.map((_, i) => i).sort((p, q) => sizes[q]!.w * sizes[q]!.h - sizes[p]!.w * sizes[p]!.h || p - q)
-  const at: Placed[] = [], done: Placed[] = []
-  order.forEach((i, n) => {
-    const s = sizes[i]!, centred = (cx: number, cy: number): Placed => ({ x: Math.round(cx - s.w / 2), y: Math.round(cy - s.h / 2), w: s.w, h: s.h })
+  const done: Placed[] = []
+  sizes.forEach((s, n) => {
+    const centred = (cx: number, cy: number): Placed => ({ x: Math.round(cx - s.w / 2), y: Math.round(cy - s.h / 2), w: s.w, h: s.h })
     let best = centred(0, 0)
     // out in rings from the middle, each goal starting on another side, to the first place it is clear of the rest
     if (n) search: for (let r = 1; ; r++) for (let k = 0; k < 24; k++) {
@@ -45,10 +45,10 @@ export const layout = (sizes: { w: number; h: number }[]): Placed[] => {
       best = centred(Math.cos(t) * r * 2.15, Math.sin(t) * r)
       if (!done.some(d => hits(d, best))) break search
     }
-    at[i] = best; done.push(best)
+    done.push(best)
   })
   const x0 = Math.min(...done.map(d => d.x)), y0 = Math.min(...done.map(d => d.y))
-  return at.map(p => ({ ...p, x: p.x - x0, y: p.y - y0 }))
+  return done.map(p => ({ ...p, x: p.x - x0, y: p.y - y0 }))
 }
 
 /** `room`: the window it is seen through; a goal alone (a purpose, with all the others inside it) fills it.
