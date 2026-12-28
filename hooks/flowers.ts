@@ -5,10 +5,12 @@
 import { mix } from './weather'
 
 export const GROUND = 3                                // the rows they stand on, always kept for them
-const MOST = 19, STEP_MS = 380, GONE_MS = 1900, FADED = '#60676a'
+const MOST = 19, STEP_MS = 380
+export const GROWN_MS = 2 * STEP_MS, GONE_MS = 1900   // from a sprout to a bud, and from its answer until it is gone
+const FADED = '#60676a'
 /** a proposal that waits: its lasting id, its box's colour, and what accepting it sets off, shown in the bloom */
 export type Plant = { id: string; color: string; mark: string }
-type Bed = Plant & { look?: string; slot: number; born: number; open: boolean; left?: number }
+export type Bed = Plant & { look?: string; slot: number; born: number; open: boolean; left?: number }
 type Garden = { state: string; n: number; w: number; seen: number; beds: Bed[] }
 export type Petal = { row: number; x: number; ch: string; color: string; bold?: true; id: string; there: boolean }
 
@@ -55,9 +57,10 @@ export const kindOf = (id: string) => { const h = hash(id); return { kind: h % K
 export const roomFor = (w: number) => Math.max(1, Math.min(MOST, Math.floor((w - 4) / 5)))
 let G: Garden | null = null
 export const clearGarden = () => { G = null }
-const xOf = (slot: number, n: number, w: number) => n < 2 ? w >> 1 : 3 + Math.round(slot * (w - 7) / (n - 1))
+/** the column of a place, of the n on a pane w wide */
+export const xOf = (slot: number, n: number, w: number) => n < 2 ? w >> 1 : 3 + Math.round(slot * (w - 7) / (n - 1))
 /** the free place furthest from every other flower and from the edges */
-const freeSlot = (beds: readonly Bed[], n: number): number => {
+export const freeSlot = (beds: readonly { slot: number }[], n: number): number => {
   const taken = beds.map(b => b.slot), far = (i: number) => Math.min(...[-1, n, ...taken].map(q => Math.abs(q - i)))
   return Array.from({ length: n }, (_, i) => i).filter(i => !taken.includes(i)).sort((p, q) => far(q) - far(p) || Math.abs(p - n / 2) - Math.abs(q - n / 2))[0] ?? -1
 }
@@ -102,15 +105,17 @@ export const leftFrom = (): number | null => {
 export function petals(now: number): Petal[] {
   if (!G) return []
   const { n, w } = G
-  return G.beds.flatMap((b): Petal[] => {
-    const x = xOf(b.slot, n, w), { kind, flip } = kindOf(b.look ?? b.id), there = b.left === undefined
-    const draw = (a: readonly [Art, Art], wide: number, color: string): Petal[] => [...a[flip]!].map(([at, ch]) => { const [row, col] = at.split(',').map(Number); return { row: row!, x: x - (wide >> 1) + col!, ch, color, id: b.id, there } })
-    if (!there) {
-      const t = (now - b.left!) / GONE_MS
-      return t < 0.16 ? draw(b.open ? BLOOMS[kind]! : BUDS[kind]!, b.open ? 5 : 3, b.color) : t < 0.42 ? draw(DROOP, 3, b.color) : t < 0.66 ? draw(DROOP, 3, mix(b.color, FADED, 0.8)) : t < 1 ? draw(FALLEN, 3, FADED) : []
-    }
-    if (b.open) return [...draw(BLOOMS[kind]!, 5, b.color), { row: 1, x, ch: b.mark, color: '#eef1f2', bold: true, id: b.id, there }]
-    const age = now - b.born
-    return age < 0 ? [] : draw(age < STEP_MS ? SPROUT : age < 2 * STEP_MS ? STALK : BUDS[kind]!, 3, b.color)
-  })
+  return G.beds.flatMap(b => cellsOf(b, xOf(b.slot, n, w), now))
+}
+/** the cells of one flower that stands at x, as it is now */
+export const cellsOf = (b: Bed, x: number, now: number): Petal[] => {
+  const { kind, flip } = kindOf(b.look ?? b.id), there = b.left === undefined
+  const draw = (a: readonly [Art, Art], wide: number, color: string): Petal[] => [...a[flip]!].map(([at, ch]) => { const [row, col] = at.split(',').map(Number); return { row: row!, x: x - (wide >> 1) + col!, ch, color, id: b.id, there } })
+  if (!there) {
+    const t = (now - b.left!) / GONE_MS
+    return t < 0.16 ? draw(b.open ? BLOOMS[kind]! : BUDS[kind]!, b.open ? 5 : 3, b.color) : t < 0.42 ? draw(DROOP, 3, b.color) : t < 0.66 ? draw(DROOP, 3, mix(b.color, FADED, 0.8)) : t < 1 ? draw(FALLEN, 3, FADED) : []
+  }
+  if (b.open) return [...draw(BLOOMS[kind]!, 5, b.color), { row: 1, x, ch: b.mark, color: '#eef1f2', bold: true, id: b.id, there }]
+  const age = now - b.born
+  return age < 0 ? [] : draw(age < STEP_MS ? SPROUT : age < 2 * STEP_MS ? STALK : BUDS[kind]!, 3, b.color)
 }
