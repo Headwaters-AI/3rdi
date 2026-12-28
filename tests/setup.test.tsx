@@ -54,9 +54,9 @@ test('WELCOME! stands above the map\'s own row, on Home, until CHAT or the X is 
 })
 test('My Account keeps the way back while something is left, and drops it after', async () => {
   const acc = (setup: any) => at({ page: 'account', account: { sub: { plan: 'connect', status: 'active', allowances: {} }, conn: [], cards: [], setup } })
-  expect(flat(await see(acc(setupSteps({ ...all, files: false, trust: 'none' })))).includes('Set up ~me  3 of 5 done')).toBe(true)
-  expect(flat(await see(acc(setupSteps(all)))).includes('Set up ~me')).toBe(false)
-  expect(flat(await see(acc(undefined))).includes('Set up ~me')).toBe(false)
+  expect(flat(await see(acc(setupSteps({ ...all, files: false, trust: 'none' }))))).toMatch(/FINISH SET-UP +LOG OUT/)
+  expect(flat(await see(acc(setupSteps(all))))).not.toMatch(/FINISH SET-UP/)
+  expect(flat(await see(acc(undefined)))).not.toMatch(/FINISH SET-UP/)
 })
 test('the button the agent shows is yellow with its ghost beside it, and goes dark once pressed', async () => {
   const did: string[] = [], b = (k: string) => ({ t: ` ${k} `, fg: '#fff', bg: '#111', k, on: async () => { did.push(k) } })

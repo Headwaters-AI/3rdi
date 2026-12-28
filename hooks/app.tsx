@@ -5392,7 +5392,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // a plan paid by the month, one we manage, or none: DIRECT, paid from credits
     const plan = sub.plan === 'connect' || sub.plan === 'pro' ? planOf(sub.plan) : undefined, direct = !plan && (sub.plan ?? 'free') === 'free'
     const W = C - 6
-    out.push([], right([...sp(3), ...g(`@${who ?? ''}`, K.bright, true), ...sp(3), ...g(a.about.name, K.text)], [...muted('logout', 'Log out', async () => { await set($, { confirmLogout: true }) }), ...sp(3)], C))
+    // while some of ~me's set-up is left, the way back into it stands beside LOG OUT
+    const setUp: Row = d.setup?.some(x => !x.done) ? [...btn('setup-chat', `${AGENT} Finish set-up`, true, async () => { if (await askSetup($)) await welcomed($) }, 'Finish set-up'), ...sp(2)] : []
+    out.push([], right([...sp(3), ...g(`@${who ?? ''}`, K.bright, true), ...sp(3), ...g(a.about.name, K.text)], [...setUp, ...muted('logout', 'Log out', async () => { await set($, { confirmLogout: true }) }), ...sp(3)], C))
     // Log out asks first: 3rdI signs in and out as hwai does, so it signs this computer out of hwai everywhere
     if (a.confirmLogout) {
       const inner = panelW(C, 'content') - 2
@@ -5436,8 +5438,6 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       pr.push(g(' The difference is prorated on your default card.', K.dark))
     }
     out.push([], ...panel(C, 'screen', pr, K.line))
-    const left = d.setup ?? [], did = left.filter(x => x.done).length
-    if (did < left.length) out.push([], right([...sp(3), ...g('Set up ~me', K.bright, true), ...g(`  ${did} of ${left.length} done`, K.dim)], [...agentBtn('setup-chat', 'Finish set-up', async () => { if (await askSetup($)) await welcomed($) }), ...sp(3)], C))
     const tab = a.accountTab ?? (toLink(d) ? 'links' : 'usage')
     out.push([], ...tabBar(ACCOUNT_TABS, tab, 'account-tab', async t => { await set($, { accountTab: t, error: null }) }, 3, C - 6, t => t === 'links' && toLink(d)))
     if (tab === 'usage') {
