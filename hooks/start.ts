@@ -340,9 +340,17 @@ export const askPage = (title: string, body: Row[], cols: number, rows: number, 
   const seen = Math.max(0, rows - 1 - FOOT), at = soFar()
   return over([...exampleLine(cols, 0, at, undefined, seen), ...grownMap(cols, Math.max(0, rows - 1), 0, seen, at)], box, Math.floor((cols - w) / 2), Math.max(1, Math.floor((rows - box.length) / 2)), cols)
 }
-/** the first screen: the map, the tagline, LOGIN and SIGN UP */
-export const welcomePage = (cols: number, rows: number, tick: number, login: Row, signup: Row, said: string | null, at = Infinity, now?: number, again?: () => unknown): Row[] => {
-  const foot: Row[] = [[], ...TAGLINE.map(t => mid(g(t, K.wait, true), cols)), said ? mid(g(said, K.alert), cols) : [], mid([...login, ...sp(7), ...signup], cols), []]
+const cut = (t: string, w: number) => t.length > w ? `${t.slice(0, Math.max(0, w - 1))}…` : t
+/** a login's link and what to do with it, in as many lines as the tagline has */
+const loginLines = (link: string, cols: number): Row[] => [[],
+  g(cols < 58 ? 'Open this link in your browser.' : 'Open this link in the browser you use for Headwaters.', K.white, true),
+  g(cut(link, Math.min(54, cols - 4)), K.dim)]
+/** the first screen: the map, the tagline, LOGIN and SIGN UP, or a login's link and what to do with it */
+export const welcomePage = (cols: number, rows: number, tick: number, buttons: Row, said: string | null, at = Infinity, now?: number, again?: () => unknown, link?: string | null): Row[] => {
+  // while a login waits, the tagline's place says what to do with its link; the map stays where it is
+  const says = link ? loginLines(link, cols) : TAGLINE.map(t => g(t, K.wait, true))
+  const under = said ? g(said, K.alert) : []
+  const foot: Row[] = [[], ...says.map(l => mid(l, cols)), mid(under, cols), mid(buttons, cols), []]
   const h = Math.max(0, rows - 1 - FOOT)
   return [...exampleLine(cols, tick, at, now, h, again), ...grownMap(cols, h, tick, h, at, now), ...foot]
 }
@@ -350,6 +358,10 @@ export const welcomePage = (cols: number, rows: number, tick: number, login: Row
 export const noteLines = (text: string, w: number): Row[] => evenly(text, Math.min(104, w - 4)).map(l => mid(g(l, K.accent), w))
 export const wide = (key: string, label: string, primary: boolean, on: () => unknown): Row =>
   btn(key, `  ${label}  `, false, on, label, false, primary ? K.ink : K.bright, primary ? K.wait : K.btn)
+/** what stands under a login's link: BACK small and dim, COPY LINK as any button, OPEN BROWSER white, the one to press */
+export const loginButtons = (back: () => unknown, copy: () => unknown, open: () => unknown): Row => [
+  ...muted('login-back', 'Back', back), ...sp(3), ...wide('login-copy', 'Copy link', false, copy),
+  ...sp(3), ...btn('login-open', '  Open browser  ', true, open, 'Open browser')]
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 const count = (n: number) => COUNT[n] ?? String(n)
 const Count = (n: number) => count(n).replace(/^./, c => c.toUpperCase())

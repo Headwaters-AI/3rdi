@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 import type { App, Field, Screen, SignupForm } from '../types'
 
-import { inFaces, APP0 } from './app'
+import { inFaces, APP0, levelsAt, stream, halt, type Halt, copyUrl, openUrl } from './app'
 import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
 import { SETUP_TOOL, PLACES, isPlace } from './setup'
 import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending as updPending, setMeName } from './app'
@@ -12,7 +12,7 @@ import { chatOf, heard } from './chat'
 import { filmOpen, play as playFilm, stop as stopFilm } from './film'
 import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, type Ctx, type Row } from './app'
-import { askPage, opening, playing, replay, welcomePage, wide } from './start'
+import { askPage, loginButtons, opening, playing, replay, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
 const rpt = (x: string, n: number) => x.repeat(Math.max(0, Math.floor(n) || 0))
 import { ensureCli, hwai } from './cli'
@@ -56,6 +56,9 @@ const loadMe = async ($: Api) => {
 // what the CLI is doing now ('login', 'create'), and what it said went wrong, in its words
 const busy = atom({ plugin: '3rdi', key: 'busy' } as const, null as string | null)
 const serverError = atom({ plugin: '3rdi', key: 'serverError' } as const, null as string | null)
+// the link that approves a login, while one waits; the command that waits for the answer ends with BACK
+const signin = atom({ plugin: '3rdi', key: 'signin' } as const, null as string | null)
+let LOGIN: Halt | null = null
 
 let appOn = false                                    // set while drawing: is the app showing
 // the drawings that move (a ghost at work, a sync's bar) are drawn again on this clock, while one shows
@@ -171,7 +174,7 @@ export async function answerSetup($: Api, e: { agentId?: string }) {
   await $.ui.open({ id: PANE, title: '3rdI', backgroundColor: GROUND })
   await showPlace($, ctxOf(), show)
   const p = PLACES[show]
-  return { result: `Shown: ${p.says}.${p.theirs ? ' Only the person can do this one: ask them to press it.' : ''}` }
+  return { result: `Shown: ${p.says}.${p.theirs ? ' Only the person can do this one: ask them to press it.' : ''}${levelsAt(show)}` }
 }
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -181,6 +184,9 @@ export const register: Register = on => {
       .catch(() => undefined)
     setupTool = (await $.tool.register(SETUP_TOOL).catch(() => null))?.tool ?? ''
     await clearStale($).catch(() => undefined)
+    // whatever the first screen waited for (a login, an account being made) ended with the reload
+    await update($, signin, () => null).catch(() => undefined)
+    await update($, busy, () => null).catch(() => undefined)
     await loadAlerts($).catch(() => undefined)
     await loadFacesFilter($).catch(() => undefined)
     if ((await $.env.get('HWAI_3RDI')) === '1') await setDedicated($, true).catch(() => undefined)
@@ -424,23 +430,38 @@ export const register: Register = on => {
       const noCli = await ensureCli($)
       if (noCli) return fail(noCli)
       if ((await hwai($, ['account:show'])).ok) { void enter(); return }
-      $.ui.toast('Approve the sign-in in the browser page that opened')
-      // the approval can take minutes: the press answers now and the sign-in runs on
+      // the approval can take minutes: the press answers now and the login runs on. No browser opens by itself:
+      // the person picks the one, and so the account, to approve it with
+      await update($, screen, () => 'login')
+      halt(LOGIN)
+      const flag: Halt = { stop: false }; LOGIN = flag
       void (async () => {
-        const r = await hwai($, ['account:login'], 600_000)
-        const w = r.ok ? await hwai($, ['account:show']) : r
-        if (!w.ok) return fail(`Could not sign in: ${w.error || 'the browser sign-in did not finish'}`)
+        let why = ''
+        const code = await stream($, ['account:login', '--no-browser'], async l => {
+          if (/error|denied|failed|not approved/i.test(l)) why = l.replace(/^\s*(›\s*)?(Error:\s*)?/i, '').trim()
+          const u = l.match(/https?:\/\/\S+/); if (u && !flag.stop) await update($, signin, x => x ?? u[0])
+        }, flag)
+        if (flag.stop) return
+        LOGIN = null
+        await update($, signin, () => null)
+        if (code !== 0) return fail(/not approved in time/i.test(why) ? 'That link ran out. Press LOGIN for a new one.' : `Could not log in: ${why || 'it was not approved'}`)
+        const w = await hwai($, ['account:show'])
+        if (!w.ok) return fail(`Could not log in: ${w.error}`)
         await enter()
-      })().catch(() => update($, busy, () => null))
+      })().catch(async () => { if (!flag.stop) { await update($, signin, () => null); await update($, busy, () => null) } })
     }
+    const cancelSignIn = async () => { halt(LOGIN); LOGIN = null; await update($, signin, () => null); await update($, busy, () => null) }
     const where = await read($, screen), doing = await read($, busy), said = await read($, serverError)
     appOn = false
     animOn = where === 'login'
 
     if (where === 'login') await read($, fast)
+    const link = where === 'login' ? await read($, signin) : null
     const now = Date.now()
     if (where === 'login') return drawn('page-welcome', welcomePage(cols, rows, await read($, anim),
-      wide('login', doing === 'login' ? 'Waiting…' : 'Login', false, signIn), wide('signup', 'Sign up', true, go('signup')), said, opening(now), now, async () => { replay(); await update($, fast, n => n + 1) }))
+      link ? loginButtons(cancelSignIn, () => copyUrl($, link), () => openUrl($, link))
+        : [...wide('login', doing === 'login' ? 'Loading…' : 'Login', false, signIn), ...g('       '), ...btn('signup', '  Sign up  ', true, go('signup'), 'Sign up')],
+      said, opening(now), now, async () => { replay(); await update($, fast, n => n + 1) }, link))
 
     if (where === 'signup') {
       const f = typed, gens = await read($, gen), found = await read($, checked)
@@ -509,7 +530,7 @@ export const register: Register = on => {
       return drawn('page-signup', askPage('3rdI reads the feeds you already have, maps what matters to you, and spawns specialized agents to move it forward.', [
         line(field('username', 'Username', 'my_handle')), [], line(field('email', 'Email', 'you@example.com')), [], line(field('password', 'Password', '\u2022'.repeat(8))), [],
         ...(err ? wrap(err, 50).map(t => g(t, AK.alert)) : [[]]), [], go1, [], [],
-        [...g('Have an account? ', AK.dim), ...btn('to-login', doing === 'login' ? 'Waiting…' : 'Login', false, signIn)],
+        [...g('Have an account? ', AK.dim), ...btn('to-login', doing === 'login' ? 'Loading…' : 'Login', false, signIn)],
         // back to the first screen, what was typed dropped; not while the account is being made
       ], cols, rows, doing === 'create' ? [] : xBtn('close-signup', go('login'), AK.ink, AK.wait)))
     }

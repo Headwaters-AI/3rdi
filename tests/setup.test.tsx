@@ -54,9 +54,9 @@ test('WELCOME! stands above the map\'s own row, on Home, until CHAT or the X is 
 })
 test('My Account keeps the way back while something is left, and drops it after', async () => {
   const acc = (setup: any) => at({ page: 'account', account: { sub: { plan: 'connect', status: 'active', allowances: {} }, conn: [], cards: [], setup } })
-  expect(flat(await see(acc(setupSteps({ ...all, files: false, trust: 'none' })))).includes('Set up ~me  3 of 5 done')).toBe(true)
-  expect(flat(await see(acc(setupSteps(all)))).includes('Set up ~me')).toBe(false)
-  expect(flat(await see(acc(undefined))).includes('Set up ~me')).toBe(false)
+  expect(flat(await see(acc(setupSteps({ ...all, files: false, trust: 'none' }))))).toMatch(/FINISH SET-UP +LOG OUT/)
+  expect(flat(await see(acc(setupSteps(all))))).not.toMatch(/FINISH SET-UP/)
+  expect(flat(await see(acc(undefined)))).not.toMatch(/FINISH SET-UP/)
 })
 test('the button the agent shows is yellow with its ghost beside it, and goes dark once pressed', async () => {
   const did: string[] = [], b = (k: string) => ({ t: ` ${k} `, fg: '#fff', bg: '#111', k, on: async () => { did.push(k) } })
@@ -102,6 +102,8 @@ test('the agent\'s tool: what is left, a place opened with its button lit, and n
   for (const [p, k, there] of [['sources', 'compile-all', 'sources'], ['live', 'face-trust', 'goals'], ['files', 'add-folder', 'files'], ['speciality', 'ed-pen-speciality', 'goals']] as const) {
     const r = await ask(p)
     expect(r.result.startsWith('Shown: ')).toBe(true)
+    // where a level is chosen, the agent gets the box's own words for each
+    expect(/ SOME: .+ FULL: ./.test(r.result)).toBe(p === 'live' || p === 'files')
     expect([w.a.openFace, w.a.faceTab, w.a.lit.includes(k), /Only the person/.test(r.result)]).toEqual(['me', there, true, p === 'live' || p === 'files'])
   }
   await ask('chatgpt'); expect([w.a.page, w.a.accountTab, w.a.lit]).toEqual(['account', 'links', ['chat-link']])

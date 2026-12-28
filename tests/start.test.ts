@@ -7,7 +7,7 @@ import { SAID_MS, STAGES, askPage, exampleLine, formAt, grownMap, landOf, LAST, 
 const text = (rows: any[]) => rows.map(r => r.map((x: any) => x.t).join(''))
 test('the goals stay where they are as the first screen gives way to a box', async () => {
   for (const [w, h] of [[110, 50], [80, 40], [71, 52], [62, 30], [140, 70]] as const) {
-    const first = text(welcomePage(w, h, 0, [{ t: ' LOGIN ' }], [{ t: ' SIGN UP ' }], null)), then = text(askPage('Who', [[]], w, h))
+    const first = text(welcomePage(w, h, 0, [{ t: ' LOGIN ' }, { t: ' SIGN UP ' }], null)), then = text(askPage('Who', [[]], w, h))
     expect([first.length, then.length]).toEqual([h, h])
     const box = then.map(l => /[╔║╚]/.test(l))
     // the clouds, one empty row, the tagline, one for a message, the buttons, one empty row
@@ -30,7 +30,7 @@ const L: any = [{ t: ' LOGIN ' }], HUES = new Set(TASKS)
 const blocks = (ls: string[]) => ls.join('').match(/[█▀▄◆■]/g)?.length ?? 0
 // one moment of it: its blocks, those in an agent's colour, those that are true, and the ghosts by colour
 const shot = (t0: number, ms: number) => {
-  const rs: any[] = welcomePage(80, 40, 0, L, L, null, opening(t0 + ms), t0 + ms), ls = text(rs), map = rs.slice(1, -7).flat()
+  const rs: any[] = welcomePage(80, 40, 0, L, null, opening(t0 + ms), t0 + ms), ls = text(rs), map = rs.slice(1, -7).flat()
   const sum = (f: (s: any) => boolean) => map.filter((s: any) => f(s) && /[█▀▄■]/.test(s.t)).reduce((m: number, s: any) => m + s.t.length, 0)
   // (the white ones are still in their flowers)
   const ghosts = map.filter((s: any) => /[ᗣᗧ]/.test(s.t) && s.fg !== '#eef1f2').map((s: any) => s.fg as string)
@@ -85,7 +85,7 @@ test('round after round it has more in it and more of it is true, and it ends on
   expect([ms > 30_000 && ms < 200_000, log.every(x => x.n > 0 || x.ms < 8000)]).toEqual([true, true])
   const has = (r: number) => { const f = [...formAt(110, 42, r, 'done').values()]; return [f.length, f.filter(z => z.color === '#f2f2f2' && /[█▀▄]/.test(z.text)).length] }
   expect(has(LAST).map((n, i) => n > has(0)[i]!)).toEqual([true, true])
-  const bare = (ls: string[]) => ls.map(l => l.replace(/[\u2800-\u28ff]/g, ' ')), full = bare(text(welcomePage(80, 40, 0, L, L, null)))
+  const bare = (ls: string[]) => ls.map(l => l.replace(/[\u2800-\u28ff]/g, ' ')), full = bare(text(welcomePage(80, 40, 0, L, null)))
   expect([bare(shot(t0, ms).ls), playing(t0 + ms + 9000)]).toEqual([full, false])
   replay()
 })
@@ -103,12 +103,12 @@ test('a box over the opening keeps what stands, half built or not', () => {
 for (const [w, h] of [[60, 24], [80, 40], [140, 60], [40, 12]] as const) test(`the opening fits a pane of ${w} by ${h}`, () => {
   replay()
   const t0 = Date.now() + 4e8 + w * 1e6
-  for (let t = 0; t < 40000; t += 900) { const p = text(welcomePage(w, h, 0, L, L, null, opening(t0 + t), t0 + t)); expect([p.length, Math.max(...p.map(l => [...l].length)) <= w]).toEqual([Math.max(h, 9), true]) }
+  for (let t = 0; t < 40000; t += 900) { const p = text(welcomePage(w, h, 0, L, null, opening(t0 + t), t0 + t)); expect([p.length, Math.max(...p.map(l => [...l].length)) <= w]).toEqual([Math.max(h, 9), true]) }
   replay()
 })
 test('↺ on the first screen plays the opening again from empty clouds', async () => {
   replay()
-  const t0 = Date.now() + 7e8, page = (ms: number, again = () => replay()) => welcomePage(110, 50, 0, L, L, null, opening(t0 + ms), t0 + ms, again) as any[]
+  const t0 = Date.now() + 7e8, page = (ms: number, again = () => replay()) => welcomePage(110, 50, 0, L, null, opening(t0 + ms), t0 + ms, again) as any[]
   for (let t = 0; t < 20000; t += 500) page(t)
   const rs = page(20000)
   expect(blocks(text(rs)) > 100).toBe(true)
@@ -117,7 +117,7 @@ test('↺ on the first screen plays the opening again from empty clouds', async 
   replay()
 })
 test('the first screen and its boxes start on the top row, and fill the pane', () => {
-  for (const [w, h] of [[110, 50], [80, 40], [62, 30]] as const) for (const p of [text(welcomePage(w, h, 0, L, L, null)), text(askPage('Who', [[]], w, h))]) expect([p.length, p[0]!.includes('∴ 3rdI'), /[\u2801-\u28ff█▀▄]/.test(p[1]!)]).toEqual([h, true, true])
+  for (const [w, h] of [[110, 50], [80, 40], [62, 30]] as const) for (const p of [text(welcomePage(w, h, 0, L, null)), text(askPage('Who', [[]], w, h))]) expect([p.length, p[0]!.includes('∴ 3rdI'), /[\u2801-\u28ff█▀▄]/.test(p[1]!)]).toEqual([h, true, true])
 })
 
 test('the middle of the goal says what is happening: its name first, then seven things in turn, round after round, each long enough to be read', () => {
@@ -152,7 +152,7 @@ for (const [w, h] of [[140, 60], [110, 42], [81, 33], [60, 24]] as const) test(`
 })
 test('the flowers are on the first screen: one opens and lets its ghost go at once, buds wait beside it, and a few stay at the end', () => {
   replay()
-  const t0 = Date.now() + 9e8, page = (ms: number) => { const rs: any[] = welcomePage(110, 50, 0, L, L, null, opening(t0 + ms), t0 + ms), foot = rs.slice(-7 - GROUND, -7).flat(); return new Set(foot.filter((s: any) => s.fg === '#c8ff37' || HUES.has(s.fg)).map((s: any) => s.fg)) }
+  const t0 = Date.now() + 9e8, page = (ms: number) => { const rs: any[] = welcomePage(110, 50, 0, L, null, opening(t0 + ms), t0 + ms), foot = rs.slice(-7 - GROUND, -7).flat(); return new Set(foot.filter((s: any) => s.fg === '#c8ff37' || HUES.has(s.fg)).map((s: any) => s.fg)) }
   const at0 = page(0)
   expect([at0.has('#c8ff37'), at0.size >= 3]).toEqual([true, true])
   // the buds that stay are up before it ends, and are there too for whoever never saw it

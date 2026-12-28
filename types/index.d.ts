@@ -283,6 +283,7 @@ declare module 'claude-code' {
       gen: Partial<Record<Field, number>>
       busy: string | null
       serverError: string | null
+      signin: string | null   // the link that approves a login, while one waits
       me: string | null
       app: App
       /** where a goal's page was served in this session (hooks/view.ts) */
