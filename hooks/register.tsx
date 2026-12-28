@@ -143,29 +143,31 @@ async function connectorTrust($: Api, server: string): Promise<string | null> {
     try {
       const r = await $.process.run(['sh', '-c', 'cat "$HOME/.headwaters/modes.json" 2>/dev/null || echo {}'], { timeoutMs: 5000 })
       raw = JSON.parse(r.stdout || '{}') as Record<string, string>
-    } catch { /* unreadable: nothing is held */ }
+    } catch { return 'none' }   // it could not be read: nothing is assumed of what they allow
     TRUST_READ = { at: Date.now(), raw }
   }
   const g = TRUST_READ.raw[`goals:connector:${server}`]
   return g === 'ask' ? 'none' : g === 'settle' ? 'some' : g === 'edit' ? 'full' : null
 }
-async function connectorGuard($: Api, e: unknown): Promise<{ deny: string } | null> {
+export async function connectorGuard($: Api, e: unknown): Promise<{ deny: string } | null> {
   const m = /^mcp__(.+?)__(.+)$/.exec(String((e as { tool?: string }).tool ?? ''))
   if (!m) return null
   const trust = await connectorTrust($, m[1]!)
   if (!trust || trust === 'full') return null
-  const t = m[2]!.toLowerCase()
-  const reads = /^(get|list|search|read|fetch|find|query|lookup|describe|view|download|authenticate|complete_authentication)/.test(t)
-  const drafts = /draft/.test(t)
-  const writes = !reads && /send|reply|forward|post|create|update|delete|remove|modify|move|archive|trash|label|invite|accept|decline|write|edit|upload|share|draft/.test(t)
-  if (!writes) return null
-  if (drafts && trust === 'some') return null
+  const said = m[2]!.toLowerCase().split(/[^a-z0-9]+/)
+  // only what is known to read, or to write a draft, passes: a name that says neither is a change
+  const has = (words: string) => said.some(w => words.split(' ').includes(w))
+  const looks = has('get list search read fetch find query lookup describe view download suggest authenticate authentication')
+  const changes = has('send forward reply post publish create update delete remove modify move archive trash label unlabel invite accept decline respond write edit upload share add apply restore duplicate cancel')
+  if (looks && !changes) return null
+  if (has('draft drafts') && !has('send forward reply delete remove trash') && trust === 'some') return null
   // trust bounds what agents do on their own with what a feed shows: the readers and goal writers 3rdI starts.
   // Work the person asks for (this chat, or an agent it starts) is theirs to direct
   const by = (e as { agentId?: string }).agentId
   if (!by) return null
-  const agent = (await $.agent.list().catch(() => [])).find(x => x.id === by)
-  if (!agent || agent.spawnedBy !== '3rdi') return null
+  // which agent it is could not be read: held as one of ours
+  const all = await $.agent.list().catch(() => null)
+  if (all && all.find(x => x.id === by)?.spawnedBy !== '3rdi') return null
   return { deny: trust === 'none'
     ? `The person trusts agents only to read ${m[1]} (TRUST NONE): propose what you would do, as a premise blocked on them.`
     : `The person trusts agents with ${m[1]} for drafts only (TRUST SOME): write a draft and leave it for them to send.` }

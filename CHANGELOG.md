@@ -2,6 +2,16 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.25.1
+
+- A draft is sent once, however often you press SEND. If its step could not be marked done, pressing again only marks it.
+- ADD SOURCE on another of your faces adds to that face. It went to ~me.
+- What a sync finds while another session writes your goals waits its turn instead of being dropped.
+- Agents that read a connector for you can only do what is known to read, plus drafts at SOME. Anything else is refused.
+- UNBLOCK records your answer in every case: yes, no, news from someone else, a test, or work an agent gave back.
+- Deleting a team works, and a team whose goals could not be read keeps showing them.
+- Titles with emoji or Japanese no longer push the boxes out of line.
+
 ## 0.25.0
 
 Needs hwai 0.3.37.

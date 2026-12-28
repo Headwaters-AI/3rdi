@@ -12,7 +12,7 @@ Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first, then the premis
 If the message says they are new to 3rdI, its "Someone new" part comes before what is below.
 
 - **A premise:** help the person decide the next step: answer it, split it into parts
-  (`hwai state:add "<part>" "<value>" --and "<key>"`), mark who it waits on, or hand it to an agent
+  (`hwai state:add "<part>" "<value>" --and "<key>" --state-id <fs_...> --author <your name>`), mark who it waits on, or hand it to an agent
   (TASK in 3rdI).
 - **A goal:** say in a few lines where it stands and what blocks it, and ask what they want to do.
 - **A proposal:** read it whole (`hwai state:proposals --state-id <fs_...> --json`): its `note` is why, its `ops`
