@@ -1160,7 +1160,8 @@ export async function loadFeeds($: Api, c: Ctx, face?: string) {
     // the server says which feeds are connected: only a pull still running here, or a skip, outlives it
     const next = conn && !conn.disabled && conn.last_pull ? nextSync(nextAt(k, conn)) : undefined
     const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'], goals: goalsOf(f.feed), next, goal: conn?.goal ?? null,
-      accounts: conn?.accounts ?? f.accounts?.map(x => ({ ...x, read: true })),
+      // a connector's are known only once asked for (readAccounts): what was heard stays
+      accounts: conn?.accounts && !conn.accounts.length && old?.accounts ? old.accounts : conn?.accounts ?? f.accounts?.map(x => ({ ...x, read: true })),
       at: conn && !conn.disabled ? nextAt(k, conn) : null,
       ...(typeof conn?.every_seconds === 'number' ? { every: conn.every_seconds } : {}) }
     if (old && (old.status === 'running' || old.status === 'skipped' || (old.status === 'paused' && conn))) return { ...old, ...m, problem: f.problem }
@@ -1330,22 +1331,27 @@ async function setAccount($: Api, c: Ctx, f: FeedRow, id: string, on: boolean) {
   // what was sorted under the other choice is not sent
   UPLOADS.delete(keyOf(at.face, f.feed))
   await mark(on)
-  const r = await hwai($, ['feed:accounts', f.feed, on ? '--add' : '--remove', id, '--face', at.face])
+  const { p: r } = await withConnector($, f.feed, ['feed:accounts', f.feed, on ? '--add' : '--remove', id, '--face', at.face], { stop: false }, 60_000)
   if (!r.ok) { await mark(!on); await set($, { error: r.error }); return }
-  if (!on) await countTexts($, at, f.feed)
+  if (!on) await readAccounts($, at, f.feed)
 }
-// what each account left out had brought in, and is still on the face
-async function countTexts($: Api, at: At, feed: string, more: string[] = []) {
-  const r = await hwai($, ['feed:accounts', feed, '--texts', ...more, '--face', at.face], 120_000)
+// a feed's accounts, and what each one left out had brought in and is still on the face. Calendars bring no texts
+async function readAccounts($: Api, at: At, feed: string, more: string[] = []) {
+  const { p: r } = await withConnector($, feed, ['feed:accounts', feed, ...(feed.startsWith('connector:') ? [] : ['--texts']), ...more, '--face', at.face], { stop: false }, 120_000)
   const xs = r.data?.accounts as FeedRow['accounts']
   if (r.ok && xs) await setRows($, at.face, rows => rows.map(x => x.feed === feed ? { ...x, accounts: xs } : x))
   return r
+}
+// a feed's settings were opened: what they show of its accounts is read now, if there is anything to read
+async function accountsFor($: Api, feed: string) {
+  const f = (await read($, app)).feeds.find(x => x.feed === feed)
+  if (f?.accounts && (f.accounts.some(x => !x.read) || (feed.startsWith('connector:') && !f.accounts.length))) await readAccounts($, await atFace($), feed)
 }
 /** DELETE under an account left out: its texts go from the face, for good */
 async function forgetAccount($: Api, c: Ctx, feed: string, id: string) {
   const at = await atFace($)
   await set($, { forget: null, busy: 'Deleting…', error: null })
-  const r = await countTexts($, at, feed, ['--forget', id])
+  const r = await readAccounts($, at, feed, ['--forget', id])
   await set($, { busy: null, error: r.ok ? null : r.error })
   if (r.ok) await loadSources($, c)
 }
@@ -1397,13 +1403,16 @@ export async function connectorCall($: Api, server: string, tool: string, args: 
 // a feed's sorting plan. A connector's comes in rounds: hwai says which calls it needs, 3rdI makes them, until
 // it has what it needs
 export async function planOfFeed($: Api, feed: string, flag: { stop: boolean }, face?: string): Promise<{ p: Awaited<ReturnType<typeof hwai>>; given?: Given[] }> {
-  const args = ['feed:pull', feed, '--face', face ?? await who($), '--plan']
   // the longest the engine lets a command run: a first read of years of mail is slow
-  if (!feed.startsWith('connector:')) return { p: await hwai($, args, 600_000) }
+  return withConnector($, feed, ['feed:pull', feed, '--face', face ?? await who($), '--plan'], flag, 600_000)
+}
+// hwai about one feed. A connector's answers come from here: hwai says which calls to make, until it has them all
+async function withConnector($: Api, feed: string, args: string[], flag: { stop: boolean }, ms: number): Promise<{ p: Awaited<ReturnType<typeof hwai>>; given?: Given[] }> {
+  if (!feed.startsWith('connector:')) return { p: await hwai($, args, ms) }
   const given: Given[] = [], server = feed.slice('connector:'.length)
   let failed = ''
   for (let round = 0; round < 60 && !flag.stop; round++) {
-    const p = await hwai($, [...args, '--given', '-'], 600_000, JSON.stringify(given))
+    const p = await hwai($, [...args, '--given', '-'], ms, JSON.stringify(given))
     const calls = p.data?.calls as Omit<Given, 'result'>[] | undefined
     if (!p.ok || !calls?.length) return { p, given }
     const left = [...calls]
@@ -3815,7 +3824,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     })
   // the accounts of a feed that holds several, a line each, ticked when it is read; nothing for a feed with only one
   const accountLines = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: NonNullable<FeedRow['accounts']>[number]) => Row[]): Row[] => (xs ?? []).length < 2 ? [] : [[],
-    [...sp(1), ...g('ACCOUNTS', K.text, true)], ...xs!.map((x): Row => [...sp(1),
+    [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', K.text, true)], ...xs!.map((x): Row => [...sp(1),
       { t: `${x.read ? '✓' : ' '} ${clip(x.name, inner - 5)}`, fg: x.read ? K.bright : K.dim, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) }]).flatMap((r, i) => [r, ...(under?.(xs![i]!) ?? [])])]
   // the goal a repository is for, a line each: none (each piece goes where it belongs), then the open face's
   // goals and those of its teams
@@ -3892,7 +3901,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const trustNow = trustOf(goalsNow, modeNow, modesAll)
     const trustKind = fo || f.feed === 'files' ? 'files' : modesAll.length > 1 || MAIL.test(f.feed) ? 'send' : 'read'
     const gearTxt = ` ${COG} ${setOpen ? '✕' : TRUST_MARK[trustNow]} `
-    const gearGo = async () => { await set($, { modePick: setOpen ? null : key, forget: null }); if (!setOpen && f.accounts?.some(x => !x.read)) await countTexts($, await atFace($), f.feed) }
+    const gearGo = async () => { await set($, { modePick: setOpen ? null : key, forget: null }); if (!setOpen) await accountsFor($, f.feed) }
     const gear: Row = busyNow ? [] : [...sp(2), ...(setOpen
       ? [{ t: gearTxt, fg: K.bg, bg: K.text, b: true, k: `feed-set-${key}`, on: gearGo, name: 'Close settings' }] as Row
       : link(`feed-set-${key}`, gearTxt, K.text, gearGo, true))]
@@ -4295,6 +4304,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       await set($, { faceTab: 'feeds', modePick: f, feeds: a.feeds, feedsLoaded: a.feedsLoaded, propsOpen: [...new Set([...o, shutKey('feeds', 'me')])] })
       // and the one pressed is brought into view, once the page is drawn
       await $.clock.sleep(80); await $.ui.scroll({ in: '3rdi', to: { key: `feed-set-${f}` }, block: 'center' }).catch(() => undefined)
+      await accountsFor($, f)
     }
     // the feeds, as many as fit, then ... for the rest; when the next one syncs; how many agents are at work
     const on = a.feeds.filter(f => f.feed !== 'files' && f.status !== 'new' && f.status !== 'skipped')
