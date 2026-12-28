@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.21.2
+
+- On the first screen every ghost now comes out of a flower. A few flowers stand at the foot of the map from the start, and more grow as the next ghosts are needed: each opens, lets its ghost go, and wilts.
+
 ## 0.21.1
 
 - The ghost on CHATTING stays at the left of the word and moves there while your agent works, so the word is always whole.

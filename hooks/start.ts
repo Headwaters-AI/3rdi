@@ -2,6 +2,7 @@
 // account, with our name and some example feeds on the line above it. The goal is made up; the drawing is the
 // app's own (blocks.ts). Pure rows, as the app draws them.
 import { draw, type BlockNode, type Seg } from './blocks'
+import { cellsOf, freeSlot, GONE_MS, GROUND, GROWN_MS, roomFor, xOf, type Bed } from './flowers'
 import type { Entry } from './hopper'
 import { air, isAir } from './sky'
 import { BITE_MS, breath, flightMs, mix, rainFrom, raining, stepsOf, typed, wayTo, WET, wetAir, wetCells, type Bite, type Spot } from './weather'
@@ -81,18 +82,25 @@ export const emptySky = (w: number, h: number, text = '', sky = (y: number): Row
   const bw = Math.max(...ls.map(l => [...l].length)) + 6, box = [sp(bw), ...ls.map(l => mid(g(l, K.bright), bw)), sp(bw)]
   return over(rows, box, Math.floor((w - bw) / 2), Math.max(0, Math.floor((h - box.length) / 2)), w)
 }
-// ---- the opening: rain from the feeds, and a ghost that comes down at once and eats its way over the goal's place row by
+// ---- the opening: rain from the feeds, and a ghost that leaves its flower at once and eats its way over the goal's place row by
 // row, as a typewriter goes: each bite of cloud becomes what the goal has there, a letter, a block, a diamond. Agents
-// come when it is half done (sooner in later rounds), each to its own step. They turn it into their colour bite by bite, then make it true the
+// come when it is half done (sooner in later rounds), each to its own step. Every ghost leaves from a flower of its own
+// at the foot of the map: those of the first round stand there from the start, the later ones grow before their ghosts go. They turn it into their colour bite by bite, then make it true the
 // same way, and go. When they are half done two ghosts put new premises in: they eat what changes, the goal takes another
 // shape, and more agents come. None gets to a cell before the one ahead is done with it.
 // The agents of the last round stay at work. It runs once, while the first screen is looked at; then the map is as it stays
 const HUE = 75, CLEAR = 150
 type Trip = { color: string; at: number[]; way: Spot[] }
 type Job = { color: string; to: number }
+/** where a ghost leaves from: it sprouts at `born`, opens just before its ghost goes, at `goes`, and then wilts */
+export type Flower = { id: string; slot: number; x: number; color: string; born: number; goes: number }
+const AHEAD = 7000, OPENS = 1100
+const bedOf = (f: Flower, at: number): Bed => ({ id: f.id, color: f.color, mark: AGENT, slot: f.slot, born: f.born, open: at >= f.goes - OPENS, ...(at >= f.goes ? { left: f.goes } : {}) })
+/** the rows the goal has of the map's: all but the flowers' ground, which a very low map does without */
+export const landOf = (h: number) => h > 12 + GROUND ? h - GROUND : h
 /** one round: when each cell takes its form, its colour, and is made true; `half`: when it is far enough for its agents to set out */
 type Round = { from: number; half: number; born: Float64Array; hued: Float64Array; made: Float64Array; jobs: Job[] }
-type Plan = { rounds: Round[]; trips: Trip[]; says: { at: number; text: string[] }[]; end: number; next: () => void }
+type Plan = { rounds: Round[]; trips: Trip[]; flowers: Flower[]; says: { at: number; text: string[] }[]; end: number; next: () => void }
 /** when a trip of these bites must start: `soon`, or later if a cell on its way is not free by then */
 const startOf = (soon: number, fly: number, bites: readonly Bite[], step: number, free: (c: Spot) => number) => bites.reduce((t, b, i) => b.eats.reduce((t, c) => Math.max(t, free(c) + CLEAR - fly - i * step), t), soon)
 let PLAN: { key: string; plan: Plan } | null = null, END = Infinity
@@ -106,8 +114,9 @@ export const planOf = (w: number, h: number, at: number): Plan => {
   END = plan.end
   return plan
 }
-const newPlan = (w: number, h: number): Plan => {
-  const plan: Plan = { rounds: [], trips: [], says: [], end: Infinity, next: () => make(plan.rounds.length) }, spot = (k: number): Spot => ({ x: k % w, y: Math.floor(k / w) }), cell = (c: Spot) => c.y * w + c.x
+const newPlan = (w: number, all: number): Plan => {
+  const h = landOf(all), n = roomFor(w)
+  const plan: Plan = { rounds: [], trips: [], flowers: [], says: [], end: Infinity, next: () => make(plan.rounds.length) }, spot = (k: number): Spot => ({ x: k % w, y: Math.floor(k / w) }), cell = (c: Spot) => c.y * w + c.x
   // the earliest the next round may start, when the agents of this one have made all true, and when all ghosts are done
   let soon = 0, busy = 0, over = 0
   const make = (r: number) => {
@@ -115,8 +124,24 @@ const newPlan = (w: number, h: number): Plan => {
     const quick = 1 + r * 0.25, bite = BITE_MS / quick, step = HUE / quick, open = formAt(w, h, r, 'open'), was = r ? formAt(w, h, r - 1, 'done') : new Map<number, Cell>(), before = plan.rounds[r - 1]
     const round: Round = { from: soon, half: soon, born: new Float64Array(w * h).fill(-1), hued: new Float64Array(w * h), made: new Float64Array(w * h).fill(Infinity), jobs: [] }
     plan.rounds.push(round)
-    // the way down from the top, around the goal while it can
-    const down = (x0: number, to: Spot): Spot[] => { const x = Math.max(0, Math.min(w - 2, x0)); return [{ x, y: -1 }, ...wayTo(w, h, { x, y: 0 }, { x: Math.min(w - 2, to.x), y: to.y }, (q, y) => open.has(y * w + q) ? 8 : 1)] }
+    // the ways are around the goal while they can be
+    const cost = (q: number, y: number) => open.has(y * w + q) ? 8 : 1, inside = (x: number) => Math.max(0, Math.min(w - 2, x))
+    const away = (from: Spot): Spot[] => { const x = inside(from.x); return [...wayTo(w, h, { x, y: 0 }, { x, y: from.y }, cost)].reverse().concat({ x, y: -1 }) }
+    // a flower for a ghost that goes at `t` or later: in the free place with most room around it, or the first to be free.
+    // This round is known since the one before began, so nothing of it grows sooner
+    const known = before ? before.from + 900 : -Infinity
+    const plant = (color: string, t: number) => {
+      const born = before ? Math.max(known, t - AHEAD) : -Infinity, gone = (k: number) => Math.max(-Infinity, ...plan.flowers.filter(f => f.slot === k).map(f => f.goes + GONE_MS))
+      const free = freeSlot(Array.from({ length: n }, (_, slot) => ({ slot })).filter(q => before ? gone(q.slot) > born : plan.flowers.some(f => f.slot === q.slot)), n)
+      const slot = free >= 0 ? free : Array.from({ length: n }, (_, k) => k).reduce((b, k) => gone(k) < gone(b) ? k : b, 0), after = free >= 0 ? -Infinity : gone(slot)
+      const one: Flower = { id: `f${plan.flowers.length}`, slot, x: xOf(slot, n, w), color, born, goes: t }, x = inside(one.x)
+      plan.flowers.push(one)
+      return {
+        // straight up out of its flower, past the others, and on from there
+        way: (to: Spot): Spot[] => [...(h < all ? [{ x, y: h + 1 }, { x, y: h }] : []), ...wayTo(w, h, { x, y: h - 1 }, { x: inside(to.x), y: to.y }, cost)],
+        goes: (at: number) => { one.goes = at; if (before) one.born = Math.min(at, Math.max(known, at - AHEAD, after)) },
+      }
+    }
     // a trip, leg after leg: flown over, or bite by bite
     const trip = (color: string, t: number) => {
       const one: Trip = { color, at: [], way: [] }
@@ -144,8 +169,9 @@ const newPlan = (w: number, h: number): Plan => {
     round.from = round.half = Infinity
     for (const part of [cells.filter(c => c.y < cut), cells.filter(c => c.y >= cut)]) {
       if (!part.length) continue
-      const bites = typed(part, w), way = down(part.every(c => c.y < cut) ? w - 6 : 4, bites[0]!), fly = flightMs(way) / quick
+      const bites = typed(part, w), from0 = plant(K.wait, soon), way = from0.way(bites[0]!), fly = flightMs(way) / quick
       const from = startOf(soon, fly, bites, bite, free), go = trip(K.wait, from)
+      from0.goes(from)
       go.fly(way); go.eat(bites, bite, (c, t) => { round.born[cell(c)] = t }); made = Math.max(made, go.done())
       round.from = Math.min(round.from, from); round.half = Math.min(round.half, from + fly + bites.length * bite / (r ? 4 : 2))
     }
@@ -162,8 +188,9 @@ const newPlan = (w: number, h: number): Plan => {
       if (!left.length) { round.jobs.push({ color: hue, to: made }); continue }
       const bites = [left.splice(left.reduce((b, x, i) => x[0]!.y < left[b]![0]!.y ? i : b, 0), 1)[0]!]
       while (left.length) { const p = bites[bites.length - 1]![0]!; bites.push(left.splice(left.reduce((b, x, i) => far(x[0]!, p) < far(left[b]![0]!, p) ? i : b, 0), 1)[0]!) }
-      const there = stepsOf(bites, w), way = down(Math.round(w * (i + 1) / (hues.length + 1)), there[0]!)
+      const there = stepsOf(bites, w), from0 = plant(hue, round.half + i * 500 / quick), way = from0.way(there[0]!)
       const from = startOf(round.half + i * 500 / quick, flightMs(way) / quick, there.slice(0, 1), step, c => round.born[cell(c)]!), go = trip(hue, from)
+      from0.goes(from)
       first = Math.min(first, from)
       met = Math.min(met, from + flightMs(way) / quick)
       go.fly(way); go.eat(there, step, (c, at) => { round.hued[cell(c)] = at }, c => round.born[cell(c)]!)
@@ -172,7 +199,7 @@ const newPlan = (w: number, h: number): Plan => {
         const last = there[there.length - 1]!; let all = 0
         go.eat(stepsOf([[{ x: last.x, y: last.y }], ...bites], w).slice(1), step, (c, at) => { round.made[cell(c)] = at; all = at; busy = Math.max(busy, at) })
         realized = Math.min(realized, all)
-        go.fly(down(last.x, last).reverse())
+        go.fly(away(last))
       }
       const to = go.done()
       round.jobs.push({ color: hue, to }); over = Math.max(over, to)
@@ -207,7 +234,8 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
   const sky = (x: number, y: number, n: number): Row => wet ? wetAir(wet, x, y, n, 0, 0).map(z => ({ t: z.text, fg: z.color })) : airRow(x, y, n)
   const whole = at < Infinity && seen > 1 ? planOf(w, seen, at) : null, plan = whole && at < whole.end ? whole : null
   // the ghosts on their way or at their bites, and the clouds each has just eaten, which close again behind it
-  const ghosts = new Map<number, Sg>()
+  const ghosts = new Map<number, Sg>(), land = landOf(seen), flowers = new Map<number, Cell>()
+  if (plan && land < seen) for (const f of plan.flowers) for (const p of cellsOf(bedOf(f, at), f.x, at)) if (p.x >= 0 && p.x < w) flowers.set((land + p.row) * w + p.x, { text: p.ch, color: p.color, ...(p.bold ? { bold: true } : {}) } as Cell)
   if (plan && now !== undefined) for (const { color, at: ts, way } of plan.trips) {
     if (at < ts[0]! || at >= ts[ts.length - 1]!) continue
     let n = 0; while (n + 1 < way.length && ts[n + 1]! <= at) n++
@@ -216,18 +244,18 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
     if (p.y >= 0) { ghosts.set(p.y * w + p.x, { t: Math.floor(at / 180) % 2 ? AGENT : 'ᗧ', fg: color, b: true }); ghosts.set(p.y * w + p.x + 1, { t: ' ', b: true }) }
   }
   // the agents that stay walk their steps once those have their colour
-  const end = !plan || plan.rounds.length > LAST ? formAt(w, seen, LAST, 'work', tick) : new Map<number, Cell>(), stays = plan?.rounds[LAST]?.jobs.filter(j => at >= j.to).map(j => j.color)
+  const end = !plan || plan.rounds.length > LAST ? formAt(w, land, LAST, 'work', tick) : new Map<number, Cell>(), stays = plan?.rounds[LAST]?.jobs.filter(j => at >= j.to).map(j => j.color)
   // the rounds a cell can be in now, the newest first, each with its three drawings
-  const now3 = plan ? plan.rounds.map((q, r) => ({ q, r })).filter(({ q }) => at >= q.from).slice(-2).reverse().map(({ q, r }) => ({ q, r, open: formAt(w, seen, r, 'open'), work: formAt(w, seen, r, 'work'), done: formAt(w, seen, r, 'done') })) : []
+  const now3 = plan ? plan.rounds.map((q, r) => ({ q, r })).filter(({ q }) => at >= q.from).slice(-2).reverse().map(({ q, r }) => ({ q, r, open: formAt(w, land, r, 'open'), work: formAt(w, land, r, 'work'), done: formAt(w, land, r, 'done') })) : []
   // the words in the middle, there before the goal is
   const say = whole ? whole.says.filter(x => at >= x.at).pop()?.text ?? HERE : STAGES[5]!, words = new Map<number, Cell>()
-  if (seen > ROOM.h && w > ROOM.w + 2) {
-    const x0 = Math.round((w - ROOM.w) / 2) - 1, y0 = Math.round((seen - ROOM.h) / 2), top = Math.floor((ROOM.h - say.length) / 2)
+  if (land > ROOM.h && w > ROOM.w + 2) {
+    const x0 = Math.round((w - ROOM.w) / 2) - 1, y0 = Math.round((land - ROOM.h) / 2), top = Math.floor((ROOM.h - say.length) / 2)
     for (let j = 0; j < ROOM.h; j++) { const l = say[j - top] ?? '', left = 1 + Math.floor((ROOM.w - l.length) / 2); [...l.padStart(l.length + left).padEnd(ROOM.w + 2)].forEach((text, i) => words.set((y0 + j) * w + x0 + i, { text, color: K.white, bold: true } as Cell)) }
   }
   const cellAt = (x: number, y: number): Cell | null => {
     const k = y * w + x
-    if (y >= seen) return null
+    if (y >= land) return y < seen ? flowers.get(k) ?? null : null
     const word = words.get(k)
     if (word) return word
     if (!plan) return end.get(k) ?? null

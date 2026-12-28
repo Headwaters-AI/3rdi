@@ -1,7 +1,8 @@
 import { test, expect } from 'claude-code/testing'
 import { WALK_TICKS } from '../hooks/blocks'
 import { TASKS } from '../hooks/app'
-import { SAID_MS, STAGES, askPage, exampleLine, formAt, grownMap, LAST, opening, planOf, playing, replay, welcomePage } from '../hooks/start'
+import { GONE_MS, GROUND, GROWN_MS } from '../hooks/flowers'
+import { SAID_MS, STAGES, askPage, exampleLine, formAt, grownMap, landOf, LAST, opening, planOf, playing, replay, welcomePage } from '../hooks/start'
 
 const text = (rows: any[]) => rows.map(r => r.map((x: any) => x.t).join(''))
 test('the goals stay where they are as the first screen gives way to a box', async () => {
@@ -31,7 +32,8 @@ const blocks = (ls: string[]) => ls.join('').match(/[█▀▄◆■]/g)?.length
 const shot = (t0: number, ms: number) => {
   const rs: any[] = welcomePage(80, 40, 0, L, L, null, opening(t0 + ms), t0 + ms), ls = text(rs), map = rs.slice(1, -7).flat()
   const sum = (f: (s: any) => boolean) => map.filter((s: any) => f(s) && /[█▀▄■]/.test(s.t)).reduce((m: number, s: any) => m + s.t.length, 0)
-  const ghosts = map.filter((s: any) => /[ᗣᗧ]/.test(s.t)).map((s: any) => s.fg as string)
+  // (the white ones are still in their flowers)
+  const ghosts = map.filter((s: any) => /[ᗣᗧ]/.test(s.t) && s.fg !== '#eef1f2').map((s: any) => s.fg as string)
   return { ms, ls, n: blocks(ls), lit: sum(s => HUES.has(s.fg)), white: sum(s => s.fg === '#f2f2f2'), makers: ghosts.filter(c => !HUES.has(c)).length, agents: ghosts.filter(c => HUES.has(c)) }
 }
 test('a step keeps its cells whether it is open, worked on or true: only their colour changes', () => {
@@ -40,28 +42,26 @@ test('a step keeps its cells whether it is open, worked on or true: only their c
     expect([w, r, a === b, a === c]).toEqual([w, r, true, true])
   }
 })
-test('the ghosts of the first screen work at once, and none gets to a cell before the one ahead is done with it', () => {
-  for (const [w, h] of [[110, 42], [80, 32], [60, 16], [40, 4]] as const) {
-    const { rounds, trips } = planOf(w, h, Infinity)
-    expect([w, rounds.length, trips[0]!.at[0]]).toEqual([w, LAST + 1, 0])
-    rounds.forEach((q, r) => {
-      let bad = 0
-      for (let k = 0; k < w * h; k++) {
-        if (q.hued[k] && q.hued[k]! < q.born[k]!) bad++
-        if (q.made[k]! < Infinity && (q.made[k]! <= q.hued[k]! || rounds[r + 1] && rounds[r + 1]!.born[k]! < q.made[k]!)) bad++
-        if (rounds[r + 1] && rounds[r + 1]!.from < q.born[k]!) bad++
-      }
-      expect([w, r, bad]).toEqual([w, r, 0])
-    })
-    if (h < 16) continue
-    // agents set out before the goal is made; and most of the time several ghosts are there
-    const makers = trips.filter(t => !HUES.has(t.color)), end = (t: { at: number[] }) => t.at[t.at.length - 1]!
-    expect(trips.some(a => HUES.has(a.color) && a.at[0]! < end(makers[0]!))).toBe(true)
-    const all = Math.max(...trips.map(end)), some = Array.from({ length: Math.floor(all / 500) }, (_, i) => trips.filter(t => t.at[0]! <= i * 500 && end(t) > i * 500).length)
-    // (in the smallest pane they are soon done, and wait until what is said could be read)
-    const busy = some.filter(n => n > 1).length / some.length
-    expect([w, busy > (h > 16 ? 0.7 : 0.4) ? true : busy]).toEqual([w, true])
-  }
+for (const [w, h] of [[110, 42], [80, 32], [60, 16], [40, 4]] as const) test(`the ghosts of the first screen work at once, and none gets to a cell before the one ahead is done with it, at ${w} by ${h}`, () => {
+  const { rounds, trips } = planOf(w, h, Infinity)
+  expect([w, rounds.length, trips[0]!.at[0]]).toEqual([w, LAST + 1, 0])
+  rounds.forEach((q, r) => {
+    let bad = 0
+    for (let k = 0; k < w * h; k++) {
+      if (q.hued[k] && q.hued[k]! < q.born[k]!) bad++
+      if (q.made[k]! < Infinity && (q.made[k]! <= q.hued[k]! || rounds[r + 1] && rounds[r + 1]!.born[k]! < q.made[k]!)) bad++
+      if (rounds[r + 1] && rounds[r + 1]!.from < q.born[k]!) bad++
+    }
+    expect([w, r, bad]).toEqual([w, r, 0])
+  })
+  if (h < 16) return
+  // agents set out before the goal is made; and most of the time several ghosts are there
+  const makers = trips.filter(t => !HUES.has(t.color)), end = (t: { at: number[] }) => t.at[t.at.length - 1]!
+  expect(trips.some(a => HUES.has(a.color) && a.at[0]! < end(makers[0]!))).toBe(true)
+  const all = Math.max(...trips.map(end)), some = Array.from({ length: Math.floor(all / 500) }, (_, i) => trips.filter(t => t.at[0]! <= i * 500 && end(t) > i * 500).length)
+  // (in the smallest pane they are soon done, and wait until what is said could be read)
+  const busy = some.filter(n => n > 1).length / some.length
+  expect([w, busy > (h > 16 ? 0.7 : 0.4) ? true : busy]).toEqual([w, true])
 })
 test('the first screen: a ghost sets out at once, agents turn grey into their colour and then white, and it is given new premises meanwhile', () => {
   replay()
@@ -131,11 +131,31 @@ test('the middle of the goal says what is happening: its name first, then seven 
     // it keeps up with the ghosts
     expect(at.filter(x => x.text === STAGES[0]).slice(1).map(x => x.at)).toEqual(plan.rounds.slice(1).map(q => q.from))
     // whole, in the same rows whatever is said, and over nothing of the goal
-    const y0 = Math.round((h - 3) / 2), x0 = Math.round((w - 11) / 2) - 1
+    const y0 = Math.round((landOf(h) - 3) / 2), x0 = Math.round((w - 11) / 2) - 1
     for (const x of at.slice(0, 15)) {
       const rows = text(grownMap(w, h, 0, h, x.at + 1))
       expect([rows.length, x.text.every(l => rows.slice(y0, y0 + 3).some(r => r.includes(l)))]).toEqual([h, true])
     }
-    for (let r = 0; r <= LAST; r++) for (const p of ['open', 'work', 'done'] as const) expect([w, r, [...formAt(w, h, r, p)].filter(([k, z]) => { const x = k % w, y = Math.floor(k / w); return y >= y0 && y < y0 + 3 && x >= x0 && x < x0 + 13 && z.text.trim() }).length]).toEqual([w, r, 0])
+    for (let r = 0; r <= LAST; r++) for (const p of ['open', 'work', 'done'] as const) expect([w, r, [...formAt(w, landOf(h), r, p)].filter(([k, z]) => { const x = k % w, y = Math.floor(k / w); return y >= y0 && y < y0 + 3 && x >= x0 && x < x0 + 13 && z.text.trim() }).length]).toEqual([w, r, 0])
   }
+})
+
+for (const [w, h] of [[140, 60], [110, 42], [81, 33], [60, 24]] as const) test(`every ghost of the opening leaves from a flower of its own at ${w} by ${h}: a few stand there from the start, the rest grow before their ghosts go`, () => {
+  const { flowers, trips, rounds } = planOf(w, h, Infinity), base = landOf(h)
+  expect([base, flowers.length]).toEqual([h - GROUND, trips.length])
+  flowers.forEach((f, i) => expect([trips[i]!.color, trips[i]!.at[0], trips[i]!.way.slice(0, 3)]).toEqual([f.color, f.goes, [1, 0, -1].map(y => ({ x: f.x, y: base + y }))]))
+  const first = flowers.filter(f => f.born === -Infinity)
+  expect([w, first.length >= 3 && first.length <= 7, first.every(f => f.goes < 16_000), flowers.filter(f => f.goes < rounds[1]!.from).length === first.length]).toEqual([w, true, true, true])
+  // the later ones are buds before their ghosts go, and no two stand in one place at once
+  expect([w, Math.min(...flowers.filter(f => f.born > -Infinity).map(f => f.goes - f.born)) > GROWN_MS]).toEqual([w, true])
+  expect([w, flowers.flatMap((f, i) => flowers.slice(i + 1).filter(q => q.slot === f.slot && q.born < f.goes + GONE_MS && f.born < q.goes + GONE_MS)).length]).toEqual([w, 0])
+})
+test('the flowers are on the first screen: one opens and lets its ghost go at once, buds wait beside it, and all are gone at the end', () => {
+  replay()
+  const t0 = Date.now() + 9e8, page = (ms: number) => { const rs: any[] = welcomePage(110, 50, 0, L, L, null, opening(t0 + ms), t0 + ms), foot = rs.slice(-7 - GROUND, -7).flat(); return new Set(foot.filter((s: any) => s.fg === '#c8ff37' || HUES.has(s.fg)).map((s: any) => s.fg)) }
+  const at0 = page(0)
+  expect([at0.has('#c8ff37'), at0.size >= 3]).toEqual([true, true])
+  const end = grownMap(110, 42, 0, 42, Infinity).slice(-GROUND).flat()
+  expect(end.some((s: any) => s.fg === '#c8ff37' || HUES.has(s.fg))).toBe(false)
+  replay()
 })

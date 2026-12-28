@@ -78,7 +78,7 @@ test('CLEAR on a step takes it off Home, for good unless the step changes; its g
   expect((await page({ ...w.a, faces: [face(goalsOf('fs_h', changed))] })).includes('Choose the oven')).toBe(true)
 })
 test('ADD FEED opens over the map, on Home, and the map keeps its size below it', async () => {
-  clearWeather()
+  clearWeather(); clearGarden()
   const { w, $ } = world(at()), see = async () => draw($, {} as any, 108, 'ada', 0, 48), before = await see()
   Object.assign($, { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) } })
   await spans(before).find(x => x.k === 'home-add-feed')!.on()
