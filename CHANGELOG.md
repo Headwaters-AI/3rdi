@@ -2,6 +2,12 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.21.3
+
+- CHAT only writes the message. The button turns to CHATTING once you send it; delete the message instead and nothing has changed.
+- While you chat, the ghost in the button keeps opening and closing its mouth.
+- The text under Home's map stands right under it and takes two rows, not three: the map is a row taller. Text that needs two lines is split into two of about the same length.
+
 ## 0.21.2
 
 - On the first screen every ghost now comes out of a flower. A few flowers stand at the foot of the map from the start, and more grow as the next ghosts are needed: each opens, lets its ghost go, and wilts. A few buds stay at the end.

@@ -13,7 +13,7 @@ import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_H
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
 import { isAir } from './sky'
-import { actsOf, chatOf, chatting, chatWord, closeChat, failedIn, openChat, proposedIn } from './chat'
+import { actsOf, chatOf, chatting, chatWord, closeChat, failedIn, askChat, proposedIn } from './chat'
 import { type Petal, became, GROUND, growing, leftFrom, petals, standsAt, tend } from './flowers'
 import { alongAt, breath, flightMs, glowOf, landOn, mix, BITE_MS, rainFrom, raining, SPREAD_MS, typed, wayTo, wetAir, wetCells, WET, type Bite, type Spot } from './weather'
 
@@ -550,6 +550,13 @@ const mapKey = (w: number): Row[] => {
     if (last && width(last) + 3 + width(it) <= w - 6) last.push(...sp(3), ...it); else lines.push([...it])
   }
   return lines
+}
+/** centred text on as few lines as fit, all about as long */
+export const evenly = (text: string, n: number): string[] => {
+  const k = wrap(text, n).length
+  let w = Math.ceil(len(text) / Math.max(1, k))
+  while (w < n && wrap(text, w).length > k) w++
+  return wrap(text, Math.min(w, n))
 }
 // the legend under a goal's map. Under the pointer, the name of what is there takes its place, on as many lines
 // as it has (a name may run onto the line below the legend, over the blank line that follows it)
@@ -1951,7 +1958,7 @@ export async function doneInChat($: Api, c: Ctx, cmd: string, out: { isError?: b
     }
     // anything else on the map, while they talk: a ghost goes from CHAT to where it is
     const at = [x.key, x.parent].find(k => k && goals.some(q => q.state === sid && !q.proposed && (q.key === k || q.nodes.some(n => n.key === k))))
-    if (at && chat?.sent && home && !FLIGHT && !again.has(sid)) launch(chat.btn, sid, at, 'redo', undefined, 'wrote')
+    if (at && chat && home && !FLIGHT && !again.has(sid)) launch(chat.btn, sid, at, 'redo', undefined, 'wrote')
     again.add(sid)
   }
   if (again.size) await set($, {})
@@ -3470,24 +3477,23 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const costs = (e: Eyebrow, ch: Change) => needsPlan(e, ch.goal, workingOf(a, ch.state))
   const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => { if (costs(e, ch)) return goJoin($); if (atHome) launchChange(`acc-${ch.id}`, ch, a.faces.flatMap(f => f.goals)); return changeAct($, c, ch, 'accept') }, undefined, false, l.on, l.line) }
   const PAID: Row[] = [[], g(' Requires paid plan.', K.dark)]
-  // CHAT on a proposal. While it is discussed it reads CHATTING, and END CHAT under the pointer: that accepts and rejects
+  // CHAT on a proposal writes the message. Once that is sent it reads CHATTING, and END CHAT under the pointer: that accepts and rejects
   // nothing, and leaves in the message box, not sent, the line that tells the agent it is over. On a step blocked on the
   // person it is what answers it, so it is yellow
   const chatBtn = (btnKey: string, o: { id: string; state: string; name: string; mark: string; text: string; step?: boolean }): Row => {
     const chat = chatOf(), act = o.step ? 'unblock' : 'discuss', [fg, bg] = o.step ? [K.ink, K.wait] : [K.bright, K.btn]
     if (chat?.id !== o.id) return btn(btnKey, `${AGENT} Chat`, false, async () => {
-      const text = `[3rdI ${act}] ${o.text}\n===\n`, f = await fillChat($, { text: o.text, act })
+      const f = await fillChat($, { text: o.text, act })
       if (!f.isFilled) { $.ui.toast('Could not reach the chat box'); return }
-      openChat({ id: o.id, state: o.state, name: o.name, mark: o.mark, text, btn: btnKey }); await set($, {})
+      askChat({ id: o.id, state: o.state, name: o.name, mark: o.mark, btn: btnKey })
     }, `Chat about ${o.name}`, false, fg, bg)
     chat.btn = btnKey
     const end = async () => {
       closeChat(); await set($, {})
-      const typed = (await $.prompt.read().catch(() => null))?.text ?? '', rest = typed.startsWith(chat.text) ? typed.slice(chat.text.length) : typed
-      if (chat.sent) await $.prompt.fill({ text: `We're done discussing "${o.name}". Leave ${o.step ? 'the step' : 'the proposal'} as it is.\n\n${typed}` })
-      else if (rest !== typed) await $.prompt.fill({ text: rest })
+      const typed = (await $.prompt.read().catch(() => null))?.text ?? ''
+      await $.prompt.fill({ text: `We're done discussing "${o.name}". Leave ${o.step ? 'the step' : 'the proposal'} as it is.\n\n${typed}` })
     }
-    const scope = `chat-${o.id}`, word = chatWord(!!chat.busy, tick), w = [...word].length + 2
+    const scope = `chat-${o.id}`, word = chatWord(tick), w = [...word].length + 2
     const over: Row = btn(`end-${btnKey}`, '  END CHAT  '.slice(0, w - 2).padEnd(w - 2), false, end, 'End chat', true, fg, bg).map(x => ({ ...x, scope, lit: { fg, bg } }))
     return [{ t: '', reveals: [{ scope, w, rows: [over] }] }, ...btn(btnKey, word, false, end, 'End chat', true, fg, bg).map(x => ({ ...x, scope, lit: { fg, bg } }))]
   }
@@ -3761,12 +3767,16 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(note, C) : []
     const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
     // the line under the map: the note, or with nothing to say what the map's marks mean; and in its place what is under the pointer on the map, with its number
-    // a feed that could not be read takes the marks' place, on as many rows as they have: the map does not move
+    // it has two rows, right under the map: a second line fills the second, which is otherwise empty (with no box under
+    // it, the first is: the page ends on its last row). So the map does not move
+    const inTwo = (ls: Row[]): Row[] => { const gap = Array.from({ length: Math.max(0, 2 - ls.length) }, (): Row => []); return box1.length ? [...ls, ...gap] : [...gap, ...ls] }
+    // a feed that could not be read takes the marks' place
     const ill = on.filter(f => (f.status === 'error' || f.failed) && f.note), key0 = mapKey(C).map(l => mid(l, C))
-    const why = ill.length ? wrap(`${ill.length > 2 ? `${ill.length} feeds` : ill.map(f => f.title).join(' and ')} could not be read: ${ill[0]!.note}`, C - 6) : []
-    const sick = key0.map((_, i): Row => why[i] ? mid(g(i === key0.length - 1 && why.length > key0.length ? clip(`${why[i]} …`, C - 4) : why[i]!, K.alert), C) : [])
+    const why = ill.length ? evenly(`${ill.length > 2 ? `${ill.length} feeds` : ill.map(f => f.title).join(' and ')} could not be read: ${ill[0]!.note}`, C - 6) : []
+    const sick = why.slice(0, 2).map((l, i) => mid(g(i && why.length > 2 ? clip(`${l} …`, C - 4) : l, K.alert), C))
     const slot: Row[] = said.length || !live.length ? said : ill.length ? sick : key0
-    const low0: Row[] = [...slot, ...(slot.length && box1.length ? [[]] : []), ...box1.map(r => [...sp(1), ...r])]
+    const head: Row[] = slot.length ? inTwo(slot) : box1.length ? [[]] : []
+    const low0: Row[] = [...head, ...box1.map(r => [...sp(1), ...r])]
     // a flight that found no way in time, or is over, gives the page back
     if (FLIGHT?.goal && FLIGHT.t0 !== undefined && now - FLIGHT.t0 >= FLIGHT.ms!) {
       const at = FLIGHT.t0 + FLIGHT.ms!
@@ -3784,7 +3794,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // the person: its diamond is on the map. None for the moment after an ACCEPT
     let tasksOn = 0
     const waits = all.filter(x => !x.help), blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
-    tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) && chatOf()!.busy ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
+    tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
     // a press brings its proposal into the box; with the first goals every one of them is there already
     // pressed again, what was in the box before comes back (or, answered since, what is first in the hopper)
     const bring = (id: string) => async () => {
@@ -3797,7 +3807,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // the map takes what is left: what stands under it ends on the pane's last row
     // (with no goal there is no map: the first goals need only the room they take)
     // the map is laid out for H rows; what stands under it may cover its last ones (`shown` are left) but never moves it
-    const rowsFor = (n: number, k = low.length) => Math.max(live.length || !firsts.length ? 12 : 1, n - over0 - k - 2)
+    const rowsFor = (n: number, k = low.length) => Math.max(live.length || !firsts.length ? 12 : 1, n - over0 - k - 1)
     // the last rows are the flowers' ground: clouds, and no goal behind them
     const H = rowsFor(Math.max(paneRows, layRows), under) - GROUND, shown = Math.min(H, rowsFor(paneRows) - GROUND), W = C
     const goals = [...live].sort((p, q) => parseInt(p.number, 10) - parseInt(q.number, 10) || p.key.localeCompare(q.key)), makers: (Spot & { i: number })[] = []
@@ -3880,7 +3890,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         const end = fly.goal ? typed(cellsIn(win, to), W)[0] : spotIn(win, to)
         // from its flower, or from CHAT's button, straight up
         const r0 = fly.from ? fly.low.findIndex(r => r.some(x => x.k === fly.from)) : -1, b0 = r0 < 0 ? 0 : fly.low[r0]!.findIndex(x => x.k === fly.from)
-        const bx = Math.max(0, Math.min(W - 2, r0 < 0 ? leftFrom() ?? W >> 1 : width(fly.low[r0]!.slice(0, b0)) + 1)), foot = r0 < 0 ? 1 : GROUND + 1 + r0
+        const bx = Math.max(0, Math.min(W - 2, r0 < 0 ? leftFrom() ?? W >> 1 : width(fly.low[r0]!.slice(0, b0)) + 1)), foot = r0 < 0 ? 1 : GROUND + r0
         if (end) {
           const mine = (x: number, y: number) => fly.goal ? ofGoal(win[y]![x]!, to) : within(win[y]![x]!, to)
           const cost = (x: number, y: number) => isAir(win[y]![x]!) && (x + 1 >= W || isAir(win[y]![x + 1]!)) || mine(x, y) ? 1 : win[y]![x]!.goal === to.goal ? 3 : 40
@@ -3953,12 +3963,11 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       })
       mapTop = out.length
       out.push(...drawn.slice(0, shown), ...Array.from({ length: GROUND }, (_, i) => sky(0, shown + i, W)))
-      // as many lines as the note has, and the blank one after it
-      const most = slot.length + (box1.length ? 1 : 0), says = (text: string, mark: Row): Row[][] => {
-        const key = JSON.stringify([W, most, slot.length, text, mark, K.bright]), had = SAID.get(key)
+      const most = head.length, off = low.length - low1.length, says = (text: string, mark: Row): Row[][] => {
+        const key = JSON.stringify([W, most, box1.length > 0, text, mark, K.bright]), had = SAID.get(key)
         if (had) return had
-        const ls = wrap(text, Math.min(104, W - 8)), cut = ls.length > most ? [...ls.slice(0, most - 1), clip(ls.slice(most - 1).join(' '), Math.min(104, W - 8))] : ls
-        const made = Array.from({ length: Math.max(slot.length, cut.length) }, (_, i) => [cut[i] === undefined ? [] : mid([...(i ? [] : mark), ...g(cut[i]!, K.bright, true)], W)])
+        const ls = evenly(text, Math.min(104, W - 8)), cut = ls.length > most ? [...ls.slice(0, most - 1), clip(ls.slice(most - 1).join(' '), Math.min(104, W - 8))] : ls
+        const made = inTwo(cut.map((l, i) => mid([...(i ? [] : mark), ...g(l, K.bright, true)], W))).map(r => [r])
         if (SAID.size > 1000) SAID.clear()
         SAID.set(key, made)
         return made
@@ -3968,7 +3977,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
         .concat(waits.map(x => ({ scope: `fl-${x.id}`, ls: says(`${x.eyebrow}: ${x.line}`, []) })))
       for (let i = 0; i < most; i++) {
         const at = spoken.filter(x => x.ls[i])
-        if (at.length && low[i]) low[i] = [{ t: '', reveals: at.map(x => ({ scope: x.scope, w: W, rows: x.ls[i]! })) }, ...low[i]!]
+        if (at.length && low[off + i]) low[off + i] = [{ t: '', reveals: at.map(x => ({ scope: x.scope, w: W, rows: x.ls[i]! })) }, ...low[off + i]!]
       }
     }
     // the flowers, over their ground
@@ -3983,9 +3992,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const y = m0 - GROUND + p.row, x = p.there && !holds && !firsts.length ? of.get(p.id) : undefined
       if (y >= 0) out[y] = overAt(out[y]!, p.x, [{ t: p.ch, fg: p.color, b: p.bold, ...(x ? { k: `fl-${p.id}-${p.row}-${p.x}`, name: `${x.eyebrow}: ${x.line}`, on: bring(p.id), scope: `fl-${p.id}`, lit: { fg: K.white }, here: { fg: K.bg, bg: K.white } } : {}) }])
     }
-    out.push([], ...low)
+    out.push(...low)
     // the stem of the one in the box runs down into it, behind the words on its way
-    const stemAt = blooms[0] ? standsAt(blooms[0].id) : null, edge = m0 + 1 + low.length - low1.length + slot.length + (slot.length ? 1 : 0)
+    const stemAt = blooms[0] ? standsAt(blooms[0].id) : null, edge = m0 + low.length - low1.length + head.length
     if (stemAt !== null && box1.length) {
       const ink = petals(now).find(p => p.id === blooms[0]!.id)!.color, cells = (y: number) => [...(out[y] ?? []).map(x => x.reveals ? '' : x.t).join('')]
       for (let y = m0; y < edge; y++) if ([-1, 0, 1].every(d => (cells(y)[stemAt + d] ?? ' ') === ' ')) out[y] = overAt(out[y]!, stemAt, g('│', ink))

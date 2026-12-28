@@ -2,7 +2,7 @@ import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
 import { clearGarden, standsAt } from '../hooks/flowers'
 import { draw as drawMap } from '../hooks/blocks'
-import { actsOf, chatOf, chatWord, closeChat, commandsIn, failedIn, heard, proposedIn, rested } from '../hooks/chat'
+import { actsOf, chatOf, chatWord, closeChat, commandsIn, failedIn, heard, proposedIn } from '../hooks/chat'
 import { APP0, AT_BOTTOM, doneInChat, draw, drew, goalsOf, launch, lively, redone, rests } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
@@ -49,8 +49,7 @@ const ONE = { changes: { fs_h: [change()] }, bottom: 'prp:prp_1', next: { fs_h: 
 const at_ = async (s: any, k: string) => spans(await s.see()).find((x: any) => x.k === k)
 
 test('the ghost eats in its place at the left while the agent works, and the word stays whole', () => {
-  expect([0, 1, 2, 3, 4].map(k => chatWord(true, k))).toEqual(['ᗧ CHATTING', 'ᗧ CHATTING', 'ᗣ CHATTING', 'ᗣ CHATTING', 'ᗧ CHATTING'])
-  expect([0, 7].map(k => chatWord(false, k))).toEqual(['ᗣ CHATTING', 'ᗣ CHATTING'])
+  expect([0, 1, 2, 3, 4].map(chatWord)).toEqual(['ᗧ CHATTING', 'ᗧ CHATTING', 'ᗣ CHATTING', 'ᗣ CHATTING', 'ᗧ CHATTING'])
 })
 test('what a command does is read from its words, whatever the quoting; reading does nothing', () => {
   expect(commandsIn(`A=1 hwai x "a \\"b\\" ; c" 'd|e' && echo hi | cat`)).toEqual([['A=1', 'hwai', 'x', 'a "b" ; c', 'd|e'], ['echo', 'hi'], ['cat']])
@@ -62,15 +61,14 @@ test('what a command does is read from its words, whatever the quoting; reading 
   expect(proposedIn('ok\n{"result":"Proposed","proposal":{"id":"prp_9"}}\nbye')?.id).toBe('prp_9')
   expect([proposedIn('{"a":1}'), failedIn({ text: ' ›   Error: HTTP 409: no' }), failedIn({ text: 'Accepted the proposal' })]).toEqual([null, true, false])
 })
-test('CHAT on a proposal: it reads CHATTING until END CHAT, which leaves the proposal as it is and a line not yet sent', async () => {
+test('CHAT on a proposal: once its message is sent it reads CHATTING, until END CHAT, which leaves the proposal as it is and a line not yet sent', async () => {
   const s = await stage(ONE)
   const on = (await at_(s, 'acc-prp_1')).bg
   await s.press('chat-prp_1')
-  expect([s.box.text.startsWith('[3rdI discuss] ') && s.box.text.includes('prp_1'), (await s.text()).includes(' ᗣ CHATTING ')]).toEqual([true, true])
-  expect([(await at_(s, 'acc-prp_1')).bg === on, typeof (await at_(s, 'acc-prp_1')).on]).toEqual([false, 'function'])   // quiet, and it works
+  expect([s.box.text.startsWith('[3rdI discuss] ') && s.box.text.includes('prp_1'), (await s.text()).includes('CHATTING')]).toEqual([true, false])
   heard(s.box.text); s.box.text = 'and then'
+  expect([(await at_(s, 'acc-prp_1')).bg === on, typeof (await at_(s, 'acc-prp_1')).on]).toEqual([false, 'function'])   // quiet, and it works
   expect([(await s.text(undefined, 4)).includes(' ᗧ CHATTING '), (await s.text(undefined, 6)).includes(' ᗣ CHATTING ')]).toEqual([true, true])
-  rested(); expect((await s.text(undefined, 4)).includes(' ᗣ CHATTING ')).toBe(true)
   // under the pointer, in the same cells
   const b = await at_(s, 'chat-prp_1'), over = (await s.see()).flatMap(function f(r: any): any[] { return r.flatMap((x: any) => x.block ? x.block.rows.flatMap(f) : x.reveals ?? []) }).find((x: any) => x.scope === b.scope)
   expect([over.rows[0][0].t, over.rows[0][0].t.length === b.t.length]).toEqual(['   END CHAT   '.slice(0, b.t.length), true])
@@ -78,9 +76,11 @@ test('CHAT on a proposal: it reads CHATTING until END CHAT, which leaves the pro
   expect([chatOf(), s.box.text]).toEqual([null, `We're done discussing "a walk every evening". Leave the proposal as it is.\n\nand then`])
   expect([(await at_(s, 'acc-prp_1')).bg === on, (await s.text()).includes('a walk every evening'), s.ran.length]).toEqual([true, true, 0])
 })
-test('END CHAT before the message was sent only takes it out of the box', async () => {
-  const s = await stage(ONE); await s.press('chat-prp_1'); s.box.text += 'my own'; await s.press('chat-prp_1')
-  expect([chatOf(), s.box.text]).toEqual([null, 'my own'])
+test('a message deleted or changed for another starts no chat, and pressing CHAT again writes it once', async () => {
+  const s = await stage(ONE), was = await s.text(undefined, 4); await s.press('chat-prp_1')
+  const once = s.box.text; await s.press('chat-prp_1'); expect(s.box.text).toBe(once)
+  heard('what is the weather'); expect([chatOf(), await s.text(undefined, 4) === was]).toEqual([null, true])
+  heard(once); expect(chatOf()?.id).toBe('prp:prp_1')
 })
 test('accepted in the chat: the box goes at once and its ghost from the flower; nothing is written twice', async () => {
   const s = await stage(ONE, lists()); await s.press('chat-prp_1'); heard('prp_1')
@@ -131,9 +131,8 @@ test('UNBLOCK: its CHAT is yellow; unblocked in the chat, the ghost goes from it
   const done = items.map((x: any) => x.key === 'the oven is chosen' ? { ...x, truth: 'proved', await: null } : x)
   const s = await stage({ changes: { fs_h: [] }, bottom: 'step:the oven is chosen' }, lists([], done)), b = await at_(s, 'home-unblock')
   expect([b.t, b.bg]).toEqual([' ᗣ CHAT ', '#c8ff37'])
-  await s.press('home-unblock')
-  expect([s.box.text.startsWith('[3rdI unblock] I want to discuss "the oven is chosen"'), (await at_(s, 'home-unblock')).t, (await at_(s, 'home-unblock')).bg]).toEqual([true, ' ᗣ CHATTING ', '#c8ff37'])
-  heard(s.box.text)
+  await s.press('home-unblock'); heard(s.box.text)
+  expect([s.box.text.startsWith('[3rdI unblock] I want to discuss "the oven is chosen"'), (await at_(s, 'home-unblock')).t, (await at_(s, 'home-unblock')).bg]).toEqual([true, ' ᗧ CHATTING ', '#c8ff37'])
   // a note on it is no answer
   const rows = await s.see(), row = rows.findIndex((r: any) => flat([r]).includes(' CLEAR '))
   await s.did('hwai state:edit "the oven is chosen" --state-id fs_h --value "the blue one" --status verified --await none --said "yes"', '{"result":"ok"}')
