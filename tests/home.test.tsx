@@ -182,8 +182,8 @@ test('feeds that do not fit are behind ..., which shows them all above the map a
   expect(names.every(n => { const i = t.indexOf(` ${n.toUpperCase()} `); return i > 0 && i < line })).toBe(true)
   expect(Math.max(...t.split('\n').map(l => [...l].length))).toBeLessThanOrEqual(80)
   expect(open.length).toBeGreaterThan(shut.length)      // the map keeps its size: it moves down
-  // ... has become LESS, after the last feed; every feed is as quiet as it is, and and so is ADD FEED
-  expect([t.includes(' ... '), t.indexOf(' LESS ') > t.indexOf(' DRIVE ') && t.indexOf(' LESS ') < line]).toEqual([false, true])
+  // ... has become ...LESS, after the last feed; every feed is as quiet as it is, and and so is ADD FEED
+  expect([t.includes(' ... '), t.indexOf(' ...LESS ') > t.indexOf(' DRIVE ') && t.indexOf(' ...LESS ') < line]).toEqual([false, true])
   const look = (ls: any, k: string) => { const x = spans(ls).find(y => y.k === k)!; return [x.fg, x.bg] }
   expect(look(shut, 'home-feed-gmail')).toEqual(look(shut, 'home-feeds'))
   expect(look(open, 'home-feed-drive')).toEqual(look(open, 'home-feeds'))
@@ -251,7 +251,7 @@ test('what a sync does is said at the right, after every feed; the figure beside
   for (const [cols, homeFeeds] of [[108, false], [70, false], [70, true], [52, true]] as const) {
     const p = await page(at({ feeds: running, homeFeeds }), cols), said = 'syncing 2', y = line(p, said), l = p.split('\n')[y]!
     expect([...l.trimEnd()].length).toBe(cols - 2)
-    const last = p.includes(' LESS ') ? ' LESS ' : p.includes(' ... ') ? ' ... ' : ' FIGMA ', at_ = line(p, last)
+    const last = p.includes(' ...LESS ') ? ' ...LESS ' : p.includes(' ... ') ? ' ... ' : ' FIGMA ', at_ = line(p, last)
     expect(y > at_ || (y === at_ && l.indexOf(said) > l.indexOf(last))).toBe(true)
     expect(Math.max(...p.split('\n').map(x => [...x].length))).toBeLessThanOrEqual(cols)
   }
@@ -376,7 +376,7 @@ test('a sync by hand leaves the next one where it was, even when it runs past it
 test('↺ stands last beside the feeds and syncs every one that can be', async () => {
   clearWeather()
   const names = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma', 'Outlook', 'Messages', 'Notes', 'Linear', 'Drive']
-  for (const [cols, homeFeeds, before] of [[80, false, ' ... '], [80, true, ' LESS '], [52, false, ' ... ']] as const) {
+  for (const [cols, homeFeeds, before] of [[80, false, ' ... '], [80, true, ' ...LESS '], [52, false, ' ... ']] as const) {
     const p = await page(at({ feeds: names.map(t => feed(t)), homeFeeds }), cols)
     expect(p.indexOf(' ↺ ') > p.indexOf(before) && p.indexOf(' ↺ ') < mapAt(p)).toBe(true)
     expect(Math.max(...p.split('\n').map(l => [...l].length))).toBeLessThanOrEqual(cols)

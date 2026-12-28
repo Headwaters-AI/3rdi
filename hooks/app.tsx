@@ -3547,7 +3547,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       : !ats.length ? '' : left <= 0 ? 'sync due' : `in ${left >= 60 ? `${Math.floor(left / 60)}h` : ''}${left % 60}m`
     const n = eachGoal(live).reduce((s, y) => s + y.tasks, 0), work = n ? [...atWork(n, tick), ...sp(2)] : []
     // ADD FEED waits for the first goal on the map; with no feed at all it is the only way to one
-    // a feed is as quiet as what stands beside it: ADD FEED, and ... or LESS
+    // a feed is as quiet as what stands beside it: ADD FEED, and ... or ...LESS
     const quiet = (k: string, label: string, name: string, on: () => unknown): Row => muted(k, label, on).map(x => ({ ...x, name }))
     const adds = live.length || !on.length ? [quiet('home-add-feed', 'Add feed', 'Add a feed', add)] : []
     // one that syncs breathes in the colour of its rain; so does ... for one behind it
@@ -3560,12 +3560,12 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // ↺ syncs them all now; it rests while each is being read
     const able = a.feeds.filter(canSync), again: Row[] = !live.length || !on.length ? [] : [able.length ? quiet('home-sync-all', '↺', 'Sync all feeds now', async () => { await Promise.all(able.map(f => syncNow($, c, f.feed).catch(() => undefined))) }) : g(' ↺ ', K.dark, true, K.field)]
     // as many as fit on one row, a short status beside them; the rest is behind ..., which shows them all on as many
-    // rows as they need, and is then LESS, after the last one
+    // rows as they need, and is then ...LESS, after the last one
     const room = C - 4, wide = (xs: Row[]) => xs.reduce((w, x) => w + width(x) + 1, -1), beside = len(status) && len(status) <= 28 ? len(status) + 2 : 0
     let k = on.length
     while (k > 0 && wide([...adds, ...feeds.slice(0, k), ...(k < on.length ? [flip('...', '')] : []), ...again]) > room - beside) k--
     const more = k < on.length, rows: Row[] = [[...sp(2)]], places = new Map<string, { x: number; w: number }>()
-    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('LESS', 'Fewer feeds'), ...again] : [...adds, ...feeds.slice(0, k), ...(more ? [(on.slice(k).some(f => syncs.has(f.feed)) ? wetBtn : on.slice(k).some(bad) ? badBtn : (r: Row) => r)(flip('...', 'All feeds'))] : []), ...again]) {
+    for (const b of more && a.homeFeeds ? [...adds, ...feeds, flip('...LESS', 'Fewer feeds'), ...again] : [...adds, ...feeds.slice(0, k), ...(more ? [(on.slice(k).some(f => syncs.has(f.feed)) ? wetBtn : on.slice(k).some(bad) ? badBtn : (r: Row) => r)(flip('...', 'All feeds'))] : []), ...again]) {
       const last = rows[rows.length - 1]!
       if (width(last) > 2 && width(last) + 1 + width(b) > C - 2) rows.push([...sp(2), ...b]); else last.push(...(width(last) > 2 ? sp(1) : []), ...b)
       places.set(b.find(x => x.k)?.k ?? '', { x: width(rows[rows.length - 1]!) - width(b), w: width(b) })
