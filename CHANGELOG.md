@@ -4,7 +4,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 ## 0.22.0
 
-- Before joining, ⏵ ABOUT stands left of JOIN. It opens a film in the middle of the pane, in place of the map. The film is still to come: braille clouds hold its place.
+- Before joining, ⏵ ABOUT stands left of JOIN. It opens a film in the middle of the pane, in place of the map. JOIN's page has it too, beside its title, and only JOIN ✕ in its top row. The film is still to come: braille clouds hold its place.
 
 ## 0.21.4
 

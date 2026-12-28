@@ -3114,9 +3114,9 @@ const aboutBox = (C: number, paneRows: number, close: () => unknown): Row[] => {
 /** a page, whole. ABOUT's film takes the place of all but its top row, in the middle of the pane */
 export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now(), layRows = paneRows): Promise<Row[]> {
   const rows = await drawPage($, c, cols, who, tick, paneRows, now, layRows)
-  if (!(await read($, app)).film || !rows[0]?.some(x => x.t.includes(ABOUT))) return rows
+  if (!(await read($, app)).film || !rows.some(r => r.some(x => x.k === 'about-film'))) return rows
   const box = aboutBox(Math.min(cols, 110), paneRows, () => set($, { film: false }))
-  return [rows[0], ...Array.from({ length: Math.max(1, ((paneRows - box.length) >> 1) - 1) }, (): Row => []), ...box]
+  return [rows[0]!, ...Array.from({ length: Math.max(1, ((paneRows - box.length) >> 1) - 1) }, (): Row => []), ...box]
 }
 async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows: number, now: number, layRows: number): Promise<Row[]> {
   TICK = tick
@@ -3145,7 +3145,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const setupDone = a.stage >= STAGES, free = isFree(a)
   const joinBtn: Row = a.page === 'join' ? xBtn('close-join', () => leaveJoin($, c), K.faceText, K.face).map(x => ({ ...x, t: ' JOIN ✕ ', name: 'Close, and carry on for free' }))
     : btn('join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)
-  const aboutBtn: Row = muted('about-film', ABOUT, () => set($, { film: !a.film }))
+  // dim beside JOIN; on JOIN's own page it is in the page, bright
+  const aboutBtn: Row = (a.page === 'join' ? btn('about-film', ABOUT, false, () => set($, { film: true }), undefined, false, K.ink, K.wait) : muted('about-film', ABOUT, () => set($, { film: !a.film })))
   // JOIN, and ABOUT beside it, wait for the first goal on the map: until then there is nothing yet to join for
   const begunMap = a.page === 'join' || !!a.faces.find(f => f.alias === 'me')?.goals.some(y => !y.proposed)
   // choosing the first feed, BACK beside HOME is the one way back: from a feed to the list, from the list to who you are
@@ -3168,7 +3169,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const top: Row = free || !setupDone
     // before joining there is one place to be, with no FACES or TEAMS to go to: it carries 3rdI's name, and is the way back to it
     ? right([...sp(1), ...(atHome || !setupDone ? g(' ∴ 3rdI', K.bright, true) : link('back-home', ' ∴ 3rdI ', K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)), ...firstBack],
-      [...(free && begunMap ? [...aboutBtn, ...sp(1), ...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
+      a.page === 'join' ? [...joinBtn, ...sp(1)] : [...(free && begunMap ? [...aboutBtn, ...sp(1), ...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
     // after it, the filter at the left, then home and the account
     // home and its view are one button at the far left (∴, 3rdI's mark, the view, ▽): bright on home itself, dim once a face,
     // a goal or the account is open. It opens to ∴ FACES TEAMS; picking one goes to that home
@@ -5232,7 +5233,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         pbtns([], [...muted('link-skip', 'Skip', () => leaveJoin($, c)), ...sp(2), ...(link?.error ? btn('link-again', 'Try again', true, () => { void linkChatGPT($, c) }) : link?.url ? btn('link-open', 'Open browser', true, () => openUrl($, link.url), 'Open browser', false, K.ink, K.wait) : [])], inner), []], bw, K.wait)),
         'Bring your ChatGPT plan along, or link it later from your account.')
     }
-    sect('JOIN HEADWATERS')
+    // its film right under JOIN ✕
+    out.push([], [], right([...sp(3), ...g('JOIN HEADWATERS', K.bright, true)], [...aboutBtn, ...sp(1)], C), [])
     for (const l of wrap('Your map, your feeds and one working goal are free, and stay free. Joining gives you:', C - 6)) out.push([...sp(3), ...g(l, K.text)])
     for (const [t, about] of GIVES) wrap(about, Math.max(20, C - 34)).forEach((l, i) => out.push(...(i ? [] : [[] as Row]), [...sp(5), ...g((i ? '' : t).padEnd(28), K.bright, true), ...g(l, K.dim)]))
     sect('CHOOSE A PLAN')

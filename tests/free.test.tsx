@@ -173,11 +173,20 @@ test('ABOUT stands left of JOIN; its film takes the place of the page under the 
     await spans(open).find(y => y.k === 'about-close')!.on()
     expect(text(await d())).toEqual(text(before))
   }
-  // another page closes it; JOIN has it too
-  const y = world(at({ film: true }))
-  await spans(await draw(y.$, {} as any, 108, 'ada', 0, 48)).find(q => q.k === 'join')!.on()
+  // another page closes it. On JOIN's page the top row has only JOIN ✕, at the far right, and ABOUT is in the page
+  const y = world(at({ film: true })), page = async () => await draw(y.$, {} as any, 108, 'ada', 0, 48)
+  await spans(await page()).find(q => q.k === 'join')!.on()
   expect([y.w.a.page, y.w.a.film]).toEqual(['join', false])
-  expect(spans(await draw(y.$, {} as any, 108, 'ada', 0, 48)).some(q => q.k === 'about-film')).toBe(true)
+  const j = await page(), jt = text(j), h = jt.findIndex(l => l.includes('JOIN HEADWATERS'))
+  expect(j[0]!.filter((q: any) => q.k).map((q: any) => q.k)).toEqual(['back-home', 'close-join'])
+  expect(jt[0]!.trimEnd().endsWith('JOIN ✕')).toBe(true)
+  expect(jt[h]!.trimEnd().endsWith('⏵ ABOUT')).toBe(true)
+  await spans(j).find(q => q.k === 'about-film')!.on()
+  const film = await page()
+  expect(text(film).some(l => l.includes('╔═ ABOUT')) && !text(film).some(l => l.includes('CHOOSE A PLAN'))).toBe(true)
+  // ✕ goes back to JOIN
+  await spans(film).find(q => q.k === 'about-close')!.on()
+  expect([y.w.a.page, text(await page())]).toEqual(['join', jt])
   // not before the first goal, and not once joined
   const none = { ...face(), goals: face().goals.map((g: any) => ({ ...g, proposed: true })) }
   for (const o of [{ faces: [none], film: true }, { free: false, working: {}, film: true }]) {
