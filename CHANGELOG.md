@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.21.4
+
+- What stands above Home's map, and ADD FEED's box, reach the same edges as the boxes below: no extra cell at the left and right. On FACES and TEAMS, FILTER and JOIN WITH CODE stand right over the boxes' titles.
+
 ## 0.21.3
 
 - CHAT only writes the message. The button turns to CHATTING once you send it; delete the message instead and nothing has changed.
