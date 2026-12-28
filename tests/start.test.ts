@@ -150,12 +150,14 @@ for (const [w, h] of [[140, 60], [110, 42], [81, 33], [60, 24]] as const) test(`
   expect([w, Math.min(...flowers.filter(f => f.born > -Infinity).map(f => f.goes - f.born)) > GROWN_MS]).toEqual([w, true])
   expect([w, flowers.flatMap((f, i) => flowers.slice(i + 1).filter(q => q.slot === f.slot && q.born < f.goes + GONE_MS && f.born < q.goes + GONE_MS)).length]).toEqual([w, 0])
 })
-test('the flowers are on the first screen: one opens and lets its ghost go at once, buds wait beside it, and all are gone at the end', () => {
+test('the flowers are on the first screen: one opens and lets its ghost go at once, buds wait beside it, and a few stay at the end', () => {
   replay()
   const t0 = Date.now() + 9e8, page = (ms: number) => { const rs: any[] = welcomePage(110, 50, 0, L, L, null, opening(t0 + ms), t0 + ms), foot = rs.slice(-7 - GROUND, -7).flat(); return new Set(foot.filter((s: any) => s.fg === '#c8ff37' || HUES.has(s.fg)).map((s: any) => s.fg)) }
   const at0 = page(0)
   expect([at0.has('#c8ff37'), at0.size >= 3]).toEqual([true, true])
-  const end = grownMap(110, 42, 0, 42, Infinity).slice(-GROUND).flat()
-  expect(end.some((s: any) => s.fg === '#c8ff37' || HUES.has(s.fg))).toBe(false)
+  // the buds that stay are up before it ends, and are there too for whoever never saw it
+  const feet = (at: number) => grownMap(110, 42, 0, 42, at, Date.now()).slice(-GROUND).map(r => r.map((s: any) => s.fg === '#c8ff37' || HUES.has(s.fg) ? s.t : ' '.repeat([...s.t].length)).join('')), { end, stay } = planOf(110, 42, Infinity)
+  expect([stay.length, stay.every(f => f.born + GROWN_MS < end), feet(end - 1), feet(end + 1)]).toEqual([4, true, feet(Infinity), feet(Infinity)])
+  expect(feet(Infinity)[0]!.trim().split(/ +/).length).toBeGreaterThan(3)
   replay()
 })

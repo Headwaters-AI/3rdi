@@ -16,7 +16,7 @@ export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floo
 // an agent makes it true, with its parts; d is true already, o open, b blocked, w waiting. Its parts are in brackets
 /** what the goal is called, and then what is happening to it, said in its middle: each as that begins, once a round */
 const HERE = ['Your goal', 'here']
-export const STAGES = [['Reading', 'your feeds'], ['Mapping', 'your goal'], ['Applying', 'your taste'], ['Deploying', 'specialized', 'agents'], ['Employing', 'causal', 'reasoning'], ['Relentless', 'execution'], ['Subgoal', 'realized']]
+export const STAGES = [['Reading', 'your feeds'], ['Mapping', 'your goal'], ['Applying', 'your taste'], ['Deploying', 'specialized', 'agents'], ['Employing', 'causal', 'reasoning'], ['Relentless', 'execution'], ['Task', 'completed']]
 export const SAID_MS = 1500
 // the hole in the goal's middle has room for the longest, so its shape stays as the words change
 const ROOM = { w: Math.max(...STAGES.flat().map(l => l.length)), h: Math.max(...STAGES.map(l => l.length)) }
@@ -96,11 +96,16 @@ type Job = { color: string; to: number }
 export type Flower = { id: string; slot: number; x: number; color: string; born: number; goes: number }
 const AHEAD = 7000, OPENS = 1100
 const bedOf = (f: Flower, at: number): Bed => ({ id: f.id, color: f.color, mark: AGENT, slot: f.slot, born: f.born, open: at >= f.goes - OPENS, ...(at >= f.goes ? { left: f.goes } : {}) })
+/** the buds that are left when all is done, for what comes next: the same whether the opening was watched or not */
+const resting = (w: number): Flower[] => {
+  const n = roomFor(w)
+  return [...new Set([0.12, 0.36, 0.64, 0.9].map(k => Math.round(k * (n - 1))))].map((slot, i) => ({ id: `stay${i}`, slot, x: xOf(slot, n, w), color: [TASKS[1]!, K.wait, TASKS[0]!, TASKS[2]!][i]!, born: -Infinity, goes: Infinity }))
+}
 /** the rows the goal has of the map's: all but the flowers' ground, which a very low map does without */
 export const landOf = (h: number) => h > 12 + GROUND ? h - GROUND : h
 /** one round: when each cell takes its form, its colour, and is made true; `half`: when it is far enough for its agents to set out */
 type Round = { from: number; half: number; born: Float64Array; hued: Float64Array; made: Float64Array; jobs: Job[] }
-type Plan = { rounds: Round[]; trips: Trip[]; flowers: Flower[]; says: { at: number; text: string[] }[]; end: number; next: () => void }
+type Plan = { rounds: Round[]; trips: Trip[]; flowers: Flower[]; stay: Flower[]; says: { at: number; text: string[] }[]; end: number; next: () => void }
 /** when a trip of these bites must start: `soon`, or later if a cell on its way is not free by then */
 const startOf = (soon: number, fly: number, bites: readonly Bite[], step: number, free: (c: Spot) => number) => bites.reduce((t, b, i) => b.eats.reduce((t, c) => Math.max(t, free(c) + CLEAR - fly - i * step), t), soon)
 let PLAN: { key: string; plan: Plan } | null = null, END = Infinity
@@ -116,7 +121,7 @@ export const planOf = (w: number, h: number, at: number): Plan => {
 }
 const newPlan = (w: number, all: number): Plan => {
   const h = landOf(all), n = roomFor(w)
-  const plan: Plan = { rounds: [], trips: [], flowers: [], says: [], end: Infinity, next: () => make(plan.rounds.length) }, spot = (k: number): Spot => ({ x: k % w, y: Math.floor(k / w) }), cell = (c: Spot) => c.y * w + c.x
+  const plan: Plan = { rounds: [], trips: [], flowers: [], stay: [], says: [], end: Infinity, next: () => make(plan.rounds.length) }, spot = (k: number): Spot => ({ x: k % w, y: Math.floor(k / w) }), cell = (c: Spot) => c.y * w + c.x
   // the earliest the next round may start, when the agents of this one have made all true, and when all ghosts are done
   let soon = 0, busy = 0, over = 0
   const make = (r: number) => {
@@ -206,7 +211,12 @@ const newPlan = (w: number, all: number): Plan => {
     }
     // the next one comes when they are half done, this one is all made, and what is said of it could be read
     soon = Math.max(round.from + STAGES.length * 1000, made + CLEAR, first < Infinity ? (first + busy) / 2 : made)
-    if (r === LAST) plan.end = Math.max(over, soon)
+    if (r === LAST) {
+      // those that stay come up once the last ghosts have gone, one after another
+      const last = Math.max(...plan.flowers.map(f => f.goes)) + GONE_MS
+      plan.stay = resting(w).map((f, i) => ({ ...f, born: last + 700 * i }))
+      plan.end = Math.max(over, soon, ...plan.stay.map(f => f.born + GROWN_MS + 200))
+    }
     // all of it is said before the next round begins, so the words never fall behind the ghosts. The agents of the last
     // round stay at work, and so does what is said of them
     const maps = round.from + (r ? 1 : 2) * SAID_MS, when = [...(r ? [] : [round.from]), round.from + (r ? 0 : SAID_MS), maps, (maps + round.half) / 2, round.half, met, met + SAID_MS, realized]
@@ -235,7 +245,7 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
   const whole = at < Infinity && seen > 1 ? planOf(w, seen, at) : null, plan = whole && at < whole.end ? whole : null
   // the ghosts on their way or at their bites, and the clouds each has just eaten, which close again behind it
   const ghosts = new Map<number, Sg>(), land = landOf(seen), flowers = new Map<number, Cell>()
-  if (plan && land < seen) for (const f of plan.flowers) for (const p of cellsOf(bedOf(f, at), f.x, at)) if (p.x >= 0 && p.x < w) flowers.set((land + p.row) * w + p.x, { text: p.ch, color: p.color, ...(p.bold ? { bold: true } : {}) } as Cell)
+  if (land < seen) for (const f of plan ? [...plan.flowers, ...plan.stay] : resting(w)) for (const p of cellsOf(bedOf(f, plan ? at : 0), f.x, plan ? at : 0)) if (p.x >= 0 && p.x < w) flowers.set((land + p.row) * w + p.x, { text: p.ch, color: p.color, ...(p.bold ? { bold: true } : {}) } as Cell)
   if (plan && now !== undefined) for (const { color, at: ts, way } of plan.trips) {
     if (at < ts[0]! || at >= ts[ts.length - 1]!) continue
     let n = 0; while (n + 1 < way.length && ts[n + 1]! <= at) n++
