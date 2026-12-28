@@ -154,3 +154,47 @@ test('with nothing to say, the line under Home\'s map is the map\'s legend; a no
   expect((await words({ ...quiet, faces: [{ ...face(), goals: [] }] })).join('').includes('◆ blocked')).toBe(false)
   NEWEST.delete('fs_h')
 })
+
+test('ABOUT stands left of JOIN; its film takes the place of the page under the top row, in the middle, and closes', async () => {
+  const text = (rs: any[]) => rs.map(r => r.map((x: any) => x.t ?? '').join(''))
+  for (const cols of [60, 80, 108]) {
+    const x = world(at()), d = async () => await draw(x.$, {} as any, cols, 'ada', 0, 48, 1_000_000), before = await d()
+    const keys = before[0]!.filter((y: any) => y.k).map((y: any) => y.k)
+    expect(keys.indexOf('about-film')).toBe(keys.indexOf('join') - 1)
+    expect(text(before)[0]).toContain('⏵ ABOUT ')
+    await spans(before).find(y => y.k === 'about-film')!.on()
+    const open = await d(), t = text(open), a0 = t.findIndex(l => l.includes('╔═ ABOUT')), b0 = t.findIndex(l => l.includes('╚'))
+    expect(b0 - a0).toBeGreaterThan(8)
+    // in the middle of the pane, whole, with nothing else but the top row
+    expect(Math.abs(a0 - (47 - b0))).toBeLessThanOrEqual(1)
+    expect(t[0]).toBe(text(before)[0])
+    expect(t.slice(1, a0).join('').trim() + t.slice(b0 + 1).join('').trim()).toBe('')
+    expect(Math.max(...t.map(l => [...l].length))).toBeLessThanOrEqual(cols)
+    await spans(open).find(y => y.k === 'about-close')!.on()
+    expect(text(await d())).toEqual(text(before))
+  }
+  // another page closes it. On JOIN's page the top row has only JOIN ✕, at the far right, and ABOUT is in the page
+  const y = world(at({ film: true })), page = async () => await draw(y.$, {} as any, 108, 'ada', 0, 48)
+  await spans(await page()).find(q => q.k === 'join')!.on()
+  expect([y.w.a.page, y.w.a.film]).toEqual(['join', false])
+  const j = await page(), jt = text(j), h = jt.findIndex(l => l.includes('JOIN HEADWATERS'))
+  expect(j[0]!.filter((q: any) => q.k).map((q: any) => q.k)).toEqual(['back-home', 'close-join'])
+  expect(jt[0]!.trimEnd().endsWith('JOIN ✕')).toBe(true)
+  expect(jt[h]).toContain('JOIN HEADWATERS   ⏵ ABOUT ')     // two cells, then the button's own
+  // ABOUT is the page's one yellow button; both plans are the app's primary
+  const look = (k: string) => spans(j).find(q => q.k === k)!.bg
+  expect(look('plan-connect')).toBe(look('plan-pro'))
+  expect(look('plan-connect') === look('about-film')).toBe(false)
+  await spans(j).find(q => q.k === 'about-film')!.on()
+  const film = await page()
+  expect(text(film).some(l => l.includes('╔═ ABOUT')) && !text(film).some(l => l.includes('CHOOSE A PLAN'))).toBe(true)
+  // ✕ goes back to JOIN
+  await spans(film).find(q => q.k === 'about-close')!.on()
+  expect([y.w.a.page, text(await page())]).toEqual(['join', jt])
+  // not before the first goal, and not once joined
+  const none = { ...face(), goals: face().goals.map((g: any) => ({ ...g, proposed: true })) }
+  for (const o of [{ faces: [none], film: true }, { free: false, working: {}, film: true }]) {
+    const s = (await see(at(o))).s
+    expect(s.some(q => ['about-film', 'about-close'].includes(q.k))).toBe(false)
+  }
+})

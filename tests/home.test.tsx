@@ -220,7 +220,17 @@ test('a step on the map lights with what is under it, says its number and words 
   await press('home-zoom-in'); expect(w.a.homeZoom).toBe(1.5)
   await press('home-zoom-fit'); expect([w.a.homeZoom <= 1, w.a.homeAt]).toEqual([true, null])
   const fitted = await row(); if (w.a.homeZoom > 0.4) expect(fitted.some(k => k.startsWith('home-pan') || k === 'home-zoom-fit')).toBe(false)
-  expect(['home-zoom-in', 'home-view', 'home-chat'].every(k => fitted.includes(k))).toBe(true)
+  expect(['home-zoom-in', 'home-chat'].every(k => fitted.includes(k))).toBe(true)
+  // the arrows are there only while one of them can move the map; − and FIT always, darker than a dim button when they can do nothing
+  for (const [cols, z] of [[70, 1], [108, 1], [108, 2], [108, 0.4]] as const) {
+    const m = world(at({ homeZoom: z })), all2 = spans(await draw(m.$, {} as any, cols, 'ada', 0, 48)), t2 = all2.map(x => x.t ?? '')
+    const live = all2.some(x => x.k?.startsWith('home-pan'))
+    expect(['←', '↑', '↓', '→'].map(q => t2.includes(` ${q} `))).toEqual([live, live, live, live])
+    expect([t2.includes(' − '), t2.includes(' FIT ')]).toEqual([true, true])
+    const dim = all2.find(x => x.k === 'home-add-feed')!, view = all2.find(x => x.t === ' ◔ VIEW ')!
+    // VIEW keeps its place but is off for now: no press, and darker than a dim button
+    expect([view.k, view.on, view.bg === dim.bg]).toEqual([undefined, undefined, false])
+  }
   // the goal's own name is only read: no press, no hover
   expect(all.some(x => x.k?.startsWith('hm-fs_h-1-'))).toBe(false)
   expect(all.filter(x => x.k?.startsWith('hm-')).length).toBeGreaterThan(0)

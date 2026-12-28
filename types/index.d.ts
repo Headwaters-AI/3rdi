@@ -166,6 +166,8 @@ export type App = {
   openFace: string | null
   /** ADD FEED open: the feeds not yet connected, each with Connect */
   addFeed?: boolean
+  /** ABOUT's film, open under the top row (before joining) */
+  film?: boolean
   /** the connectors this session has (MCP servers), as ADD FEED lists them: read when it opens */
   connectors?: { server: string; name: string; source: string; signedIn: boolean }[]
   addFilter?: string
