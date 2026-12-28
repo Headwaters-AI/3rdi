@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.24.4
+
+- FACES, and a face's SOURCES, come in pages, with PREV and NEXT when the list is long. An account with hundreds of faces could not open it: the page was too big for the pane, which then went blank.
+- What a sync has found so far breaks into lines of about the same length.
+
 ## 0.24.3
 
 - ABOUT, the short film, is at the top of every page from the login page on, also once you have a plan. Before, it came only after the first goal and left once you joined.
