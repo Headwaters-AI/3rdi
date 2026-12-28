@@ -3,7 +3,9 @@ export type BlockNode = { number: string; key: string; truth: 'proved' | 'workin
   sprite?: { glyph: string; color: string }; op?: 'and' | 'or' | null; value?: string; color?: string; goal?: boolean
   /** a message an agent drafted for it (hwai feed:send): its pointer, never its text */
   draft?: string }
-export type FeedRow = { feed: string; title: string; blurb: string; problem: string | null
+export type FeedRow = {
+  /** the face has this feed: only its sign-in or its reading can be missing */
+  linked?: boolean; feed: string; title: string; blurb: string; problem: string | null
   status: 'new' | 'skipped' | 'connected' | 'running' | 'paused' | 'done' | 'disabled' | 'error'; phase: number; pct: number; note: string
   /** the note says something the person pressed did not work: shown as an error, until dismissed or the next note */
   failed?: boolean

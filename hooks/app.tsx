@@ -86,7 +86,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AT_BOTTOM.id = null; AT_BOTTOM.paid = null; AWAY.clear(); UPLOADS.clear(); OWED.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
+export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AT_BOTTOM.id = null; AT_BOTTOM.paid = null; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -276,7 +276,8 @@ export async function openUrl($: Api, url: string) {
 export async function copyUrl($: Api, url: string) { const r = await $.ui.copy({ text: url }); $.ui.toast(r.isCopied ? 'Link copied' : 'Could not copy the link') }
 // a connection that dropped is usually back in a moment: that read is tried again soon, twice, before the hour's wait
 const SOON = [10_000, 60_000]
-type Failed = { at: number; note: string; drops?: number }
+// `from`: what its wait counts from, when that is not the failure itself (a SYNC by hand holds nothing back)
+type Failed = { at: number; note: string; drops?: number; from?: number }
 /** whose feeds: the face and its state, taken once as something starts and handed down, so a face opened or closed
  * meanwhile changes nothing about it */
 export type At = { face: string; sid: string | null }
@@ -293,7 +294,12 @@ const feedIn = (face: string, k: string) => face === 'me' ? k : k.slice(face.len
 const AWAY = new Map<string, FeedRow[]>()
 const rowsFor = (a: App, face: string): FeedRow[] => face === shownFace(a) ? a.feeds : AWAY.get(face) ?? []
 async function setRows($: Api, face: string, f: (rows: FeedRow[]) => FeedRow[]) {
-  if (face === shownFace(await read($, app))) await update($, app, a => face === shownFace(a) ? { ...a, feeds: f(a.feeds) } : a)
+  if (face === shownFace(await read($, app))) await update($, app, a => {
+    if (face === shownFace(a)) return { ...a, feeds: f(a.feeds) }
+    // another face was opened in between
+    AWAY.set(face, f(AWAY.get(face) ?? []))
+    return a
+  })
   else AWAY.set(face, f(AWAY.get(face) ?? []))
 }
 // what is kept with a face's state, feed by feed, so a reload or another session knows it too
@@ -352,21 +358,30 @@ const THEIRS = /not approved|cancell?ed|access_denied|timed out waiting for the 
  *  message to the agent of this chat, which looks into it. Every session shares the store, so the first to write it tells */
 async function tellOf($: Api, x: Failure) {
   if (!x.at.sid || THEIRS.test(x.error)) return
+  // not delivered: the next failure tells again
+  const untold = () => { void toldOver($, x.at, x.feed, x.step).catch(() => undefined) }
   try {
     const key = toldKey(x.at.sid), held = await $.store.get(key, { isVersioned: true }) as { value?: Record<string, string[]>; version: number }
     if (held.value?.[x.feed]?.includes(x.step)) return
     const r = await $.store.set(key, { ...held.value, [x.feed]: [...(held.value?.[x.feed] ?? []), x.step] }, { ifVersion: held.version }) as { isSet: boolean }
     if (!r.isSet) return
-    const a = await read($, app), title = rowsFor(a, x.at.face).find(f => f.feed === x.feed)?.title ?? x.feed
+    const a = await read($, app), title = clean(rowsFor(a, x.at.face).find(f => f.feed === x.feed)?.title ?? x.feed).replace(/\s+/g, ' ').slice(0, 80)
     const what = `${title} could not be ${DID[x.step]}`
     if (!(await $.ui.panes()).some(p => p.id === '3rdi' && p.isShown)) await ring($, what, a.alerts)
-    await $.prompt.submit({ text: `[3rdI problem] ${what}. Look into it for me.\n${JSON.stringify({ feed: x.feed, face: x.at.face, state: x.at.sid, step: x.step, tries: x.tries, at: new Date().toISOString(), error: x.error.slice(0, 600), hwai: a.upd?.cli?.have ?? null, '3rdI': a.upd?.mod?.have ?? null })}\n===\n` })
-  } catch { /* it is still said on the feed and on Home */ }
+    // it goes in once the chat is idle, which can be a long while: the feed does not wait for that
+    void Promise.resolve($.prompt.submit({ text: `[3rdI problem] ${what}. Look into it for me.\n${JSON.stringify({ feed: x.feed, face: x.at.face, state: x.at.sid, step: x.step, tries: x.tries, at: new Date().toISOString(), error: x.error.slice(0, 600), hwai: a.upd?.cli?.have ?? null, '3rdI': a.upd?.mod?.have ?? null })}\n===\n` })).catch(untold)
+  } catch { untold() }   // it is still said on the feed and on Home
 }
-async function toldOver($: Api, at: At, feed: string) {
+async function toldOver($: Api, at: At, feed: string, step?: string) {
   if (!at.sid) return
-  const { [feed]: was, ...rest } = ((await $.store.get(toldKey(at.sid))) ?? {}) as Record<string, string[]>
-  if (was !== undefined) await $.store.set(toldKey(at.sid), rest)
+  for (let n = 0; n < 3; n++) {
+    const held = await $.store.get(toldKey(at.sid), { isVersioned: true }) as { value?: Record<string, string[]>; version: number }
+    const { [feed]: was, ...rest } = held.value ?? {}
+    if (was === undefined) return
+    const left = step ? was.filter(x => x !== step) : []
+    const r = await $.store.set(toldKey(at.sid), left.length ? { ...rest, [feed]: left } : rest, { ifVersion: held.version }) as { isSet: boolean }
+    if (r.isSet) return
+  }
 }
 // a read that stopped: one the connection cut off is tried again by itself, twice, and only then is it a failure
 async function readStopped($: Api, at: At, feed: string, step: 'plan' | 'upload', r: Hw) {
@@ -398,7 +413,7 @@ export async function feedDone($: Api, feed: string, at?: At) {
   await keepChecked($, at, feed).catch(() => { CHECKED.set(k, Date.now()) })
   const a0 = await read($, app), row = rowsFor(a0, at.face).find(x => x.feed === feed)
   // what it brought is owed to the goals until an agent has written them
-  if (row && (row.found ?? row.hits ?? 1) > 0) OWED.set(owedKey(at, feed), row.found ?? 0)
+  if (at.sid && row && (row.found ?? row.hits ?? 1) > 0) await owe($, at.sid, o => ({ ...o, [feed]: { n: row.found ?? 0, at: Date.now() } }))
   if (FAILED.delete(k)) await writeKept($, failures, at).catch(() => undefined)
   await toldOver($, at, feed).catch(() => undefined)
   const last = !!at.sid && !mapping && !a0.mapping && !rowsFor(a0, at.face).some(x => x.feed !== feed && reading(x))
@@ -494,10 +509,11 @@ const len = (s: string) => {
   return n
 }
 const SEG = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
+const graphemes = (t: string): string[] => SEG ? [...SEG.segment(t)].map(x => x.segment) : [...t]
 /** the longest start of `t` that fits in `n` cells, and the rest: every cut of text goes through here */
 export const cut = (t: string, n: number): [string, string] => {
   if (len(t) <= n) return [t, '']
-  const gs = SEG ? [...SEG.segment(t)].map(x => x.segment) : [...t]
+  const gs = graphemes(t)
   let w = 0, i = 0
   for (; i < gs.length; i++) { const k = len(gs[i]!); if (w + k > n) break; w += k }
   return [gs.slice(0, i).join(''), gs.slice(i).join('')]
@@ -575,18 +591,22 @@ async function openThing($: Api, uri: string) {
   await $.process.run(web ? ['open', uri] : ['open', '-R', uri.replace(/^~(?=\/)/, '')]).catch(() => null)
 }
 export const wrap = (text: string, n: number) => {
+  n = Math.max(1, n)
   const out: string[] = []
   let line = ''
-  for (let w of text.split(/\s+/).filter(Boolean)) {
-    while (len(w) > n) {
-      const room = line ? n - len(line) - 1 : n
-      if (room < 1) { out.push(line); line = ''; continue }
-      let [h, rest] = cut(w, room)
-      if (!h && line) { out.push(line); line = ''; continue }
-      if (!h) { h = [...w][0]!; rest = w.slice(h.length) }
-      out.push(line ? `${line} ${h}` : h); line = ''; w = rest
+  for (const w of text.split(/\s+/).filter(Boolean)) {
+    if (len(w) <= n) {
+      if (line && len(line) + 1 + len(w) > n) { out.push(line); line = w } else line = line ? `${line} ${w}` : w
+      continue
     }
-    if (line && len(line) + 1 + len(w) > n) { out.push(line); line = w } else line = line ? `${line} ${w}` : w
+    // a word longer than a line starts on what is left of this one and goes on over the next
+    let h = line ? `${line} ` : '', k = len(h), own = false
+    for (const x of graphemes(w).flatMap(x => len(x) > n ? [...x] : [x])) {
+      const m = len(x)
+      if (k + m > n && (own || line)) { out.push(own ? h : line); h = ''; k = 0; own = false; line = '' }
+      h += x; k += m; own = true
+    }
+    line = h
   }
   if (line) out.push(line)
   return out
@@ -1103,9 +1123,25 @@ async function keepChecked($: Api, at: At, feed: string) {
   CHECKED.set(keyOf(at.face, feed), now)
   await writeKept($, checks, at)
 }
-// the feeds whose findings no goals have been written from yet, and how many each brought: by state and feed
-const OWED = new Map<string, number>()
-const owedKey = (at: At, feed: string) => `${at.sid} ${feed}`
+// the feeds whose findings no goals have been written from yet, how many each brought and when. Kept with the state until
+// an agent has written them, so neither a restart nor an agent that dies loses them
+type Owed = Record<string, { n: number; at: number }>
+const owedKey = (sid: string) => `feed-owed:${sid}`
+async function owedOf($: Api, sid: string): Promise<Owed> { return ((await $.store.get(owedKey(sid))) ?? {}) as Owed }
+// one change after the other: two feeds can finish at the same moment
+let OWING: Promise<unknown> = Promise.resolve()
+function owe($: Api, sid: string, f: (o: Owed) => Owed): Promise<unknown> {
+  OWING = OWING.then(async () => { await $.store.set(owedKey(sid), f(await owedOf($, sid))) }).catch(() => undefined)
+  return OWING
+}
+// not written after all: owed as before, also when it was begun by a 3rdI that kept no list
+async function stillOwed($: Api, sid: string | null, feeds: [string, number][]) {
+  if (sid) await owe($, sid, o => ({ ...Object.fromEntries(feeds.map(([f, n]) => [f, { n, at: Date.now() }])), ...o }))
+}
+// written: what a feed brought since the agent began is still owed
+function paidUp($: Api, sid: string, feeds: string[], since: number) {
+  return owe($, sid, o => Object.fromEntries(Object.entries(o).filter(([f, x]) => !feeds.includes(f) || x.at > since)))
+}
 // a feed's next sync: its last read (the state's, or a later one here) plus its interval. A feed with no interval
 // (a CLI from before #2578) goes by its premise's expiry
 // a sync by hand changes nothing about when the next one is due: the time it had is kept, and still holds when the
@@ -1169,14 +1205,18 @@ export async function loadFeeds($: Api, c: Ctx, face?: string) {
   list.sort((x, y) => nth(y.feed) - nth(x.feed))
   // read since it failed, by this session or another: its error is over
   const over = on.filter(x => { const f = FAILED.get(keyOf(at.face, x.feed)); return !!f && !!x.last_pull && Date.parse(x.last_pull) > f.at }).map(x => x.feed)
-  if (over.length) { for (const f of over) FAILED.delete(keyOf(at.face, f)); await writeKept($, failures, at).catch(() => undefined) }
+  if (over.length) {
+    for (const f of over) FAILED.delete(keyOf(at.face, f))
+    await writeKept($, failures, at).catch(() => undefined)
+    for (const f of over) await toldOver($, at, f).catch(() => undefined)
+  }
   const rows = (was: FeedRow[]): FeedRow[] => list.map(f => {
     const k = keyOf(at.face, f.feed)
     const had = was.find(x => x.feed === f.feed), old = had?.failed && over.includes(f.feed) ? { ...had, failed: false, note: '', status: 'done' as const } : had
     const conn = on.find(x => x.feed === f.feed)
     // the server says which feeds are connected: only a pull still running here, or a skip, outlives it
     const next = conn && !conn.disabled && conn.last_pull ? nextSync(nextAt(k, conn)) : undefined
-    const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'], goals: goalsOf(f.feed), next, goal: conn?.goal ?? null,
+    const m = { mode: modes[f.feed] ?? 'read', modes: f.modes ?? ['read'], goals: goalsOf(f.feed), next, goal: conn?.goal ?? null, linked: !!conn,
       // a connector's are known only once asked for (readAccounts): what was heard stays
       accounts: conn?.accounts && !conn.accounts.length && old?.accounts ? old.accounts : conn?.accounts ?? f.accounts?.map(x => ({ ...x, read: true })),
       at: conn && !conn.disabled ? nextAt(k, conn) : null,
@@ -1453,12 +1493,17 @@ async function useConnector($: Api, c: Ctx, server: string) {
   const at = await atFace($)
   const r = await hwai($, ['feed:connect', `connector:${server}`, '--face', at.face, '--window', '30d'])
   if (!r.ok) await syncFailed($, { at, feed: `connector:${server}`, step: 'connect', error: r.error, tries: 1 })
-  if (r.ok) await hwai($, ['feed:goals', `connector:${server}`, ['ask', 'settle', 'edit'][i]!])
+  // what agents may do through it is what this writes: until it is written, nothing reads it
+  let g: Hw = { ok: true, data: null, error: '' }
+  for (let n = 0; r.ok && n < 2 && (n === 0 || !g.ok); n++) g = await hwai($, ['feed:goals', `connector:${server}`, ['ask', 'settle', 'edit'][i]!])
+  if (!g.ok) await hwai($, ['feed:disable', `connector:${server}`, '--face', at.face])
   const ours = TAKES_OVER[server]
   if (r.ok && ours && a0.feeds.some(f => f.feed === ours && f.status !== 'new' && f.status !== 'skipped')) await disconnect($, c, ours)
   if (!r.ok) FIRST_SYNC.on = false
   await set($, { busy: null, error: r.ok ? null : /No feed called connector:/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to use a connector as a feed.' : r.error })
+  if (!g.ok) await set($, { error: `Its trust could not be saved, so it is switched off for now: ${g.error} Choose its trust, then ENABLE it.` })
   await loadFeeds($, c)
+  if (!g.ok) return
   if (!r.ok) return notHome($, first, (await read($, app)).error ?? r.error)
   void pull($, c, `connector:${server}`, at)
 }
@@ -1626,15 +1671,18 @@ export function draftText($: Api, ref: string) {
   })
   return 'loading' as const
 }
+const NO_ANSWER = /took longer than|time[d-]? ?out|no answer in time|could not reach|being sent already/i
 // SEND: the person presses it, and the draft goes now. A draft held on another machine is sent from that
 // machine: nothing in a goal can make any machine send it (a field an agent could write would be a send
 // with nobody there)
 // a draft goes out once: a second press while it is on its way does nothing, and once it has gone only what is left (marking
 // its step) is tried again
-const SENDS = new Map<string, 'going' | 'sent'>()
+// 'unsure': nothing came back in time, so it may have gone
+const SENDS = new Map<string, 'going' | 'sent' | 'unsure'>()
 export async function sendDraft($: Api, c: Ctx, sid: string, key: string, ref: string) {
   const had = SENDS.get(ref)
   if (had === 'going') return
+  if (had === 'unsure') { await set($, { error: 'It may have gone already. Look in your sent messages first; if it is not there, ask your agent for a new draft.' }); return }
   SENDS.set(ref, 'going')
   await set($, { busy: 'Sending…', error: null })
   const via = viaConnector(ref)
@@ -1648,8 +1696,11 @@ export async function sendDraft($: Api, c: Ctx, sid: string, key: string, ref: s
     else await set($, { error: 'It was sent, but its step could not be marked done. Press SEND again to mark it: it is not sent twice.' })
   } else if (/held on (\S+), not on this machine/.exec(r.error)) {
     await set($, { error: `This draft is on ${/held on (\S+),/.exec(r.error)![1]}: send it from 3rdI there.` })
+  } else if (NO_ANSWER.test(r.error)) {
+    SENDS.set(ref, 'unsure')
+    await set($, { error: 'No answer came back, so it may have been sent. Look in your sent messages before you send it again.' })
   } else await set($, { error: `Send: ${r.error}` })
-  if (!r.ok) SENDS.delete(ref)
+  if (!r.ok && SENDS.get(ref) !== 'unsure') SENDS.delete(ref)
   await set($, { busy: null })
   await reloadGoals($, c, sid)
 }
@@ -1836,7 +1887,7 @@ async function pull($: Api, c: Ctx, feed: string, at?: At) {
   const k = keyOf(at.face, feed)
   if (running.has(k)) return
   // a mode being chosen or signed in waits for nothing: the read comes after, on the next check
-  if (MODE_WAIT.has(feed) || (await read($, app)).modePick === feed) return
+  if (MODE_WAIT.has(feed) || (await read($, app)).modePick === feed && (await $.ui.panes()).some(p => p.id === '3rdi' && p.isShown)) return
   const flag = { stop: false }
   running.set(k, flag)
   try {
@@ -1861,9 +1912,9 @@ async function pull($: Api, c: Ctx, feed: string, at?: At) {
     // sorted here first, by this session's own model on the person's own plan; a CLI without --plan sorts itself
     const here = await sortHere($, c, { at, feed, flag, first })
     if (here !== 'unsupported') {
-      if (flag.stop) { await setFeed($, at, feed, { status: 'paused' }); return }
-      // a sorted feed goes on to the goal mapper below, as the CLI's own pull does
-      if (here === 'ok') { await feedDone($, feed, at); running.delete(k); void afterPulls($, c, at) }
+      // what was sent is there, PAUSE pressed meanwhile or not: it goes on to the goals
+      if (here === 'ok') await feedDone($, feed, at)
+      else if (flag.stop) await setFeed($, at, feed, { status: 'paused' })
       return
     }
     // a connector hwai has no reader for: an agent reads it through the connector, and the poll sees it finish
@@ -1871,17 +1922,19 @@ async function pull($: Api, c: Ctx, feed: string, at?: At) {
     // --stage keeps what is worth compiling for the person to answer; a CLI without it reports instead
     let code = await stream($, ['feed:pull', feed, '--face', at.face, '--stage'], onLine, flag)
     if (code !== 0 && !flag.stop) code = await stream($, ['feed:pull', feed, '--face', at.face], onLine, flag)
-    if (flag.stop) { await setFeed($, at, feed, { status: 'paused' }); return }
     if (code === 0) await feedDone($, feed, at)
+    else if (flag.stop) await setFeed($, at, feed, { status: 'paused' })
     else await syncFailed($, { at, feed, step: 'pull', error: 'The pull stopped. Sync to try again.', tries: 1 })
   } finally {
     running.delete(k)
     // a connector's reader goes on after this: it is held until that ends
     if (!CONNECTOR_READS.has(k)) await dropPull($, at, feed)
+    // however this one ended, it may have been the last the goals of the others waited for
+    void afterPulls($, c, at)
   }
-  void afterPulls($, c, at)
 }
-async function connect($: Api, c: Ctx, feed: string) {
+/** `again`: a feed they have already, whose sign-in ended. Its trust and its accounts stay as they were chosen */
+async function connect($: Api, c: Ctx, feed: string, again = false) {
   const id = await ensureState($, c)
   if (!id) return
   // a feed with a sign-in (Gmail) opens the browser and waits for it, up to the CLI's 5 minutes
@@ -1890,22 +1943,24 @@ async function connect($: Api, c: Ctx, feed: string) {
   const a0 = await read($, app)
   const trust = a0.addTrust ?? 'some', i = Math.max(0, TRUST.indexOf(trust as typeof TRUST[number]))
   const row = a0.feeds.find(x => x.feed === feed), multi = (row?.modes ?? []).length > 1
-  // when there was a choice, the accounts ticked are named: one added to the computer later is then not read by itself
+  // one that never got connected has nothing chosen to keep
+  const keep = again && !!row?.linked
+  // the accounts read are named, even the only one: one added to the computer later is then not read by itself
   const left = a0.addLeft?.feed === feed ? a0.addLeft.ids : []
-  const accts = (row?.accounts ?? []).length > 1 ? row!.accounts!.filter(x => !left.includes(x.id)).flatMap(x => ['--account', x.id]) : []
+  const accts = keep ? [] : (row?.accounts ?? []).filter(x => !left.includes(x.id)).flatMap(x => ['--account', x.id])
   const mode = multi ? ['read', 'drafts', 'full'][i]! : null
   const first = a0.stage < STAGES
   await toHome($, { addFeed: false, addPick: null, addTrust: null })
   // held while it connects: the check for a read that was cut off leaves it alone
   running.set(k, { stop: false })
-  const ask = () => hwai($, ['feed:connect', feed, '--face', at.face, '--window', '30d', ...(mode ? ['--mode', mode] : []), ...accts], 330_000)
+  const ask = () => hwai($, ['feed:connect', feed, '--face', at.face, '--window', '30d', ...(mode && !keep ? ['--mode', mode] : []), ...accts], 330_000)
   let r = await ask()
   // another session is reading it at this moment, and it takes no change until that is done: its turn is waited for
   for (let i = 0; i < 8 && !r.ok && HELD_NOW.test(r.error); i++) { await setFeed($, at, feed, { note: 'Another session is reading it. Waiting for it to finish.' }); await $.clock.sleep(15_000); r = await ask() }
   running.delete(k)
   if (r.ok) await set($, { addLeft: null })
   if (!r.ok && !/already connected/i.test(r.error)) { await syncFailed($, { at, feed, step: 'connect', error: r.error, tries: 1 }); return notHome($, first, r.error) }
-  await hwai($, ['feed:goals', feed, ['ask', 'settle', 'edit'][i]!])
+  if (!keep) await hwai($, ['feed:goals', feed, ['ask', 'settle', 'edit'][i]!])
   void pull($, c, feed, at)
 }
 async function disconnect($: Api, c: Ctx, feed: string) {
@@ -1963,19 +2018,20 @@ export async function afterPulls($: Api, c: Ctx, at?: At) {
   if (rows.some(reading)) { await unmark(); return }
   if (!rows.some(f => f.status === 'done')) { await unmark(); return }
   // nothing found by any feed: no goal writer to start
-  const news = rows.filter(f => f.status === 'done' && OWED.has(owedKey(at, f.feed)))
+  const owed = await owedOf($, sid).catch((): Owed => ({})), news = rows.filter(f => f.status === 'done' && owed[f.feed])
   if (!news.length) { await unmark(); return }
+  // another feed's end got here while that was read
+  if (mapping) { AGAIN.add(at.face); return }
   mapping = true
   // another session or tab is writing this state's goals. It may have begun before this evidence came, so the evidence
   // stays owed, and is looked at again in the background once that one is done
   if (!await takeLease($, leaseKey(sid)).catch(() => false)) { mapping = false; WAITING.add(at.face); await unmark(); return }
   // it has worked all of it in, in the meantime
   if (WAITING.delete(at.face) && (await loadGoals($, c, sid))?.done) {
-    for (const f of news) OWED.delete(owedKey(at, f.feed))
+    await paidUp($, sid, news.map(f => f.feed), Date.now())
     mapping = false; await dropLease($, leaseKey(sid)); await unmark(); return
   }
-  const feeds = news.map(f => [f.feed, OWED.get(owedKey(at, f.feed))!] as [string, number])
-  for (const [f] of feeds) OWED.delete(owedKey(at, f))
+  const feeds = news.map(f => [f.feed, owed[f.feed]!.n] as [string, number])
   try { await startWriter($, c, at, sid, news, feeds) }
   catch { await noWriter($, at, sid, feeds, 'The agent that maps your goals could not be started. Sync to try again.') }
 }
@@ -2018,8 +2074,8 @@ async function startWriter($: Api, c: Ctx, at: At, sid: string, news: FeedRow[],
 }
 // the goals were not written: said on each feed that brought something, which the next sync tries again
 async function writerFailed($: Api, at: At, feeds: [string, number][], error: string) {
-  for (const [feed, n] of feeds) {
-    OWED.set(owedKey(at, feed), n)
+  await stillOwed($, at.sid, feeds)
+  for (const [feed] of feeds) {
     await syncFailed($, { at, feed, step: 'goals', error, tries: 1 })
   }
 }
@@ -3245,26 +3301,36 @@ export async function syncNow($: Api, c: Ctx, feed: string) {
   const at = await atFace($), k = keyOf(at.face, feed)
   if (running.has(k)) return
   holdTime(k, rowsFor(await read($, app), at.face).find(f => f.feed === feed)?.at)
+  // its settings left open do not stand in the way of a sync asked for
+  if ((await read($, app)).modePick === feed) await set($, { modePick: null })
   const had = FAILED.get(k)
   await pull($, c, feed, at)
   const now = FAILED.get(k)
-  if (now) { FAILED.set(k, { ...now, at: had?.at ?? 0 }); await writeKept($, failures, at).catch(() => undefined) }
+  if (now) { FAILED.set(k, { ...now, from: had ? had.from ?? had.at : 0 }); await writeKept($, failures, at).catch(() => undefined) }
 }
 // what ↺ on Home syncs: every connected feed, but one being read, one switched off, and one whose sign-in has ended
 const canSync = (f: FeedRow) => ['done', 'connected', 'error', 'paused'].includes(f.status) && !NEEDS_CONNECT.test(f.note)
 // when a feed is read next by itself: at its time, and one that failed no sooner than its wait after
-const turnOf = (f: FeedRow, face = 'me') => { const x = FAILED.get(keyOf(face, f.feed)); return Math.max(f.due ? 0 : f.at ?? Infinity, x ? x.at + holdFor(x) : 0) }
+const turnOf = (f: FeedRow, face = 'me') => { const x = FAILED.get(keyOf(face, f.feed)); return Math.max(f.due ? 0 : f.at ?? Infinity, x ? (x.from ?? x.at) + holdFor(x) : 0) }
 // a read the connection cut off is due once its short wait is over, whatever its time
-const cutOff = (f: FeedRow, now: number, face = 'me') => { const x = FAILED.get(keyOf(face, f.feed)); return !!x?.drops && x.drops <= SOON.length && x.at + holdFor(x) <= now }
+const cutOff = (f: FeedRow, now: number, face = 'me') => { const x = FAILED.get(keyOf(face, f.feed)); return !!x?.drops && x.drops <= SOON.length && (x.from ?? x.at) + holdFor(x) <= now }
 export const isDue = (f: FeedRow, now = Date.now(), face = 'me') => ['done', 'connected', 'error'].includes(f.status) && !running.has(keyOf(face, f.feed)) && (cutOff(f, now, face) || f.status !== 'error' && turnOf(f, face) <= now)
 let DUE_AT = 0
 // with the pane open a sync starts when its time comes, not at the next five-minute look; the feeds are read again
 // first, as another session may have synced them. In the background it is ~me that syncs, whichever face is open
 async function startDue($: Api, c: Ctx) {
   const a = await read($, app), now = Date.now(), rows = rowsFor(a, 'me')
+  void againSoon($, c, a, now)
   if (a.stage < STAGES || !rows.some(f => isDue(f)) || now - DUE_AT < 60_000 && !rows.some(f => cutOff(f, now) && isDue(f))) return
   DUE_AT = now
   await loadFeeds($, c, 'me'); await pullDue($, c)
+}
+// a face that is not ~me is synced by hand, but a read the connection cut off is tried again there too, as its feed says
+async function againSoon($: Api, c: Ctx, a: App, now: number) {
+  for (const k of [...FAILED.keys()].filter(k => k.includes(' '))) {
+    const face = k.slice(0, k.indexOf(' ')), f = rowsFor(a, face).find(x => x.feed === feedIn(face, k))
+    if (f && cutOff(f, now, face) && isDue(f, now, face)) void pull($, c, f.feed, await atFace($, face))
+  }
 }
 async function pullDue($: Api, c: Ctx) {
   const at = await atFace($, 'me')
@@ -3535,9 +3601,10 @@ async function watchWriter($: Api, c: Ctx) {
   const face = m.mapFor?.face ?? shownFace(m), at = { face, sid }
   const ng = r && m.mapBase ? Math.max(0, r.goals.length - m.mapBase.goals) : 0, nq = r && m.mapBase ? Math.max(0, r.asks - m.mapBase.asks) : 0
   // one that left the list may have finished: what it wrote says so
-  const lost = !!m.mappingId && (live ? ['failed', 'killed'].includes(live.status) : !!r && !r.done && !ng && !nq)
+  const lost = !!m.mappingId && (live ? ['failed', 'killed'].includes(live.status) : !r || !r.done && !ng && !nq)
   if (lost && m.mapFor) await writerFailed($, at, m.mapFor.feeds, 'Your agent stopped before it wrote your goals. Sync to try again.')
-  else if (r && m.mapBase && m.mappingId) {
+  else if (sid && m.mapFor) await paidUp($, sid, m.mapFor.feeds.map(([f]) => f), m.mapFor.since)
+  if (!lost && r && m.mapBase && m.mappingId) {
     const said = ng || nq ? `${ng ? `${ng} goal${ng === 1 ? '' : 's'} proposed` : 'No new goal proposals'}${nq ? `, ${nq} blocked on you` : ''} last sync.` : 'No new goal proposals last sync.'
     const theirs = new Set(m.mapFor?.feeds.map(([f]) => f))
     for (const f of rowsFor(await read($, app), face).filter(x => brought(x) || theirs.has(x.feed))) await setFeed($, at, f.feed, { note: said, found: 0 })
@@ -3559,9 +3626,9 @@ async function stopWriter($: Api) {
   } finally { WATCHING = false }
   if (!a.mapFor) return
   await dropLease($, leaseKey(a.mapFor.sid))
-  for (const [feed, n] of a.mapFor.feeds) {
+  await stillOwed($, a.mapFor.sid, a.mapFor.feeds)
+  for (const [feed] of a.mapFor.feeds) {
     const at = { face: a.mapFor.face, sid: a.mapFor.sid }
-    OWED.set(owedKey(at, feed), n)
     await setFeed($, at, feed, { note: 'Stopped before your goals were written. Sync to try again.' })
   }
 }
@@ -3915,7 +3982,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         ? [...nextTxt, ...btn(`sync-${key}`, '↺ Sync', false, () => syncNow($, c, f.feed)), ...sp(2), ...talk]
         // an ended sign-in is mended by signing in again, not by syncing
         : NEEDS_CONNECT.test(f.note)
-        ? [...btn(`signin-${key}`, SIGNS_IN.has(f.feed) ? 'Sign in' : 'Connect', true, () => connect($, c, f.feed)), ...sp(2), ...talk]
+        ? [...btn(`signin-${key}`, SIGNS_IN.has(f.feed) ? 'Sign in' : 'Connect', true, () => connect($, c, f.feed, true)), ...sp(2), ...talk]
         : [...btn(`sync-${key}`, '↺ Sync', true, () => syncNow($, c, f.feed)), ...sp(2), ...talk]
     const busyNow = f.status === 'running' || f.status === 'paused'
     // ⚙︎ and what agents may do, in plain words

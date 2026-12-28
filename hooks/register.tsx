@@ -154,13 +154,13 @@ export async function connectorGuard($: Api, e: unknown): Promise<{ deny: string
   if (!m) return null
   const trust = await connectorTrust($, m[1]!)
   if (!trust || trust === 'full') return null
-  const said = m[2]!.toLowerCase().split(/[^a-z0-9]+/)
+  const said = m[2]!.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/)
   // only what is known to read, or to write a draft, passes: a name that says neither is a change
   const has = (words: string) => said.some(w => words.split(' ').includes(w))
   const looks = has('get list search read fetch find query lookup describe view download suggest authenticate authentication')
-  const changes = has('send forward reply post publish create update delete remove modify move archive trash label unlabel invite accept decline respond write edit upload share add apply restore duplicate cancel')
+  const changes = has('send forward reply post publish create update delete remove modify move archive trash label unlabel invite accept decline respond write edit upload share add apply restore duplicate cancel set replace mark close resolve run execute insert append merge rename schedule submit')
   if (looks && !changes) return null
-  if (has('draft drafts') && !has('send forward reply delete remove trash') && trust === 'some') return null
+  if (has('draft drafts') && !has('send forward reply delete remove trash schedule submit') && trust === 'some') return null
   // trust bounds what agents do on their own with what a feed shows: the readers and goal writers 3rdI starts.
   // Work the person asks for (this chat, or an agent it starts) is theirs to direct
   const by = (e as { agentId?: string }).agentId
