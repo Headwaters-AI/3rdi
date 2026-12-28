@@ -5,7 +5,8 @@ import type { App, Field, Screen, SignupForm } from '../types'
 
 import { inFaces, APP0 } from './app'
 import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
-import { checkUpdates, pending as updPending, setMeName } from './app'
+import { SETUP_TOOL, PLACES, isPlace } from './setup'
+import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
 import { chatOf, heard } from './chat'
 import { filmOpen, play as playFilm, stop as stopFilm } from './film'
@@ -154,12 +155,31 @@ async function connectorGuard($: Api, e: unknown): Promise<{ deny: string } | nu
     ? `The person trusts agents only to read ${m[1]} (TRUST NONE): propose what you would do, as a premise blocked on them.`
     : `The person trusts agents with ${m[1]} for drafts only (TRUST SOME): write a draft and leave it for them to send.` }
 }
+// the tool of the 3rdi-setup skill: what is left to set up, and a place in 3rdI opened for the person. Only for the
+// agent they are talking to: one at work elsewhere never moves their page
+let setupTool = ''
+export async function answerSetup($: Api, e: { agentId?: string }) {
+  if (e.agentId) return { deny: 'Only the agent in the chat with the person may use this.' }
+  if (!(await read($, me))) return { deny: 'Nobody is signed in to 3rdI here: they sign in with /3rdI.' }
+  const show = (e as { show?: unknown }).show
+  if (show === undefined) {
+    const steps = await readSetup($)
+    return steps ? { result: JSON.stringify({ steps, left: steps.filter(x => !x.done).map(x => x.id) }) } : { deny: 'The account could not be read just now. Try again in a moment.' }
+  }
+  if (!isPlace(show)) return { deny: `There is no such place. Use one of: ${Object.keys(PLACES).join(', ')}.` }
+  if (show !== 'home' && isFree(await read($, appAtom))) return { deny: 'This account has no plan or credits yet: JOIN, at the top of 3rdI, comes first.' }
+  await $.ui.open({ id: PANE, title: '3rdI', backgroundColor: GROUND })
+  await showPlace($, ctxOf(), show)
+  const p = PLACES[show]
+  return { result: `Shown: ${p.says}.${p.theirs ? ' Only the person can do this one: ask them to press it.' : ''}` }
+}
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // a second copy of 3rdI in the same session (a working copy beside the installed one) finds the name taken:
     // the other copy answers /3rdI, and this one still keeps its timers and band
     await $.command.register({ name: '3rdI', argumentHint: '[focus]', description: 'Open 3rdI: your map of goals (focus: make this a 3rdI session)' })
       .catch(() => undefined)
+    setupTool = (await $.tool.register(SETUP_TOOL).catch(() => null))?.tool ?? ''
     await clearStale($).catch(() => undefined)
     await loadAlerts($).catch(() => undefined)
     await loadFacesFilter($).catch(() => undefined)
@@ -201,7 +221,7 @@ export const register: Register = on => {
 
   // /3rdi, typed in lower case, runs /3rdI: a command holds one spelling, matched by its exact case
   // the session in use: alerts stay quiet (noteActive)
-  on('tool.call', async ($, e, next) => { noteActive(); return (await connectorGuard($, e)) ?? next(e) })
+  on('tool.call', async ($, e, next) => { noteActive(); return (e.tool === setupTool ? await answerSetup($, e) : await connectorGuard($, e)) ?? next(e) })
   // sending a draft and choosing what agents may do with a feed are the person's: an agent's own call is refused
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const cmd = e.command ?? ''
@@ -517,7 +537,7 @@ export const register: Register = on => {
     const writing = !!HELD && rows < HELD.rows && !!(await $.prompt.read().catch(() => null))?.text
     HELD = heldRows(HELD, size, rows, writing)
     const began = performance.now()
-    const page = await drawApp($, ctxOf(logout, focusTo, async () => { await $.ui.focus({ requestId: PANE, key: REST }).catch(() => undefined) }), cols, who, await read($, anim), rows, Date.now(), HELD.rows)
+    const page = lightUp(await drawApp($, ctxOf(logout, focusTo, async () => { await $.ui.focus({ requestId: PANE, key: REST }).catch(() => undefined) }), cols, who, await read($, anim), rows, Date.now(), HELD.rows), (await read($, appAtom)).lit, await read($, anim), unlight($))
     void fitEditor($, page.length, rows).catch(() => undefined)
     const tree = drawn('page-app', page)
     drew(began)

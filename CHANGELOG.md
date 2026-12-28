@@ -2,6 +2,15 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.24.0
+
+Your agent sets 3rdI up with you, once you have a plan.
+
+- The first time you pay, WELCOME! stands at the top of Home. CHAT hands your agent the set-up: it takes you through your ~me face one step at a time, and does the steps you ask it to.
+- Your agent can show you where things are: it opens the page in 3rdI and lights the button there, with its ghost beside it. It never presses it for you.
+- My Account says how much of the set-up is done, with FINISH SET-UP, until nothing is left.
+- When a TASK is offered on Home, the part of the map it would work on goes to and fro in the task's color.
+
 ## 0.23.3
 
 - My Account has tabs under your plan: USAGE, LINKS, CREDITS and SETTINGS.
