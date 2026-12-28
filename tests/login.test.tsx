@@ -132,16 +132,10 @@ test('sign up: the form asks for a username, an email and a password, and back r
   expect(await until(/BUILT BY HEADWATERS/)).toBeTruthy()
   // no JOIN before the first goal is on the map
   expect(await has('join')).toBe(false)
-  // the plans are on the account page all along: the payment page, and the account knows by itself once it is paid
+  // My Account opens, to log out or see to a card; nothing on it leads past the first feed and the first goal
   await ui.press({ key: 'account' })
-  await ui.press({ key: 'change-plan' })
-  expect(await ui.find({ type: 'Text', text: /JOIN HEADWATERS/ })).toBeTruthy()
-  await ui.press({ key: 'plan-pro' })
-  expect(calls.some(c => c[1] === 'account:activate' && c.includes('pro'))).toBe(true)
-  await until(/Waiting for your payment/)
-  await ui.press({ key: 'pay-back' })
-  expect(await ui.find({ type: 'Text', text: /CHOOSE A PLAN/ })).toBeTruthy()
-  await ui.press({ key: 'close-join' })
+  expect([await has('logout'), await has('change-plan'), await has('setup-chat')]).toEqual([true, false, false])
+  await ui.press({ key: 'close-account' })
   expect(await ui.find({ type: 'Text', text: /BUILT BY HEADWATERS/ })).toBeTruthy()
   // a feed chosen: its trust, then Home, where it is read
   await ui.press({ key: 'use-imessage' })

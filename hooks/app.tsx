@@ -65,6 +65,11 @@ const FEEDS_GOAL = 'all feeds up to date'
 // The way in has two steps before Home: about you, and a first feed. Which one an account is on is read from what
 // it holds (a goal or a feed: neither step is left), so any computer signed in to it opens on the same one
 const STAGES = 2
+/** has the account a feed, and a goal on its map? Until it has, 3rdI is the way in and nothing else: every page, button
+ *  and tool that leads anywhere further asks here. The step (a.stage) is past STAGES once the account itself says so */
+export const started = (a: App): boolean => a.stage > STAGES || a.stage === STAGES && !!a.faces.find(f => f.alias === 'me')?.goals.some(y => !y.proposed)
+/** Home is all there is: before the way in is over, and for an account that has never paid */
+const onlyHome = (a: App): boolean => isFree(a) || !started(a)
 // before #2840 set-up was kept as a goal in ~me's state: never shown, and deleted where one is still found
 const SETUP_GOAL = '3rdI set-up is finished'
 const SETUP_STEPS = ['set-up: about you is filled in', 'set-up: a feed is connected', 'set-up: the goals are looked over', 'set-up: every source text is compiled or deleted']
@@ -81,9 +86,9 @@ export async function resetApp($: Api) { FREE_AT = 0; FIRST_SYNC.on = false; awa
 // ABOUT's film closes when the page changes
 function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, inFaces({ ...a, ...f, ...(f.page && f.page !== a.page ? { film: false } : {}) }), f)) }
 // a face opened from Home, by any way (its map, a feed, what blocks), is in FACES: the menu says so, and closing it lands there
-export const inFaces = (a: App): App => a.openFace && homeView(a) === 'home' && !isFree(a) ? { ...a, filter: 'faces' } : a
+export const inFaces = (a: App): App => a.openFace && homeView(a) === 'home' && !onlyHome(a) ? { ...a, filter: 'faces' } : a
 // whatever brings the person back to Home, its feeds are as they first were: ADD FEED, ... and a feed's box closed
-const onHome = (a: App) => a.page === 'home' && !a.open && !a.openFace && !a.newFace && !a.search && (isFree(a) || homeView(a) === 'home')
+const onHome = (a: App) => a.page === 'home' && !a.open && !a.openFace && !a.newFace && !a.search && (onlyHome(a) || homeView(a) === 'home')
 const homeAnew = (was: App, now: App, f: Partial<App>): App => onHome(now) && (!onHome(was) || f.filter === 'home')
   ? { ...now, addFeed: false, addPick: null, addTrust: null, addFilter: '', homeFeed: null, homeFeeds: false, modePick: null } : now
 async function setupStage($: Api, c: Ctx): Promise<number | null> {
@@ -93,7 +98,8 @@ async function setupStage($: Api, c: Ctx): Promise<number | null> {
   if (!items) return null
   if (items.some(x => x.type === 'premise' && x.key === SETUP_GOAL))
     void (async () => { for (const k of [...SETUP_STEPS, SETUP_GOAL]) await hwai($, ['state:delete', k, '--state-id', sid]) })().catch(() => undefined)
-  if (goalsOf(sid, items).length || items.some(x => x.type === 'premise' && /^the .+ feed is up to date$/.test(x.key))) return STAGES
+  // a folder is not a feed: with one alone, the first feed is still to be chosen
+  if (items.some(x => x.type === 'premise' && /^the (?!Files ).+ feed is up to date$/.test(x.key))) return goalsOf(sid, items).some(y => !y.proposed) ? STAGES + 1 : STAGES
   const ab = (await read($, app)).about
   return ab.name.trim() && ab.age.trim() && ab.gender.trim() ? 1 : 0
 }
@@ -1233,8 +1239,9 @@ async function useConnector($: Api, c: Ctx, server: string) {
 // reader that ended, the goal agent not yet started) nothing is marked as running, and Home is still waiting
 export const FIRST_SYNC = { on: false }
 async function toHome($: Api, f: Partial<App> = {}) {
-  if ((await read($, app)).page === 'feeds') FIRST_SYNC.on = true
-  await set($, { ...f, ...((await read($, app)).page === 'feeds' ? { page: 'home', filter: 'home', stage: STAGES } : {}) })
+  const first = (await read($, app)).stage < STAGES
+  if (first) FIRST_SYNC.on = true
+  await set($, { ...f, ...(first ? { page: 'home', filter: 'home', stage: STAGES } : {}) })
 }
 // GITHUB in ADD FEED: the person's repositories, to pick from (any public one can be typed)
 async function openGithub($: Api, pick: string | null = null) {
@@ -3092,6 +3099,8 @@ export async function poll($: Api, c: Ctx) {
 async function look($: Api, c: Ctx) {
   {
     const x = await read($, app), want = pageFor(x)
+    // the first goal is there: from now on the way in is over, whatever a later read of the map finds
+    if (x.stage === STAGES && started(x)) await set($, { stage: STAGES + 1 })
     if (x.page !== want) {
       await set($, { page: want })
       if (want === 'feeds') { void loadFeeds($, c); void openChooser($) }
@@ -3203,7 +3212,8 @@ const PRICES: [string, string][] = [['Compile faces', '$16/M TOK source texts'],
 const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 // set-up never goes back a step: a set-up page shows the step reached. Drawing only reads, so draw shows
 // that page and the next poll stores it (and loads what it needs)
-const pageFor = (x: App): App['page'] => SETUP_PAGES.includes(x.page) ? (x.stage >= STAGES ? 'home' : SETUP_PAGES[x.stage]!) : ['account', 'join'].includes(x.page) ? x.page : 'home'
+// whatever page was asked for: only My Account opens before the first feed is there, and JOIN waits for the first goal
+export const pageFor = (x: App): App['page'] => x.page === 'account' ? 'account' : x.stage < STAGES ? SETUP_PAGES[x.stage]! : x.page === 'join' && started(x) ? 'join' : 'home'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
 export const AT_BOTTOM: { id: string | null } = { id: null }
 const ABOUT = '⏵ ABOUT'
@@ -3231,7 +3241,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const a1 = a0.page === pageFor(a0) ? a0 : { ...a0, page: pageFor(a0) }
   // before joining there is Home and nothing behind it: whatever asked for a face, a goal's page, a team, a list or
   // a search, Home is what is drawn
-  const a: App = isFree(a1) && a1.stage >= STAGES ? { ...a1, filter: 'home', openFace: null, openTeam: null, open: null, openSource: null, newPick: null, newFace: false, search: null, selected: null } : a1
+  const a: App = onlyHome(a1) ? { ...a1, filter: 'home', openFace: null, openTeam: null, open: null, openSource: null, newPick: null, newFace: false, search: null, selected: null } : a1
   LEAVE = a.editing ? async () => { await set($, { editing: null }) } : null
   // the width the sections draw at: a face board narrows it while it draws inside itself
   let C = Math.min(cols, 110)
@@ -3248,13 +3258,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // MY ACCOUNT ✕: says what is open, and closes it
     ? xBtn('close-account', async () => { await go(a.prev ?? (a.stage >= STAGES ? 'home' : SETUP_PAGES[a.stage]!))() }).map(x => ({ ...x, t: ' My Account ✕ ', name: 'Close my account' }))
     : btn('account', `@${who ?? '…'}`, false, async () => { await set($, { prev: a.page, accountTab: null }); await go('account')() }, `Account @${who ?? ''}`, true)
-  const setupDone = a.stage >= STAGES, free = isFree(a)
+  const setupDone = a.stage >= STAGES, free = isFree(a), only = onlyHome(a)
   const joinBtn: Row = a.page === 'join' ? xBtn('close-join', () => leaveJoin($, c), K.faceText, K.face).map(x => ({ ...x, t: ' JOIN ✕ ', name: 'Close, and carry on for free' }))
     : btn('join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)
   // dim beside JOIN; on JOIN's own page it is in the page, bright
   const aboutBtn: Row = (a.page === 'join' ? btn('about-film', ABOUT, false, () => set($, { film: true }), undefined, false, K.ink, K.wait) : muted('about-film', ABOUT, () => set($, { film: !a.film })))
   // JOIN, and ABOUT beside it, wait for the first goal on the map: until then there is nothing yet to join for
-  const begunMap = a.page === 'join' || !!a.faces.find(f => f.alias === 'me')?.goals.some(y => !y.proposed)
+  const begunMap = started(a) && (a.stage === STAGES || a.page === 'join' || !!a.faces.find(f => f.alias === 'me')?.goals.some(y => !y.proposed))
   // choosing the first feed, BACK beside HOME is the one way back: from a feed to the list, from the list to who you are
   const firstBack: Row = setupDone || a.page !== 'feeds' ? [] : [...sp(1), ...muted('first-back', '← Back', async () => {
     if (a.busy) return
@@ -3272,7 +3282,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       await set($, { filter: 'faces', page: 'home', open: null, openFace: null, openSource: null, newPick: null, newFace: false, search: null, propsOpen: [...new Set([...(a.propsOpen ?? []), 'me'])] })
     }, `${n} proposal${n === 1 ? '' : 's'} for ~me`, false, K.ink, K.wait), ...sp(1)]
   }
-  const top: Row = free || !setupDone
+  const top: Row = only
     // before joining there is one place to be, with no FACES or TEAMS to go to: it carries 3rdI's name, and is the way back to it
     ? right([...sp(1), ...(atHome || !setupDone ? g(' ∴ 3rdI', K.bright, true) : link('back-home', ' ∴ 3rdI ', K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)), ...firstBack],
       a.page === 'join' ? [...joinBtn, ...sp(1)] : [...(free && begunMap ? [...aboutBtn, ...sp(1), ...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
@@ -3324,7 +3334,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       K.line, g(' UPDATE ', K.bright, true), close))
   }
   // paid for the first time: what the plan opens, and the agent that sets it up. Until CHAT or the ✕ is pressed
-  if (a.welcome && atHome && homeView(a) === 'home' && !free && setupDone) {
+  if (a.welcome && atHome && homeView(a) === 'home' && !only) {
     const inner = panelW(C, 'screen') - 2
     const bs = [...btn('welcome-chat', `${AGENT} Chat`, false, async () => { if (await askSetup($)) await welcomed($) }, 'Chat', false, K.ink, K.wait), ...sp(1), ...xBtn('welcome-close', () => welcomed($))]
     out.push([], ...panel(C, 'screen', [pbtns(g(' WELCOME!', K.wait, true), bs, inner), [],
@@ -3376,7 +3386,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     [...(i ? sp(2) : [...link(k, '✕', K.alert, clear, true), ...sp(1)]), ...(i ? g(l, K.alert) : [...g('ERROR:', K.alert, true), ...g(l.slice(6), K.alert)])])
   // what the server holds back from an account that has never paid says how to lift it: JOIN is beside it
   const errRows = (w: number, k = 'clear-error'): Row[] => a.error ? [...errLines(a.error, w, k, () => set($, { error: null })),
-    ...(/choose a plan to lift this/i.test(a.error) ? [[...sp(2), ...btn('error-join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)]] : [])] : []
+    ...(started(a) && /choose a plan to lift this/i.test(a.error) ? [[...sp(2), ...btn('error-join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)]] : [])] : []
   // a box that shows the error (`working`) takes it: the page does not show it again
   let errInBox = false
   const err = () => { if (errInBox) return; for (const r of errRows(C - 8)) out.push([...sp(3), ...r]) }
@@ -3725,7 +3735,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // a press on Home's map: the goal's page with that step picked; before joining, what that page would put in the chat
   const pressMap = (y: GoalInfo, n: string) => {
     const p = n === y.number ? undefined : y.nodes.find(q => q.number === n), ws = y.waits.filter(w => w.on === n)
-    return !free ? showGoal(y, p?.number) : () => !p ? talkGoal(y) : ws.length && !locked(y) ? unblockDraft($, y, ws) : talkStep(y, p)
+    return !only ? showGoal(y, p?.number) : () => !p ? talkGoal(y) : ws.length && !locked(y) ? unblockDraft($, y, ws) : talkStep(y, p)
   }
   const viewGoal = async (x: GoalInfo) => {
     if (!viewKnows(x.state)) await loadGoals($, c, x.state)
@@ -3825,7 +3835,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const add = async () => { await set($, { homeFeed: null }); await (a.addFeed ? set($, shut) : openChooser($)) }
     // a feed opens on ~me's FEEDS, its N NEW closed and the feed's own settings open; before joining, its own box opens right here
     const toFeed = (f: string) => async () => {
-      if (free) return set($, { ...shut, homeFeed: a.homeFeed === f ? null : f })
+      if (only) return set($, { ...shut, homeFeed: a.homeFeed === f ? null : f })
       await openFaceAt($, c, 'me'); const o = (await read($, app)).propsOpen ?? []
       // Home's feeds are ~me's own: there at once, while they are read again
       await set($, { faceTab: 'feeds', modePick: f, feeds: a.feeds, feedsLoaded: a.feedsLoaded, propsOpen: [...new Set([...o, shutKey('feeds', 'me')])] })
@@ -3855,7 +3865,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const adds = live.length || !on.length && !waiting ? [quiet('home-add-feed', 'Add feed', 'Add a feed', add)] : []
     // one that syncs breathes in the colour of its rain; so does ... for one behind it
     const wetBtn = (r: Row): Row => { const k = breath(now); return r.map(x => ({ ...x, fg: mix(K.text, '#ffffff', k), bg: mix(K.field, WET, 0.12 + 0.3 * k) })) }
-    const raw = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), free ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
+    const raw = on.map(f => quiet(`home-feed-${f.feed}`, f.title.toUpperCase(), only ? f.title : `${f.title}, on your FEEDS tab`, toFeed(f.feed)))
     // one that could not be read is in the colour of errors, and so is ... for one behind it: pressed, it says why
     const bad = (f: FeedRow) => f.status === 'error' || !!f.failed, badBtn = (r: Row): Row => r.map(x => ({ ...x, fg: K.alert }))
     const feeds = raw.map((r, i) => syncs.has(on[i]!.feed) ? wetBtn(r) : bad(on[i]!) ? badBtn(r) : r)
@@ -3887,7 +3897,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // ADD FEED's box takes the feeds' whole place, until it is closed; before joining, a feed's own box opens under them
     if (!a.addFeed) out.push(...rows.flatMap((r): Row[] => [[], r]))
     const drop = a.addFeed ? [[], ...chooser(), []]
-      : free && a.homeFeed ? on.filter(f => f.feed === a.homeFeed).flatMap(f => [[], ...feedBox(f)]) : []
+      : only && a.homeFeed ? on.filter(f => f.feed === a.homeFeed).flatMap(f => [[], ...feedBox(f)]) : []
     const over0 = a.addFeed || a.homeFeeds ? base : out.length + 1      // the map keeps its size, whatever is open above it
     out.push(...drop)
     // what waits: one entry, whole, which stays until it is answered. A step cleared stays off until it changes
@@ -5396,7 +5406,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const plan = sub.plan === 'connect' || sub.plan === 'pro' ? planOf(sub.plan) : undefined, direct = !plan && (sub.plan ?? 'free') === 'free'
     const W = C - 6
     // while some of ~me's set-up is left, the way back into it stands beside LOG OUT
-    const setUp: Row = d.setup?.some(x => !x.done) ? [...btn('setup-chat', `${AGENT} Finish set-up`, true, async () => { if (await askSetup($)) await welcomed($) }, 'Finish set-up'), ...sp(2)] : []
+    const setUp: Row = started(a) && d.setup?.some(x => !x.done) ? [...btn('setup-chat', `${AGENT} Finish set-up`, true, async () => { if (await askSetup($)) await welcomed($) }, 'Finish set-up'), ...sp(2)] : []
     out.push([], right([...sp(3), ...g(`@${who ?? ''}`, K.bright, true), ...sp(3), ...g(a.about.name, K.text)], [...setUp, ...muted('logout', 'Log out', async () => { await set($, { confirmLogout: true }) }), ...sp(3)], C))
     // Log out asks first: 3rdI signs in and out as hwai does, so it signs this computer out of hwai everywhere
     if (a.confirmLogout) {
@@ -5424,7 +5434,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       wrap(text, Math.max(20, C - 6 - (b.length ? width(b) + 2 : 0))).map((l, i) => right([...sp(3), ...g(l, fg)], i || !b.length ? [] : [...b, ...sp(3)], C))
     const pr: Row[] = direct ? [
       g(' DIRECT', K.bright, true).concat(g('   pay as you go from your API credits', K.dim)), [],
-      ...gives(free ? '1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.' : 'No monthly plan. Link ChatGPT with Connect or Pro.', btn('change-plan', 'Upgrade plan', false, () => goJoin($))),
+      ...gives(free ? '1 face, 1 state and 1 working goal, until you add $5 of credits or choose a plan.' : 'No monthly plan. Link ChatGPT with Connect or Pro.', started(a) ? btn('change-plan', 'Upgrade plan', false, () => goJoin($)) : []),
     ] : [
       right([...g(` ${String(sub.plan ?? '').toUpperCase()}`, K.bright, true), ...g(`   ${plan ? `${plan.price} / month · ` : ''}plan ${sub.cancel_at_period_end ? 'ends' : String(sub.status ?? '').replace(/_/g, ' ')}`, K.dim)],
         g(`${sub.cancel_at_period_end ? 'ends' : 'renews'} ${day(sub.current_period_end)} `, K.dim), PW), [],

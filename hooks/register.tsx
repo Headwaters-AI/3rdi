@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 import type { App, Field, Screen, SignupForm } from '../types'
 
-import { inFaces, APP0, levelsAt, stream, halt, type Halt, copyUrl, openUrl } from './app'
+import { inFaces, APP0, levelsAt, started, stream, halt, type Halt, copyUrl, openUrl } from './app'
 import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
 import { SETUP_TOOL, PLACES, isPlace } from './setup'
 import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending as updPending, setMeName } from './app'
@@ -165,6 +165,8 @@ export async function answerSetup($: Api, e: { agentId?: string }) {
   if (e.agentId) return { deny: 'Only the agent in the chat with the person may use this.' }
   if (!(await read($, me))) return { deny: 'Nobody is signed in to 3rdI here: they sign in with /3rdI.' }
   const show = (e as { show?: unknown }).show
+  // the way in comes first: a tool must never carry them past it
+  if (!started(await read($, appAtom))) return { deny: 'They are still on their first steps in 3rdI: a first feed, then a first goal on the map. The set-up comes after. Ask them to open /3rdI and finish what it shows, and stop here.' }
   if (show === undefined) {
     const steps = await readSetup($)
     return steps ? { result: JSON.stringify({ steps, left: steps.filter(x => !x.done).map(x => x.id) }) } : { deny: 'The account could not be read just now. Try again in a moment.' }
