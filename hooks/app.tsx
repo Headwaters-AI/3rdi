@@ -3622,9 +3622,9 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const fly = FLIGHT, low: Row[] = fly ? held0(fly) : low0
     if (!fly) LOW = low0
 
-    // the map takes what is left
+    // the map takes what is left: what stands under it ends on the pane's last row
     // (with no goal there is no map: the first goals need only the room they take)
-    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - (live.length ? 3 : 2)), W = C
+    const H = Math.max(live.length || !firsts.length ? 12 : 1, paneRows - over0 - low.length - 2), W = C
     const goals = [...live].sort((p, q) => parseInt(p.number, 10) - parseInt(q.number, 10) || p.key.localeCompare(q.key)), makers: (Spot & { i: number })[] = []
     const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, H, z0)
     if (!goals.length) {

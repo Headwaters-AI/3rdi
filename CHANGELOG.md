@@ -5,6 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.20.4
 
 - UNBLOCK says who or what it needs beside its name, not on a row of its own.
+- Home's box stands on the pane's last row, and the map has one row more.
 
 ## 0.20.3
 

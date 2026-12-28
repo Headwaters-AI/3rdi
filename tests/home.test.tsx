@@ -511,3 +511,12 @@ test('UNBLOCK says what it costs and who it needs beside its name, on the same r
   const long = await see({ needs: 'the insurer, the landlord and the whole of the bakery' }, 62)
   expect([long[0]!.includes('…') && long[0]!.includes(' CLEAR ') && long[0]!.includes(' ᗣ UNBLOCK '), Math.max(...long.map(l => [...l].length)) <= 62]).toEqual([true, true])
 })
+
+test('Home fills the pane to its last row and no further, whatever stands under the map', async () => {
+  const none = { changes: { fs_h: [] }, next: { fs_h: { picks: [], order: [] } } }, onMap = [face(goalsOf('fs_h', items.slice(0, -1)))]
+  for (const [cols, h] of [[108, 48], [108, 40], [80, 44]] as const) for (const o of [{}, { ...none, faces: onMap }, { ...none, faces: onMap, feeds: [feed('Gmail', { status: 'error', note: 'Its sign-in has ended.' })] }, { ...none, faces: [face([])], mapping: true }]) {
+    const ls = flat(await rowsOf(at(o), cols, h)).split('\n')
+    // before the first goal nothing stands under the clouds
+    expect([ls.length, 'mapping' in o || ls[h - 1]!.trim() !== '']).toEqual([h, true])
+  }
+})
