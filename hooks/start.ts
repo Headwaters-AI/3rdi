@@ -6,7 +6,7 @@ import { cellsOf, freeSlot, GONE_MS, GROUND, GROWN_MS, roomFor, xOf, type Bed } 
 import type { Entry } from './hopper'
 import { air, isAir } from './sky'
 import { BITE_MS, breath, flightMs, mix, rainFrom, raining, stepsOf, typed, wayTo, WET, wetAir, wetCells, type Bite, type Spot } from './weather'
-import { AGENT, atWork, btn, evenly, g, K, muted, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
+import { AGENT, atWork, btn, evenly, g, K, muted, pad, TASKS, taskColor, width, type Row, type Sg } from './app'
 
 const sp = (n: number): Row => (n > 0 ? [{ t: ' '.repeat(n) }] : [])
 export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floor((n - width(r)) / 2)); return pad([...sp(l), ...r], n) }
@@ -77,7 +77,7 @@ export const formAt = (w: number, h: number, round: number, phase: Phase, tick?:
 export const airRow = (x: number, y: number, n: number, quiet = false): Row => air(x, y, n, quiet).map(z => ({ t: z.text, fg: z.color }))
 /** the clouds with no map in them yet, and what is said in the middle of them */
 export const emptySky = (w: number, h: number, text = '', sky = (y: number): Row => airRow(0, y, w)): Row[] => {
-  const rows = Array.from({ length: h }, (_, y) => sky(y)), ls = text ? wrap(text, Math.min(64, w - 18)) : []
+  const rows = Array.from({ length: h }, (_, y) => sky(y)), ls = text ? evenly(text, Math.min(64, w - 18)) : []
   if (!ls.length) return rows
   const bw = Math.max(...ls.map(l => [...l].length)) + 6, box = [sp(bw), ...ls.map(l => mid(g(l, K.bright), bw)), sp(bw)]
   return over(rows, box, Math.floor((w - bw) / 2), Math.max(0, Math.floor((h - box.length) / 2)), w)
@@ -323,13 +323,11 @@ export const over = (rows: Row[], box: Row[], x: number, y: number, w: number): 
 /** the yellow double-lined box set-up happens in: a title, what it asks, its one button, and at the top right
  * `close`, where it can be left */
 export const askBox = (title: string, body: Row[], w: number, close: Row = []): Row[] => {
-  // as few lines as the title fits on, evenly long
-  const inner = w - 2, n = wrap(title, inner - 8).length
-  let k = 12; while (wrap(title, k).length > n) k++
+  const inner = w - 2
   const line = (r: Row): Row => [...g('║', K.wait, false, K.bg), ...pad(r, inner).map(s => s.input ? s : { ...s, bg: s.bg ?? K.bg }), ...g('║', K.wait, false, K.bg)]
   const edge = (a: string, z: string): Row => g(`${a}${'═'.repeat(inner)}${z}`, K.wait, false, K.bg)
   const top: Row = close.length ? [...g(`╔${'═'.repeat(inner - 1 - width(close))}`, K.wait, false, K.bg), ...close, ...g('═╗', K.wait, false, K.bg)] : edge('╔', '╗')
-  return [top, line([]), ...wrap(title, k).map(l => line(mid(g(l, K.white, true), inner))), line([]), ...body.map(line), line([]), edge('╚', '╝')]
+  return [top, line([]), ...evenly(title, inner - 8, 12).map(l => line(mid(g(l, K.white, true), inner))), line([]), ...body.map(line), line([]), edge('╚', '╝')]
 }
 export const TAGLINE = ['Give your agents', 'causal reasoning, taste, judgment.', 'You set the goals.']
 /** the lines under the first screen's map: the tagline, a message, the buttons, and the space around them */
