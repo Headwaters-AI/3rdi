@@ -77,7 +77,7 @@ export const formAt = (w: number, h: number, round: number, phase: Phase, tick?:
 export const airRow = (x: number, y: number, n: number, quiet = false): Row => air(x, y, n, quiet).map(z => ({ t: z.text, fg: z.color }))
 /** the clouds with no map in them yet, and what is said in the middle of them */
 export const emptySky = (w: number, h: number, text = '', sky = (y: number): Row => airRow(0, y, w)): Row[] => {
-  const rows = Array.from({ length: h }, (_, y) => sky(y)), ls = text ? wrap(text, Math.min(72, w - 10)) : []
+  const rows = Array.from({ length: h }, (_, y) => sky(y)), ls = text ? wrap(text, Math.min(64, w - 18)) : []
   if (!ls.length) return rows
   const bw = Math.max(...ls.map(l => [...l].length)) + 6, box = [sp(bw), ...ls.map(l => mid(g(l, K.bright), bw)), sp(bw)]
   return over(rows, box, Math.floor((w - bw) / 2), Math.max(0, Math.floor((h - box.length) / 2)), w)

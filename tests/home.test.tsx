@@ -1,7 +1,7 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
 import { clearGarden } from '../hooks/flowers'
-import { evenly, NEWEST, READING, wrap, heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
+import { evenly, NEWEST, READING, wrap, heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, FIRST_SYNC, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -132,6 +132,22 @@ test('nothing waits: only the map; and before any goal, the person\'s own first 
   expect(quiet.includes('The bakery on') && !quiet.includes(' SKIP ') && !quiet.includes(' MORE ')).toBe(true)
   const none = await page(at({ next: {}, changes: {}, feeds: [], faces: [{ ...face([]), stateId: null }] }))
   expect(none.includes('What do you want to be true?') && none.includes('No feed yet') && !none.includes('will appear here')).toBe(true)
+})
+test('from CONNECT until the goals are there Home waits: a goal of your own is asked for only after', async () => {
+  const none = { next: {}, changes: {}, faces: [{ ...face([]), stateId: null }], free: true }, ask = 'What do you want to be true?'
+  const gm = (o: any) => [{ ...feed('Gmail'), ...o }], has = async (o: any) => { const t = await page(at({ ...none, ...o })); return [t.includes(ask), t] as const }
+  try {
+    FIRST_SYNC.on = true
+    // the feed is being connected; it is connected and not read yet; it was read and the goal agent is not started yet
+    for (const o of [{ feeds: [], busy: 'Connecting…' }, { feeds: [] }, { feeds: gm({ status: 'done' }) }]) {
+      const [asked, t] = await has(o)
+      expect([asked, t.includes('No feed yet'), t.includes('ADD FEED'), t.includes('Your agent is reading')]).toEqual([false, false, false, true])
+    }
+    // it could not be read: nothing to wait for
+    expect((await has({ feeds: gm({ status: 'error', note: 'x' }) }))[0]).toBe(true)
+    FIRST_SYNC.on = false
+    expect((await has({ feeds: gm({ status: 'done' }), rejected: 3 }))[0]).toBe(true)
+  } finally { FIRST_SYNC.on = false }
 })
 test('the first sync: the center says what was found, while reading and while the goals are made', async () => {
   const none = { next: {}, changes: {}, faces: [{ ...face([]), stateId: null }] }, gm = (o: any) => [{ ...feed('Gmail'), ...o }]
