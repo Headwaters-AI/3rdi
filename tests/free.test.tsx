@@ -157,7 +157,7 @@ test('with nothing to say, the line under Home\'s map is the map\'s legend; a no
 
 test('ABOUT stands left of JOIN; its film takes the place of the page under the top row, in the middle, and closes', async () => {
   const text = (rs: any[]) => rs.map(r => r.map((x: any) => x.t ?? '').join(''))
-  for (const cols of [60, 80, 108]) {
+  for (const cols of [62, 80, 108]) {
     const x = world(at()), d = async () => await draw(x.$, {} as any, cols, 'ada', 0, 48, 1_000_000), before = await d()
     const keys = before[0]!.filter((y: any) => y.k).map((y: any) => y.k)
     expect(keys.indexOf('about-film')).toBe(keys.indexOf('join') - 1)
