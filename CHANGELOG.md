@@ -6,7 +6,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 - UNBLOCK says who or what it needs beside its name, not on a row of its own.
 - Home's box stands on the pane's last row, and the map has one row more.
-- The goal on the first screen is called "Your goal here", and a line under it says what is happening as the ghosts work.
+- The goal on the first screen is called "Your goal here", and its name gives way to what is happening as the ghosts work.
 
 ## 0.20.3
 

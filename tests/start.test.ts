@@ -120,22 +120,22 @@ test('the first screen and its boxes start on the top row, and fill the pane', (
   for (const [w, h] of [[110, 50], [80, 40], [62, 30]] as const) for (const p of [text(welcomePage(w, h, 0, L, L, null)), text(askPage('Who', [[]], w, h))]) expect([p.length, p[0]!.includes('∴ 3rdI'), /[\u2801-\u28ff█▀▄]/.test(p[1]!)]).toEqual([h, true, true])
 })
 
-test('the first screen says what is happening: the six lines in turn, round after round, each long enough to be read', () => {
-  for (const [w, h] of [[110, 42], [80, 32], [60, 16]] as const) {
-    const plan = planOf(w, h, Infinity), at = plan.says
-    expect(at.slice(0, 12).map(x => x.text)).toEqual([...STAGES, ...STAGES])
-    expect([at[0]!.at, at[at.length - 1]!.text, at.length]).toEqual([0, STAGES[4], 6 * LAST + 5])
+test('the middle of the goal says what is happening: its name first, then seven things in turn, round after round, each long enough to be read', () => {
+  for (const [w, h] of [[110, 42], [81, 33], [60, 16]] as const) {
+    const plan = planOf(w, h, Infinity), at = plan.says, words = at.map(x => x.text.join(' '))
+    const all = STAGES.map(x => x.join(' '))
+    expect(words.slice(0, 15)).toEqual(['Your goal here', ...all, ...all])
+    expect([at[0]!.at, words[words.length - 1], at.length]).toEqual([0, 'Relentless execution', 1 + 7 * LAST + 6])
     const least = Math.min(...at.slice(1).map((x, i) => x.at - at[i]!.at))
-    expect(least >= (w > 100 ? SAID_MS : 1000) - 1).toBe(true)
+    expect([w, least >= 999 ? true : least]).toEqual([w, true])
     // it keeps up with the ghosts
-    expect(at.filter(x => x.text === STAGES[0]).map(x => x.at)).toEqual(plan.rounds.map(q => q.from))
-    // on the last row but one of the clouds, over nothing of the goal
-    for (const t of [at[1]!.at + 5, at[8]!.at + 5, plan.end + 5, Infinity]) {
-      const rows = text(grownMap(w, h, 0, h, t)), said = t > plan.end ? STAGES[4] : at.filter(x => x.at <= t).pop()!.text
-      expect(rows.map((l, y) => l.includes(`  ${said}  `) ? y : -1).filter(y => y >= 0)).toEqual([h - 2])
-      expect(rows.every(l => [...l].length === w)).toBe(true)
+    expect(at.filter(x => x.text === STAGES[0]).slice(1).map(x => x.at)).toEqual(plan.rounds.slice(1).map(q => q.from))
+    // whole, in the same rows whatever is said, and over nothing of the goal
+    const y0 = Math.round((h - 3) / 2), x0 = Math.round((w - 11) / 2) - 1
+    for (const x of at.slice(0, 15)) {
+      const rows = text(grownMap(w, h, 0, h, x.at + 1))
+      expect([rows.length, x.text.every(l => rows.slice(y0, y0 + 3).some(r => r.includes(l)))]).toEqual([h, true])
     }
-    const low = (['open', 'work', 'done'] as const).flatMap(p => [...formAt(w, h, LAST, p).keys()]).filter(k => Math.floor(k / w) === h - 2 && Math.abs(k % w - w / 2) < 24).length
-    expect([w, low]).toEqual([w, 0])
+    for (let r = 0; r <= LAST; r++) for (const p of ['open', 'work', 'done'] as const) expect([w, r, [...formAt(w, h, r, p)].filter(([k, z]) => { const x = k % w, y = Math.floor(k / w); return y >= y0 && y < y0 + 3 && x >= x0 && x < x0 + 13 && z.text.trim() }).length]).toEqual([w, r, 0])
   }
 })

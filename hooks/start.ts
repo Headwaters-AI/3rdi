@@ -13,7 +13,13 @@ export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floo
 // one goal, and how it goes, round after round: a ghost puts premises in, agents come and make some of them true, and
 // the next round begins. Each premise is written as the round it comes in and what becomes of it: a digit is the round
 // an agent makes it true, with its parts; d is true already, o open, b blocked, w waiting. Its parts are in brackets
-const NAME = ['Your goal', 'here']
+/** what the goal is called, and then what is happening to it, said in its middle: each as that begins, once a round */
+const HERE = ['Your goal', 'here']
+export const STAGES = [['Reading', 'your feeds'], ['Mapping', 'your goal'], ['Applying', 'your taste'], ['Deploying', 'specialized', 'agents'], ['Employing', 'causal', 'reasoning'], ['Relentless', 'execution'], ['Subgoal', 'realized']]
+export const SAID_MS = 1500
+// the hole in the goal's middle has room for the longest, so its shape stays as the words change
+const ROOM = { w: Math.max(...STAGES.flat().map(l => l.length)), h: Math.max(...STAGES.map(l => l.length)) }
+const HOLE = Array<string>(ROOM.h).fill(' '.repeat(ROOM.w))
 const STEPS = '00(0o(0o0o)0o)1o(11(1o1o)23(2o2o)2b3o(34(3o3o3o)4b4d)5o(55(5o5o)5d))01(0o0o1d)3o(3d3d4o(45(4o4o)4w)5b)0o(00(0o0o)12(1o1o)1b2o(23(2o)3d)4o(45(4o4o)5d))'
   + '0o(00(0o0o)01(0o0o)22(2o2o2o)3o(34(3o3o)3b)5o(55(5o5o)5b))4o(44(4o4o)4d5o(55(5o5o5o)5w))2o(22(2o2o)33(3o3o)4o(45(4o4o)4d))'
 export const LAST = Math.max(...[...STEPS].filter(c => c >= '0' && c <= '9').map(Number))
@@ -51,9 +57,9 @@ const DRAWN = new Map<string, { tick?: number; cells: Form }>()
 export const formAt = (w: number, h: number, round: number, phase: Phase, tick?: number): Form => {
   const key = `${w}|${h}|${round}|${phase}|${tick !== undefined}`, had = DRAWN.get(key)
   if (had && had.tick === tick) return had.cells
-  // it takes more room each round, and never the two rows at the foot, where it is said what happens (nor two at the top: it is in the middle)
-  const k = 0.55 + 0.45 * round / LAST, gw = Math.min(w - 2, Math.round(92 * k)), gh = Math.max(3, Math.min(h < 8 ? h : h - 4, Math.round(42 * k))), cells: Form = new Map(), nodes = nodesOf(round, phase)
-  if (gw > 8 && h > 2) draw(tick === undefined ? nodes.map(n => ({ ...n, sprite: undefined })) : nodes, gw, gh, { label: NAME, arms: true, ...(tick === undefined ? {} : { tick }) }).lines.forEach((l, j) => {
+  // it takes more room each round, always about the same middle
+  const k = 0.55 + 0.45 * round / LAST, even = (n: number, of: number) => n - (of - n) % 2, gw = even(Math.min(w - 2, Math.round(92 * k)), w), gh = even(Math.max(4, Math.min(h, Math.round(42 * k))), h), cells: Form = new Map(), nodes = nodesOf(round, phase)
+  if (gw > 8 && h > 2) draw(tick === undefined ? nodes.map(n => ({ ...n, sprite: undefined })) : nodes, gw, gh, { label: HOLE, arms: true, ...(tick === undefined ? {} : { tick }) }).lines.forEach((l, j) => {
     let x = Math.floor((w - gw) / 2), who: string | undefined
     const y = Math.floor((h - gh) / 2) + j
     for (const z of l) for (const ch of z.text) {
@@ -86,10 +92,7 @@ type Trip = { color: string; at: number[]; way: Spot[] }
 type Job = { color: string; to: number }
 /** one round: when each cell takes its form, its colour, and is made true; `half`: when it is far enough for its agents to set out */
 type Round = { from: number; half: number; born: Float64Array; hued: Float64Array; made: Float64Array; jobs: Job[] }
-type Plan = { rounds: Round[]; trips: Trip[]; says: { at: number; text: string }[]; end: number; next: () => void }
-/** what is happening, said near the foot of the clouds, once a round: each line as that begins, and long enough to be read */
-export const STAGES = ['reading your feeds', 'mapping your goals, taste, and judgment', 'deploying specialized agents', 'employing causal reasoning', 'relentless execution until goal realized', 'subgoal realized'] as const
-export const SAID_MS = 1500
+type Plan = { rounds: Round[]; trips: Trip[]; says: { at: number; text: string[] }[]; end: number; next: () => void }
 /** when a trip of these bites must start: `soon`, or later if a cell on its way is not free by then */
 const startOf = (soon: number, fly: number, bites: readonly Bite[], step: number, free: (c: Spot) => number) => bites.reduce((t, b, i) => b.eats.reduce((t, c) => Math.max(t, free(c) + CLEAR - fly - i * step), t), soon)
 let PLAN: { key: string; plan: Plan } | null = null, END = Infinity
@@ -179,7 +182,8 @@ const newPlan = (w: number, h: number): Plan => {
     if (r === LAST) plan.end = Math.max(over, soon)
     // all of it is said before the next round begins, so the words never fall behind the ghosts. The agents of the last
     // round stay at work, and so does what is said of them
-    const said = [round.from, round.from + 2 * SAID_MS, round.half, met, met + SAID_MS, realized].map((at, i) => ({ at, text: STAGES[i]! })).filter(x => x.at < Infinity)
+    const maps = round.from + (r ? 1 : 2) * SAID_MS, when = [...(r ? [] : [round.from]), round.from + (r ? 0 : SAID_MS), maps, (maps + round.half) / 2, round.half, met, met + SAID_MS, realized]
+    const said = when.map((at, i) => ({ at, text: (r ? STAGES : [HERE, ...STAGES])[i]! })).filter(x => x.at < Infinity)
     const until = r === LAST ? plan.end : soon, gap = Math.min(SAID_MS, (until - round.from) / said.length)
     let next = round.from
     said.forEach((x, i) => { const at = Math.max(next, Math.min(x.at, until - (said.length - i) * gap)); plan.says.push({ at, text: x.text }); next = at + gap })
@@ -215,9 +219,17 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
   const end = !plan || plan.rounds.length > LAST ? formAt(w, seen, LAST, 'work', tick) : new Map<number, Cell>(), stays = plan?.rounds[LAST]?.jobs.filter(j => at >= j.to).map(j => j.color)
   // the rounds a cell can be in now, the newest first, each with its three drawings
   const now3 = plan ? plan.rounds.map((q, r) => ({ q, r })).filter(({ q }) => at >= q.from).slice(-2).reverse().map(({ q, r }) => ({ q, r, open: formAt(w, seen, r, 'open'), work: formAt(w, seen, r, 'work'), done: formAt(w, seen, r, 'done') })) : []
+  // the words in the middle, there before the goal is
+  const say = whole ? whole.says.filter(x => at >= x.at).pop()?.text ?? HERE : STAGES[5]!, words = new Map<number, Cell>()
+  if (seen > ROOM.h && w > ROOM.w + 2) {
+    const x0 = Math.round((w - ROOM.w) / 2) - 1, y0 = Math.round((seen - ROOM.h) / 2), top = Math.floor((ROOM.h - say.length) / 2)
+    for (let j = 0; j < ROOM.h; j++) { const l = say[j - top] ?? '', left = 1 + Math.floor((ROOM.w - l.length) / 2); [...l.padStart(l.length + left).padEnd(ROOM.w + 2)].forEach((text, i) => words.set((y0 + j) * w + x0 + i, { text, color: K.white, bold: true } as Cell)) }
+  }
   const cellAt = (x: number, y: number): Cell | null => {
     const k = y * w + x
     if (y >= seen) return null
+    const word = words.get(k)
+    if (word) return word
     if (!plan) return end.get(k) ?? null
     const on = now3.find(x => at >= x.q.born[k]!)
     if (!on) return null
@@ -225,7 +237,7 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
     if (z?.who && stays!.includes(z.who)) return z
     return (!q.hued[k] || at < q.hued[k]! ? on.open : at < q.made[k]! ? on.work : on.done).get(k) ?? null
   }
-  const rows = Array.from({ length: h }, (_, y) => {
+  return Array.from({ length: h }, (_, y) => {
     const row: Row = [], cells = Array.from({ length: w }, (_, x) => cellAt(x, y))
     const add = (s: Sg) => { const last = row[row.length - 1]; if (last && last.fg === s.fg && last.bg === s.bg && !!last.b === !!s.b) last.t += s.t; else row.push(s) }
     for (let x = 0; x < w; x++) {
@@ -237,9 +249,6 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
     }
     return row
   })
-  // on the last row but one of the clouds, whole or not at all
-  const say = whole ? whole.says.filter(x => at >= x.at).pop()?.text ?? '' : STAGES[4], bw = say.length + 4
-  return !say || seen < 8 || bw > w ? rows : over(rows, [mid(g(say, K.white), bw)], Math.floor((w - bw) / 2), seen - 2, w)
 }
 // what a feed can be: mail, messages, time, code, notes, money, design, work chat, files
 const SHOWN = ['GMAIL', 'SIGNAL', 'CALENDAR', 'GITHUB ISSUES', 'NOTION', 'STRIPE', 'FIGMA', 'SLACK', 'GOOGLE DRIVE']
