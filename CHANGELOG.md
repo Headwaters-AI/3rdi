@@ -8,6 +8,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - On a monthly plan without ChatGPT linked, LINKS is yellow and My Account opens on it, with LINK CHATGPT in yellow.
 - UPGRADE PLAN on DIRECT and CONNECT; on PRO and TEAM it is a quiet CHANGE PLAN. LOG OUT is quieter too.
 - SETTINGS: Notifications and Chime come before Sync default, and PLAY IT, beside Chime, plays the sound.
+- A face opened from the map on Home is in FACES: the menu at the top left says so, and closing the face lands there.
 - A long text beside a button takes the lines it needs, and is no longer cut.
 
 ## 0.23.2

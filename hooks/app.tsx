@@ -78,7 +78,9 @@ export const APP0: App = {
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
 export async function resetApp($: Api) { FREE_AT = 0; FIRST_SYNC.on = false; await update($, app, () => APP0) }
 // ABOUT's film closes when the page changes
-function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, { ...a, ...f, ...(f.page && f.page !== a.page ? { film: false } : {}) }, f)) }
+function set($: Api, f: Partial<App>) { return update($, app, a => homeAnew(a, inFaces({ ...a, ...f, ...(f.page && f.page !== a.page ? { film: false } : {}) }), f)) }
+// a face opened from Home, by any way (its map, a feed, what blocks), is in FACES: the menu says so, and closing it lands there
+export const inFaces = (a: App): App => a.openFace && homeView(a) === 'home' && !isFree(a) ? { ...a, filter: 'faces' } : a
 // whatever brings the person back to Home, its feeds are as they first were: ADD FEED, ... and a feed's box closed
 const onHome = (a: App) => a.page === 'home' && !a.open && !a.openFace && !a.newFace && !a.search && (isFree(a) || homeView(a) === 'home')
 const homeAnew = (was: App, now: App, f: Partial<App>): App => onHome(now) && (!onHome(was) || f.filter === 'home')

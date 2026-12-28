@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 import type { App, Field, Screen, SignupForm } from '../types'
 
-import { APP0 } from './app'
+import { inFaces, APP0 } from './app'
 import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
 import { checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
@@ -238,7 +238,7 @@ export const register: Register = on => {
     const clip = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n - 1).join('') + '…' : t)
     const goTo = async () => {
       if (!first) return
-      await update($, appAtom, (x: App): App => ({ ...x, page: 'home', openFace: first.face, faceTab: 'goals', open: { state: first.state, number: first.goal.number ?? '', key: first.goal.key }, selected: first.number, zoom: null }))
+      await update($, appAtom, (x: App): App => inFaces({ ...x, page: 'home', openFace: first.face, faceTab: 'goals', open: { state: first.state, number: first.goal.number ?? '', key: first.goal.key }, selected: first.number, zoom: null }))
       await show()
     }
     const what = first
