@@ -346,6 +346,21 @@ test('SPAWN AGENT: its box goes at once, then the next one comes while its ghost
   expect([has(end, 'The garden feeds us'), end.step > 0, lively(t0 + 9000)]).toEqual([true, true, false])
   expect(Math.max(...mid.rows.map(l => [...l].length))).toBeLessThanOrEqual(108)
 })
+test('an accepted first goal: its tall box goes, and the map fills the room it leaves, with the flowers at its foot', async () => {
+  clearWeather(); clearGarden()
+  const t0 = Date.now() + 4e8, key = 'The garden feeds us', P1 = (o: any) => ({ ...P(null, key, { role: 'goal', status: 'proposed', description: 'x '.repeat(400) }), ...o })
+  const first = [P1({}), P(null, 'a second goal', { role: 'goal', status: 'proposed' })], none = { next: {}, changes: {} }
+  const calm = await drawAt(at({ ...none, faces: [face(goalsOf('fs_h', first as any))] }), t0)
+  launch(`spawn-fs_h-${key}`, 'fs_h', key, true, t0)
+  const a = at({ ...none, faces: [face(goalsOf('fs_h', withTaken(new Set([key]), first as any)))] })
+  for (const ms of [700, 3000, 6000]) {
+    const rs = await drawAt(a, t0 + ms), ls = flat(rs).split('\n'), sky = ls.map(l => /[\u2801-\u28ff]/.test(l)), from = sky.indexOf(true), to = sky.lastIndexOf(true)
+    expect([ms, rs.length, sky.slice(from, to + 1).every(Boolean)]).toEqual([ms, calm.length, true])
+    // nothing empty between the clouds and what is said under them
+    expect(ls.slice(to + 1).filter(l => !l.replace('│', '').trim()).length).toBeLessThanOrEqual(2)
+  }
+  clearWeather(); clearGarden()
+})
 test('what a sync finds for a goal makes it glow; the same proposals seen again do not', async () => {
   clearWeather()
   const t0 = Date.now() + 3e7, run = { feeds: [feed('Gmail', { status: 'running' })] }, KEY = 'I am strong and rested'

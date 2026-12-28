@@ -6,6 +6,9 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 - During the first sync Home waits for it to end: it no longer asks for a goal of your own while the feed is still being connected.
 - What the first sync has found so far stands in a narrower space.
+- After an edit no button looks inside out: the focus the field had rests out of sight.
+- While a ghost builds a goal, the map fills the room the goals' boxes leave, down to the flowers.
+- The first task no longer says which goal is worked on for free.
 
 ## 0.22.0
 

@@ -381,10 +381,9 @@ export const homeNote = (n: Now): string | null => {
   if (e === 'CREATE GOAL' && early) return `Your agent found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Select ${n.found === 1 ? 'it if you want it on' : 'those you want to add to'} your map.`
   if (!n.live && n.failed) return `${n.failed} could not be read this time. Press it above to see why and try again.`
   if (!n.live) return n.rejected ? `None of the ${count(n.rejected)} were right. Start with one of your own.`.replace('None of the one were', 'That one was not') : 'Your map starts with one thing you want to be true.'
-  const free = n.working === null ? ' This becomes the goal you work on for free.' : ''
   if (e === 'TASK' && n.paid && n.working) return `Your agent can move a second goal at the same time: ${n.e!.change?.goal ?? ''}.`
   if (n.work && (early || n.working !== undefined)) return `${AGENT} Your agent is on it. Watch it work on your map.`
-  if (e === 'TASK' && (early || n.working !== undefined)) return `Your agent sees a move it can make for you.${free}`
+  if (e === 'TASK' && (early || n.working !== undefined)) return `Your agent sees a move it can make for you.`
   if (!n.e && early && n.looking) return 'This is your map, and it is all real. Your agent is looking for its first move.'
   return null
 }
