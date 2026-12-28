@@ -186,13 +186,14 @@ async function syncLine($: Api) {
 const brought = (f: FeedRow) => f.status === 'done' && (f.found ?? f.hits ?? 1) > 0
 // a feed finished reading. If it was the last one reading, goal-writing is marked in the same write: marked
 // after it, the bar showed full for a moment and then fell back to the start of goal-writing
-async function feedDone($: Api, feed: string) {
-  CHECKED.set(feed, Date.now())
+export async function feedDone($: Api, feed: string) {
+  await keepChecked($, feed).catch(() => { CHECKED.set(feed, Date.now()) })
+  FRESH.add(feed)
   if (FAILED.delete(feed)) await keepFailed($).catch(() => undefined)
   await update($, app, a => {
     const last = !!a.stateId && !mapping && !a.mapping && !a.feeds.some(x => x.feed !== feed && x.status === 'running')
     if (last) PREMAPPED = true
-    return { ...a, mapping: last ? true : a.mapping, feeds: a.feeds.map(x => (x.feed === feed ? { ...x, status: 'done' as const, phase: 3, pct: 1, ...(/^Read /.test(x.note) ? { summary: x.note } : {}) } : x)) }
+    return { ...a, mapping: last ? true : a.mapping, feeds: a.feeds.map(x => (x.feed === feed ? { ...x, status: 'done' as const, phase: 3, pct: 1, due: false, at: nextAt(feed, { every_seconds: x.every }), next: nextSync(nextAt(feed, { every_seconds: x.every })), ...(/^Read /.test(x.note) ? { summary: x.note } : {}) } : x)) }
   })
   await syncLine($)
 }
@@ -810,6 +811,23 @@ async function setEnabled($: Api, c: Ctx, feed: string, on: boolean) {
 // its read is half gone, so the state's last read can be hours old while a feed is checked every 5 minutes. This
 // only says when to look again; whether a feed is up to date is the state's
 const CHECKED = new Map<string, number>()
+// A read that found nothing new is not written to the state (it would fill its history), so when it was is kept with the
+// account's state here: a reload, or another session, must not take the feed for one still to be read
+let CHECKED_OF: string | null = null
+const checkedKey = (sid: string) => `feed-checked:${sid}`
+async function readChecked($: Api, sid: string | null) {
+  if (!sid) return
+  if (CHECKED_OF !== sid) { CHECKED_OF = sid; CHECKED.clear() }
+  for (const [f, at] of Object.entries((await $.store.get(checkedKey(sid)) as Record<string, number> | undefined) ?? {})) CHECKED.set(f, Math.max(at, CHECKED.get(f) ?? 0))
+}
+async function keepChecked($: Api, feed: string) {
+  const sid = (await read($, app)).stateId, now = Date.now()
+  await readChecked($, sid)
+  CHECKED.set(feed, now)
+  if (sid) await $.store.set(checkedKey(sid), Object.fromEntries(CHECKED))
+}
+// the feeds read since goals were last written: only what these brought calls for a goal writer
+const FRESH = new Set<string>()
 // a feed's next sync: its last read (the state's, or a later one here) plus its interval. A feed with no interval
 // (a CLI from before #2578) goes by its premise's expiry
 // a sync by hand changes nothing about when the next one is due: the time it had is kept, and still holds when the
@@ -844,6 +862,7 @@ export async function loadFeeds($: Api, c: Ctx) {
   if (!l.ok) { await set($, { error: l.error }); return }
   await set($, { feedsLoaded: true })
   await readFailed($, (await read($, app)).stateId).catch(() => undefined)
+  await readChecked($, (await read($, app)).stateId).catch(() => undefined)
   // a feed whose only lack is its sign-in ("run hwai feed:connect <feed>") is what CONNECT does: offer it,
   // never "not readable here"
   const all = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[]; each?: string }[] | undefined) ?? []
@@ -1491,7 +1510,7 @@ let mapAgain = false
 let MAP_MISSES = 0
 // goal-writing was marked as the last feed finished, for afterPulls to start
 let PREMAPPED = false
-async function afterPulls($: Api, c: Ctx) {
+export async function afterPulls($: Api, c: Ctx) {
   const a = await read($, app)
   // a feed that finishes while the goal agent works gets its own run once that one ends
   const pre = PREMAPPED
@@ -1504,14 +1523,16 @@ async function afterPulls($: Api, c: Ctx) {
   if (a.feeds.some(f => f.status === 'running')) { await unmark(); return }
   if (!a.feeds.some(f => f.status === 'done')) { await unmark(); return }
   // nothing found by any feed: no goal writer to start
-  if (!a.feeds.some(f => f.status === 'done' && (f.found ?? 1) > 0)) { await unmark(); return }
+  const news = a.feeds.filter(f => FRESH.has(f.feed) && brought(f))
+  FRESH.clear()
+  if (!news.length) { await unmark(); return }
   mapping = true
   // another session or tab is writing this state's goals: its run reads the evidence this one would have
   if (!await takeLease($, a.stateId).catch(() => false)) { mapping = false; await unmark(); return }
   const before = await loadGoals($, c, a.stateId)
   await set($, { mapping: true, mapBase: { goals: before?.goals.length ?? 0, asks: before?.asks ?? 0 } })
-  const found = a.feeds.reduce((n, f) => n + (f.status === 'done' ? f.found ?? 0 : 0), 0)
-  for (const f of a.feeds.filter(brought)) await setFeed($, f.feed, { note: found ? `Turning ${found} finding${found === 1 ? '' : 's'} into goals.` : 'Turning what was found into goals.' })
+  const found = news.reduce((n, f) => n + (f.found ?? 0), 0)
+  for (const f of news) await setFeed($, f.feed, { note: found ? `Turning ${found} finding${found === 1 ? '' : 's'} into goals.` : 'Turning what was found into goals.' })
   const hw = await hwPath($)
   // the steps live in the Headwaters skill, one reference of it; 3rdI keeps no copy
   // looked up each time: an update installs the skill in a new folder and can leave the old one behind
