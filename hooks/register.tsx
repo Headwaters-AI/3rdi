@@ -7,7 +7,8 @@ import { APP0 } from './app'
 import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
 import { checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
-import { heldRows, checkViewed, endTask, resetApp, xBtn, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
+import { chatOf, heard, rested } from './chat'
+import { heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, type Ctx, type Row } from './app'
 import { askPage, opening, playing, replay, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -189,6 +190,7 @@ export const register: Register = on => {
   })
   // the answer to what the person wrote on a goal's page shows on that page too
   on('turn.complete', async ($, e, next) => {
+    if (!e.agentId && rested()) void update($, fast, n => n + 1).catch(() => undefined)
     await viewAnswer($, e).catch(() => undefined)
     void endTask($, ctxOf(), e.agentId).catch(() => undefined)
     return next(e)
@@ -202,12 +204,15 @@ export const register: Register = on => {
     const cmd = e.command ?? ''
     if (/\bhwai\s+feed:release\b|\bhwai\s+feed:mode\b[^\n|;&]*\b(read|drafts|full)\b|\bhwai\s+feed:connect\b[^\n|;&]*--(mode|trust)\b|\bhwai\s+feed:goals\b[^\n|;&]*\b(ask|settle|edit)\b|\bhwai\s+(feed|face):trust\b[^\n|;&]*\b(none|some|full)\b/.test(cmd))
       return { deny: 'Only the person sends a draft or changes what agents may do with a feed or folder, with a face, or with your goals. Leave the draft on its premise (blocked on them) and tell them it is ready: they press SEND in 3rdI.' }
-    return next(e)
+    const r = await next(e)
+    // what the agent of this chat did to a proposal or to the map shows at once, as if the person had pressed it
+    if (!e.agentId && !('deny' in r && r.deny) && /\bhwai\b/.test(cmd)) void doneInChat($, ctxOf(), cmd, r).catch(() => undefined)
+    return r
   })
   // a connector used as a feed (#2578): its trust bounds what an agent may do through it. NONE: only read;
   // SOME: also write drafts; FULL: also send and change. The connector's own permissions stay the hard limit;
   // a connector not used as a feed is the person's own business, never held here
-  on('prompt.submit', async ($, e, next) => { noteActive(); return (/^\/3rdi(\s|$)/.test(e.text) ? next({ ...e, text: e.text.replace(/^\/3rdi/, '/3rdI') }) : next(e)) })
+  on('prompt.submit', async ($, e, next) => { noteActive(); if (chatOf()) heard(e.text); return (/^\/3rdi(\s|$)/.test(e.text) ? next({ ...e, text: e.text.replace(/^\/3rdi/, '/3rdI') }) : next(e)) })
 
   // the band above the chat: what to do next. The first goal blocked on you (its question),
   // else proposals to review, else that nothing is blocked (a sync running shows in the status line). ∴ 3rdI opens the pane; the blocked question opens its goal there, with that premise's box open

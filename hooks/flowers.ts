@@ -8,7 +8,7 @@ export const GROUND = 3                                // the rows they stand on
 const MOST = 19, STEP_MS = 380, GONE_MS = 1900, FADED = '#60676a'
 /** a proposal that waits: its lasting id, its box's colour, and what accepting it sets off, shown in the bloom */
 export type Plant = { id: string; color: string; mark: string }
-type Bed = Plant & { slot: number; born: number; open: boolean; left?: number }
+type Bed = Plant & { look?: string; slot: number; born: number; open: boolean; left?: number }
 type Garden = { state: string; n: number; w: number; seen: number; beds: Bed[] }
 export type Petal = { row: number; x: number; ch: string; color: string; bold?: true; id: string; there: boolean }
 
@@ -87,6 +87,8 @@ export function tend(state: string, plants: readonly Plant[], open: ReadonlySet<
   for (const p of absent()) { const slot = freeSlot(g.beds, n); if (slot < 0) break; sow(p, slot) }
   G = g
 }
+/** a proposal took the place of another: its flower is that one's, as it stands */
+export const became = (was: string, id: string) => { if (G) G.beds = G.beds.filter(b => b.id !== id).map(b => b.id === was ? { ...b, id, look: b.look ?? was } : b) }
 /** is one sprouting or wilting: the map is then drawn more often */
 export const growing = (now: number): boolean => !!G && G.beds.some(b => b.left !== undefined ? now - b.left < GONE_MS : now - b.born < 3 * STEP_MS)
 /** the column a proposal's flower stands in */
@@ -101,7 +103,7 @@ export function petals(now: number): Petal[] {
   if (!G) return []
   const { n, w } = G
   return G.beds.flatMap((b): Petal[] => {
-    const x = xOf(b.slot, n, w), { kind, flip } = kindOf(b.id), there = b.left === undefined
+    const x = xOf(b.slot, n, w), { kind, flip } = kindOf(b.look ?? b.id), there = b.left === undefined
     const draw = (a: readonly [Art, Art], wide: number, color: string): Petal[] => [...a[flip]!].map(([at, ch]) => { const [row, col] = at.split(',').map(Number); return { row: row!, x: x - (wide >> 1) + col!, ch, color, id: b.id, there } })
     if (!there) {
       const t = (now - b.left!) / GONE_MS

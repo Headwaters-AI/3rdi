@@ -31,7 +31,7 @@ test('Home is where the app opens: the feeds, every goal on one map with its nam
   for (const filter of ['home', 'goals', 'all']) {
     const p = await page(at({ filter })), i = (t: string) => p.indexOf(t)
     expect(p.includes('∴ HOME ▽')).toBe(true)
-    const order = ['ᗧ 1  ', ' ◔ VIEW ', ' ADD FEED ', ' GMAIL ', ' SIGNAL ', ' in 4h32m', 'The bakery on', ' UNBLOCK', ' CLEAR ', ' ᗣ UNBLOCK ', 'Choose the oven', 'Your agent can order it.'].map(i)
+    const order = ['ᗧ 1  ', ' ◔ VIEW ', ' ADD FEED ', ' GMAIL ', ' SIGNAL ', ' in 4h32m', 'The bakery on', ' UNBLOCK', ' CLEAR   ᗣ CHAT ', 'Choose the oven', 'Your agent can order it.'].map(i)
     expect(order.every((x, n) => x > (order[n - 1] ?? -1))).toBe(true)
     expect(p.includes('The garden feeds us') || p.includes('a walk every evening')).toBe(false)   // one at a time
   }
@@ -68,7 +68,7 @@ test('CLEAR on a step takes it off Home, for good unless the step changes; its g
   const { w, $ } = world(at({ bottom: 'step:the oven is chosen' })), kept: any = {}
   $.store = { set: async (k: string, v: any) => { kept[k] = v } }
   const open = spans(await draw($, {} as any, 108, 'ada', 0, 48))
-  expect(open.filter(x => ['home-clear', 'home-unblock'].includes(x.k)).map(x => x.t)).toEqual([' CLEAR ', ' ᗣ UNBLOCK '])
+  expect(open.filter(x => ['home-clear', 'home-unblock'].includes(x.k)).map(x => x.t)).toEqual([' CLEAR ', ' ᗣ CHAT '])
   await open.find(x => x.k === 'home-clear')!.on()
   expect(Object.keys(kept['home.cleared'])).toEqual(['fs_h the oven is chosen'])
   const after = await page(w.a)
@@ -525,7 +525,7 @@ test('UNBLOCK says what it costs and who it needs beside its name, on the same r
   const bare = await see({}, 108), full = await see({ needs: 'Ada', cost: '$40' }, 108)
   expect([full[0]!.includes('UNBLOCK  $40 · needs Ada '), full.length]).toEqual([true, bare.length])
   const long = await see({ needs: 'the insurer, the landlord and the whole of the bakery' }, 62)
-  expect([long[0]!.includes('…') && long[0]!.includes(' CLEAR ') && long[0]!.includes(' ᗣ UNBLOCK '), Math.max(...long.map(l => [...l].length)) <= 62]).toEqual([true, true])
+  expect([long[0]!.includes('…') && long[0]!.includes(' CLEAR ') && long[0]!.includes(' ᗣ CHAT '), Math.max(...long.map(l => [...l].length)) <= 62]).toEqual([true, true])
 })
 
 test('Home fills the pane to its last row and no further, whatever stands under the map', async () => {

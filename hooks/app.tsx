@@ -7,13 +7,14 @@ import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, Go
 import { draw as drawBlocks, TRUTH_COLOR } from './blocks'
 import { becauseOf, eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked } from './hopper'
 import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type Tapestry, type View } from './tapestry'
-import { hwai, hwaiPressed, hwPath } from './cli'
+import { hwai, hwaiPressed, hwPath, type Hw } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
 import { isAir } from './sky'
-import { GROUND, growing, leftFrom, petals, standsAt, tend } from './flowers'
+import { actsOf, chatOf, chatting, chatWord, closeChat, failedIn, openChat, proposedIn } from './chat'
+import { became, GROUND, growing, leftFrom, petals, standsAt, tend } from './flowers'
 import { alongAt, breath, flightMs, glowOf, landOn, mix, BITE_MS, rainFrom, raining, SPREAD_MS, typed, wayTo, wetAir, wetCells, WET, type Bite, type Spot } from './weather'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
@@ -453,15 +454,18 @@ export const creature = (title: string, growth: number, w: number, h: number, re
   return out
 }
 // a starting message in the chat box naming every premise the goal waits on, for the person to send
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function unblockDraft($: any, x: GoalInfo, ws = x.waits) {
+const unblockText = (x: GoalInfo, ws = x.waits): string => {
   const on = { you: 'me', env: 'something in the world', test: 'a test' }
   const onWho = (w: GoalInfo['waits'][number]) => w.who && w.kind !== 'you' ? `@${w.who}` : on[w.kind]
   const lines = ws.map(w => `- "${w.what}" (premise ${w.on}), blocked on ${onWho(w)}`)
   const text = ws.length === 1
     ? `I want to discuss "${ws[0]!.what}" (premise ${ws[0]!.on} of the goal "${x.key}", state ${x.state}). It is blocked on ${onWho(ws[0]!)}: help me unblock it.`
     : `I want to unblock the goal "${x.key}" (state ${x.state}). These premises are blocked:\n${lines.join('\n')}\nHelp me unblock them.`
-  const f = await fillChat($, { text, act: 'unblock' })
+  return text
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function unblockDraft($: any, x: GoalInfo, ws = x.waits) {
+  const f = await fillChat($, { text: unblockText(x, ws), act: 'unblock' })
   if (!f.isFilled) $.ui.toast('Could not reach the chat box')
 }
 // a close: a ✕ on grey, as the + that opens a goal
@@ -471,18 +475,20 @@ let TICK = 0
 // SPAWN AGENT and CREATE GOAL's ACCEPT on Home: the ghost on its way from the proposal's flower to its step, or to where it
 // builds the goal. What was under the map (`low`) stays until it
 // is there, so nothing moves meanwhile. `t0`: when its way was known; `asked`: when it was pressed
-type Flight = { btn: string; state: string; key: string; goal: boolean | 'redo'; asked: number; low: Row[]; t0?: number; way?: Spot[]; ms?: number; hue?: string }
+type Flight = { btn: string; state: string; key: string; goal: boolean | 'redo'; asked: number; low: Row[]; t0?: number; way?: Spot[]; ms?: number; hue?: string; from?: string; talk?: boolean }
 let FLIGHT: Flight | null = null
 let LOW: Row[] = []                                   // what Home last drew under its map
 // the map moved by a flight to show its step, for as long as nobody moves it again
 let LOOK: { was: View | null | undefined; v: View } | null = null
 // the proposals already seen, and when a sync (reading, then writing goals) was last under way
 let SEEN_CHANGES: Set<string> | null = null, SYNCED_AT = 0
-export const launch = (btn: string, state: string, key: string, goal: Flight['goal'] = false, now = Date.now()) => {
-  if (!LOW.some(r => r.some(x => x.k === btn))) return
+export const launch = (btn: string, state: string, key: string, goal: Flight['goal'] = false, now = Date.now(), chat?: 'settled' | 'freed' | 'wrote') => {
+  // `chat`: the agent did it there. A proposal it settled goes from its flower, in the box or not; a step it unblocked has
+  // none and goes from CHAT's button, as does what it writes beside (the chat, and its box, then go on)
+  if (chat === 'settled' ? !LOW.length : !LOW.some(r => r.some(x => x.k === btn))) return
   if (FLIGHT?.goal === true) BUILDS.push({ state: FLIGHT.state, key: FLIGHT.key, t0: now })      // one still on its way builds from now
   REDO = goal === 'redo' ? { state, key, asked: now } : null                                     // an update still being drawn is done at once
-  FLIGHT = { btn, state, key, goal, asked: now, low: LOW }
+  FLIGHT = { btn, state, key, goal, asked: now, low: LOW, ...(chat === 'wrote' || chat === 'freed' ? { from: btn, talk: chat === 'wrote' } : {}) }
 }
 // the goals being made on Home's map: accepted, and their ghost there since `t0`. What it has not come by yet is still clouds
 let BUILDS: { state: string; key: string; t0: number }[] = []
@@ -677,7 +683,8 @@ const middleIn = (win: Cell[][], t: OnMap): Spot | undefined => {
   return n ? { x: Math.round(X / n), y: Math.round(Y / n) } : undefined
 }
 // what was under the map when SPAWN AGENT was pressed: its words, nothing to press, and the ghost gone from its button
-const held0 = (f: Flight): Row[] => f.low.map(r => r.filter(x => !x.reveals).map((x): Sg => x.k === f.btn ? { t: x.t.replace(AGENT, ' '), fg: x.fg, bg: x.bg, b: x.b, k: x.k, on: () => undefined, name: 'On its way' } : x.k ? { t: x.t, fg: K.dark, bg: x.bg, b: x.b } : x))
+// (CHATTING is held whole, whatever its ghost was over)
+const held0 = (f: Flight): Row[] => f.low.map(r => r.filter(x => !x.reveals).map(x => x.name === 'End chat' ? { ...x, t: ` ${chatWord(false, 0)} ` } : x).map((x): Sg => x.k === f.btn ? { t: x.t.replace(/[ᗣᗧ]/, ' '), fg: x.fg, bg: x.bg, b: x.b, k: x.k, on: () => undefined, name: 'On its way' } : x.k ? { t: x.t, fg: K.dark, bg: x.bg, b: x.b } : x))
 // a few cells laid over a row, everything else on it as it was
 const overAt = (row: Row, x: number, what: Row): Row => {
   const out: Row = [], w = width(what)
@@ -1524,7 +1531,9 @@ async function afterPulls($: Api, c: Ctx) {
   mapping = false
 }
 // ACCEPT makes a proposal an ordinary goal; REJECT deletes it. Then the goals are read again.
-async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss') {
+// `saved`: the agent wrote it in the chat, and all the rest is as when the button is pressed
+async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss', saved?: Hw) {
+  closeChat(`goal:${y.id ?? y.key}`)
   // accepted, it is on the map at once, as the server will have it; refused, it is a proposal again
   const take = async (on: boolean) => {
     const keys = TAKEN.get(y.state) ?? new Set<string>(), items = LAST.get(y.state)
@@ -1534,9 +1543,9 @@ async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss'
   }
   if (act === 'spawn') await take(true)
   await set($, { busy: act === 'spawn' ? null : `Rejecting ${y.key}…`, error: null })
-  const r = act === 'spawn'
+  const r = saved ?? (act === 'spawn'
     ? await hwaiPressed($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])  // spawning takes no --said (the server refuses one on a proposal)
-    : await hwaiPressed($, ['state:delete', y.key, '--state-id', y.state])
+    : await hwaiPressed($, ['state:delete', y.key, '--state-id', y.state]))
   await update($, app, x => ({ ...x, busy: null, error: r.ok ? null : r.error, ...(r.ok && act === 'dismiss' ? { rejected: (x.rejected ?? 0) + 1 } : {}) }))
   if (act === 'spawn' && !r.ok) { FLIGHT = null; BUILDS = BUILDS.filter(b => b.key !== y.key); await take(false) }
   await reloadGoals($, c, y.state)
@@ -1734,9 +1743,7 @@ function changeLabel(ch: Change): string {
 }
 // the proposals answered here: a list read before the answer was saved does not bring them back
 const ANSWERED = new Set<string>()
-export async function loadChanges($: Api, sid: string) {
-  const r = await hwai($, ['state:proposals', '--state-id', sid])
-  if (!r.ok) return
+const changeOf = (sid: string, p: Record<string, unknown>): Change => {
   type Op = { op?: string; key?: string; prompt?: string; name?: string; text?: string; item?: { key?: string; kind?: string; value?: unknown; refs?: unknown }; fields?: { status?: string; value?: unknown; key?: string; refs?: unknown } }
   const what = (ops: Op[]): string => {
     if (ops.length !== 1) return `${ops.length} changes: ${ops.map(o => o.item?.key ?? o.key ?? '').filter(Boolean).slice(0, 3).join('; ')}`
@@ -1747,26 +1754,31 @@ export async function loadChanges($: Api, sid: string) {
     const st = f.status === 'verified' || f.status === 'stated' ? 'done' : f.status === 'refuted' || f.status === 'invalidated' ? 'will not happen' : f.status
     return `${o.key ?? ''}${f.key ? ` → "${f.key}"` : ''}${st ? `: ${st}` : ''}${f.value !== undefined && !st ? `: ${typeof f.value === 'string' ? f.value : JSON.stringify(f.value)}` : ''}`
   }
+  const ops = (p.ops as Op[] | undefined) ?? []
+  const t = ops.length === 1 && ops[0]!.op === 'task' ? ops[0]! : undefined
+  const made = new Set(ops.filter(o => o.op === 'add').map(o => o.item?.key))
+  const at = ops.map(o => o.op === 'add' ? (o.item as { and?: unknown; or?: unknown } | undefined)?.and ?? (o.item as { or?: unknown } | undefined)?.or : o.key).find(k => typeof k === 'string' && !made.has(k)) as string | undefined
+  return { state: sid, id: String(p.id), kind: String(p.kind ?? ''), ...(at ? { at } : {}), note: (p.note as string | null) ?? null, author: (p.author as string | null) ?? null,
+    goal: ((p.goal as { key?: string } | null)?.key) ?? null, what: what(ops), refs: ops.flatMap(o => uris(o.item?.refs ?? o.fields?.refs)),
+    applies: p.applies !== false, whyNot: (p.why_not as string | null) ?? null, target: (p.target_state as string | null) ?? null,
+    broad: ops.length > 1 ? takesIn(ops as TreeOp[]) : null,
+    says: (Array.isArray(p.says) ? p.says as Said[] : ops.map(o => saysOf(o as Parameters<typeof saysOf>[0]))).map((x, i) => {
+      const why = x.changes?.some(q => q.what === 'done') ? becauseOf(ops[i]?.fields?.value, p.note as string | null) : null
+      return why ? { ...x, because: why } : x
+    }),
+    ...(t ? { task: { key: String(t.key ?? ''), prompt: t.prompt ?? null } } : {}),
+    ...(ops.length === 1 && ops[0]!.op === 'offer' ? { offer: String(ops[0]!.name ?? ''), about: ops[0]!.text ?? '' } : {}),
+    ...(ops.some(o => o.op === 'add' && o.item?.kind === 'purpose') ? { purpose: true } : {}) }
+}
+export async function loadChanges($: Api, sid: string) {
+  const r = await hwai($, ['state:proposals', '--state-id', sid])
+  if (!r.ok) return
   const list = ((r.data?.proposals as Record<string, unknown>[] | undefined) ?? [])
     // a change that only cites a source decides nothing: it is not shown (the server no longer takes new ones)
-    .filter(p => p.kind !== 'cites' && !ANSWERED.has(String(p.id)))
-    .map((p): Change => {
-      const ops = (p.ops as Op[] | undefined) ?? []
-      const t = ops.length === 1 && ops[0]!.op === 'task' ? ops[0]! : undefined
-      const made = new Set(ops.filter(o => o.op === 'add').map(o => o.item?.key))
-      const at = ops.map(o => o.op === 'add' ? (o.item as { and?: unknown; or?: unknown } | undefined)?.and ?? (o.item as { or?: unknown } | undefined)?.or : o.key).find(k => typeof k === 'string' && !made.has(k)) as string | undefined
-      return { state: sid, id: String(p.id), kind: String(p.kind ?? ''), ...(at ? { at } : {}), note: (p.note as string | null) ?? null, author: (p.author as string | null) ?? null,
-        goal: ((p.goal as { key?: string } | null)?.key) ?? null, what: what(ops), refs: ops.flatMap(o => uris(o.item?.refs ?? o.fields?.refs)),
-        applies: p.applies !== false, whyNot: (p.why_not as string | null) ?? null, target: (p.target_state as string | null) ?? null,
-        broad: ops.length > 1 ? takesIn(ops as TreeOp[]) : null,
-        says: (Array.isArray(p.says) ? p.says as Said[] : ops.map(o => saysOf(o as Parameters<typeof saysOf>[0]))).map((x, i) => {
-          const why = x.changes?.some(q => q.what === 'done') ? becauseOf(ops[i]?.fields?.value, p.note as string | null) : null
-          return why ? { ...x, because: why } : x
-        }),
-        ...(t ? { task: { key: String(t.key ?? ''), prompt: t.prompt ?? null } } : {}),
-        ...(ops.length === 1 && ops[0]!.op === 'offer' ? { offer: String(ops[0]!.name ?? ''), about: ops[0]!.text ?? '' } : {}),
-        ...(ops.some(o => o.op === 'add' && o.item?.kind === 'purpose') ? { purpose: true } : {}) }
-    })
+    .filter(p => p.kind !== 'cites' && !ANSWERED.has(String(p.id))).map(p => changeOf(sid, p))
+  // the one discussed was answered somewhere else: that chat is over
+  const ch = chatOf()
+  if (ch?.state === sid && ch.id.startsWith('prp:') && !list.some(x => `prp:${x.id}` === ch.id)) closeChat()
   const a = await read($, app)
   await set($, { changes: { ...(a.changes ?? {}), [sid]: list } })
 }
@@ -1774,7 +1786,7 @@ export async function loadChanges($: Api, sid: string) {
 // the steps 3rdI's own agents are on, by agent: given back when the agent ends, however it ended
 const TASK_AGENTS = new Map<string, { state: string; key: string }>()
 /** SPAWN AGENT: the map shows the step at work at once, 3rdI claims it, and an agent of its own does it, not the chat */
-export async function startTask($: Api, c: Ctx, ch: Change) {
+export async function startTask($: Api, c: Ctx, ch: Change, saved?: Hw) {
   const { key, prompt } = ch.task!, sid = ch.state
   const hand = async (on: boolean) => {
     const keys = HANDED.get(sid) ?? new Set<string>()
@@ -1787,7 +1799,7 @@ export async function startTask($: Api, c: Ctx, ch: Change) {
   const a = await read($, app)
   await set($, { error: null, changes: { ...a.changes, [sid]: (a.changes?.[sid] ?? []).filter(x => x.id !== ch.id) } })
   await hand(true)
-  const r = await hwaiPressed($, ['state:proposals', '--accept', ch.id, '--state-id', sid])
+  const r = saved ?? await hwaiPressed($, ['state:proposals', '--accept', ch.id, '--state-id', sid])
   if (!r.ok) return fail(r.error)
   const work = `Take premise "${key}"${ch.goal ? ` of the goal "${ch.goal}"` : ''} (state ${sid}): make it true.${prompt ? ` What to do: ${prompt}` : ''}`
   const claim = await hwai($, ['state:task', key, WORKER, '--state-id', sid, '--prompt', prompt || work, '--ttl', '7200'])
@@ -1817,19 +1829,20 @@ export async function endTask($: Api, c: Ctx, agentId: string | undefined) {
   void loadInbox($)
 }
 /** ACCEPT on Home lets a ghost go: a task's to its step, an update's to what it changes. An offer changes nothing on the map */
-const launchChange = (btn: string, ch: Change, goals: readonly GoalInfo[]) => {
-  if (ch.task) return launch(btn, ch.state, ch.task.key)
+const launchChange = (btn: string, ch: Change, goals: readonly GoalInfo[], chat?: 'settled') => {
+  if (ch.task) return launch(btn, ch.state, ch.task.key, false, undefined, chat)
   if (ch.offer) return
   const has = eachGoal([...goals]).filter(y => y.state === ch.state), key = [ch.at, ch.goal].find(k => k && has.some(y => y.key === k || y.nodes.some(n => n.key === k)))
-  if (key) launch(btn, ch.state, key, 'redo')
+  if (key) launch(btn, ch.state, key, 'redo', undefined, chat)
 }
-async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss') {
-  if (ch.task && act === 'accept') return startTask($, c, ch)
+async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss', saved?: Hw) {
+  closeChat(`prp:${ch.id}`)
+  if (ch.task && act === 'accept') { ANSWERED.add(ch.id); await startTask($, c, ch, saved); return }
   // answered, it is gone at once; not saved, it is back where it was, with the reason
   const was = (await read($, app)).changes?.[ch.state] ?? []
   ANSWERED.add(ch.id)
   await update($, app, x => ({ ...x, error: null, changes: { ...x.changes, [ch.state]: (x.changes?.[ch.state] ?? []).filter(q => q.id !== ch.id) } }))
-  const r = await hwaiPressed($, ['state:proposals', act === 'accept' ? '--accept' : '--dismiss', ch.id, '--state-id', ch.state])
+  const r = saved ?? await hwaiPressed($, ['state:proposals', act === 'accept' ? '--accept' : '--dismiss', ch.id, '--state-id', ch.state])
   if (!r.ok) {
     ANSWERED.delete(ch.id); if (act === 'accept') redone(false)
     await update($, app, x => { const l = (x.changes?.[ch.state] ?? []).filter(q => q.id !== ch.id); l.splice(Math.max(0, was.findIndex(q => q.id === ch.id)), 0, ch); return { ...x, error: r.error, changes: { ...x.changes, [ch.state]: l } } })
@@ -1837,7 +1850,7 @@ async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss') 
   }
   if (r.ok && act === 'accept' && isTool(ch)) await buildTool($, ch)
   // an offer taken: a feed is chosen in ADD FEED; a face or a team is made with the agent, who offered it
-  if (r.ok && act === 'accept' && ch.offer) {
+  if (r.ok && act === 'accept' && ch.offer && !saved) {
     const f = ch.kind === 'connect_feed' ? null : await fillChat($, { text: `I accepted your proposal: ${ch.offer}.${ch.about ? ` ${ch.about}` : ''}${ch.goal ? ` It is for the goal "${ch.goal}" (state ${ch.state}).` : ''} Do it with me.` })
     if (!f) { await openFaceAt($, c, 'me'); await set($, { faceTab: 'feeds' }); await openChooser($) } else if (!f.isFilled) $.ui.toast('Could not reach the chat box')
   }
@@ -1845,6 +1858,73 @@ async function changeAct($: Api, c: Ctx, ch: Change, act: 'accept' | 'dismiss') 
   if (act === 'accept' && !ch.offer) $.ui.toast(`Updated: ${ch.at ?? ch.goal ?? ch.what}`)
   void loadInbox($)
 }
+/** the agent ran a command in the person's own chat: what it did to a proposal or to the map shows as if they had pressed it */
+export async function doneInChat($: Api, c: Ctx, cmd: string, out: { isError?: boolean; text?: string }) {
+  const acts = actsOf(cmd)
+  if (!acts.length) return
+  const a = await read($, app), goals = eachGoal([...a.faces.flatMap(f => f.goals), ...(a.teams ?? []).flatMap(t => t.goals), ...a.goals]), text = out.text ?? '', home = onHome(a)
+  // failed somewhere: what is true now is read, and nothing is shown that may not have happened
+  if (failedIn(out)) {
+    const sids = new Set([chatOf()?.state, ...acts.map(x => x.act === 'write' ? x.state : x.act === 'propose' ? undefined : changeWith(a, x.id)?.state)].filter((x): x is string => !!x && goals.some(y => y.state === x)))
+    for (const sid of sids) await reloadGoals($, c, sid)
+    return
+  }
+  const ok: Hw = { ok: true, data: null, error: '' }
+  // the new wording first: the one it replaces is dismissed after it
+  if (acts.some(x => x.act === 'propose') && chatOf()) {
+    const { state } = chatOf()!, p = proposedIn(text), had = new Set((a.changes?.[state] ?? []).map(x => x.id))
+    if (p) await update($, app, x => { const l = x.changes?.[state] ?? []; return l.some(q => q.id === p.id) ? x : { ...x, changes: { ...x.changes, [state]: [...l, changeOf(state, p)] } } })
+    else await loadChanges($, state)
+    const made = ((await read($, app)).changes?.[state] ?? []).filter(x => !had.has(x.id)).pop(), chat = chatOf()
+    if (made && chat) chat.next = made.id
+  }
+  const again = new Set<string>()
+  for (const x of acts) {
+    if (x.act === 'propose') continue
+    const chat = chatOf()
+    if (x.act !== 'write') {
+      const now = await read($, app), ch = changeWith(now, x.id)
+      if (!ch) continue
+      // replaced by its new wording: the same box, the same flower, the same chat
+      const next = x.act === 'dismiss' && chat?.id === `prp:${ch.id}` ? (now.changes?.[ch.state] ?? []).find(q => q.id === chat.next) : undefined
+      if (next && chat) {
+        ANSWERED.add(ch.id); became(chat.id, `prp:${next.id}`)
+        if (AT_BOTTOM.id === chat.id) AT_BOTTOM.id = `prp:${next.id}`
+        chat.id = `prp:${next.id}`; chat.next = undefined
+        await update($, app, z => ({ ...z, changes: { ...z.changes, [ch.state]: (z.changes?.[ch.state] ?? []).flatMap(q => q.id === ch.id ? [next] : q.id === next.id ? [] : [q]) } }))
+        continue
+      }
+      // its answer was not printed: the proposals are read again, and say
+      if (!(x.act === 'accept' ? /Accepted the proposal/ : /Dismissed the proposal/).test(text)) { again.add(ch.state); continue }
+      if (x.act === 'accept' && home) launchChange(`acc-${ch.id}`, ch, goals, 'settled')
+      await changeAct($, c, ch, x.act, ok)
+      continue
+    }
+    const sid = x.state ?? chat?.state, y = goals.find(q => q.proposed && q.key === x.key && (!sid || q.state === sid))
+    if (y && (x.verb === 'delete' || x.verb === 'edit' && x.status === 'stated')) {
+      if (x.verb === 'edit' && home) launch(`spawn-${y.state}-${y.key}`, y.state, y.key, true, undefined, 'settled')
+      await proposalAct($, c, y, x.verb === 'edit' ? 'spawn' : 'dismiss', ok)
+      continue
+    }
+    if (!sid || !goals.some(q => q.state === sid)) continue
+    // the step they talk about no longer waits on the person: its box is answered, and the ghost in its button goes there
+    const freed = chat?.id === `step:${x.key}` && chat.state === sid && x.verb !== 'add' && x.verb !== 'task' && (x.verb === 'delete' || !!x.status || !!x.waits && !/^(authority|human|me)$/.test(x.waits))
+    if (freed) {
+      const q = goals.flatMap(z => z.state === sid ? z.waits : []).find(z => z.what === x.key)
+      if (home && x.verb !== 'delete') launch(chat.btn, sid, x.key, 'redo', undefined, 'freed')
+      closeChat(); again.add(sid)
+      if (q) await clearStep($, sid, q)
+      continue
+    }
+    // anything else on the map, while they talk: a ghost goes from CHAT to where it is
+    const at = [x.key, x.parent].find(k => k && goals.some(q => q.state === sid && !q.proposed && (q.key === k || q.nodes.some(n => n.key === k))))
+    if (at && chat?.sent && home && !FLIGHT && !again.has(sid)) launch(chat.btn, sid, at, 'redo', undefined, 'wrote')
+    again.add(sid)
+  }
+  if (again.size) await set($, {})
+  for (const sid of again) await reloadGoals($, c, sid, () => { if (REDO?.state === sid) redone(true) })
+}
+const changeWith = (a: App, id: string): Change | undefined => Object.values(a.changes ?? {}).flat().find(q => q.id === id)
 async function reloadGoals($: Api, c: Ctx, sid: string, before?: () => void) {
   void loadChanges($, sid)
   const g2 = await loadGoals($, c, sid)
@@ -1853,6 +1933,9 @@ async function reloadGoals($: Api, c: Ctx, sid: string, before?: () => void) {
 }
 // a state's goals as just read, wherever they show: ~me's, a face's, a team's
 async function keepGoals($: Api, sid: string, goals: GoalInfo[]) {
+  // the step discussed was settled somewhere else: that chat is over
+  const ch = chatOf()
+  if (ch?.state === sid && ch.id.startsWith('step:') && !eachGoal(goals).some(y => y.waits.some(w => `step:${w.what}` === ch.id))) closeChat()
   const a = await read($, app)
   await set($, { goals: a.stateId === sid ? goals : a.goals, faces: a.faces.map(f => f.stateId === sid ? { ...f, goals } : f),
     ...(a.teams ? { teams: a.teams.map(t => t.states.some(s => s.id === sid) ? { ...t, goals: [...t.goals.filter(y => y.state !== sid), ...goals] } : t) } : {}) })
@@ -3354,6 +3437,32 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
   const costs = (e: Eyebrow, ch: Change) => needsPlan(e, ch.goal, workingOf(a, ch.state))
   const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => { if (costs(e, ch)) return goJoin($); if (atHome) launchChange(`acc-${ch.id}`, ch, a.faces.flatMap(f => f.goals)); return changeAct($, c, ch, 'accept') }, undefined, false, l.on, l.line) }
   const PAID: Row[] = [[], g(' Requires paid plan.', K.dark)]
+  // CHAT on a proposal. While it is discussed it reads CHATTING, and END CHAT under the pointer: that accepts and rejects
+  // nothing, and leaves in the message box, not sent, the line that tells the agent it is over. On a step blocked on the
+  // person it is what answers it, so it is yellow
+  const chatBtn = (btnKey: string, o: { id: string; state: string; name: string; mark: string; text: string; step?: boolean }): Row => {
+    const chat = chatOf(), act = o.step ? 'unblock' : 'discuss', [fg, bg] = o.step ? [K.ink, K.wait] : [K.bright, K.btn]
+    if (chat?.id !== o.id) return btn(btnKey, `${AGENT} Chat`, false, async () => {
+      const text = `[3rdI ${act}] ${o.text}\n===\n`, f = await fillChat($, { text: o.text, act })
+      if (!f.isFilled) { $.ui.toast('Could not reach the chat box'); return }
+      openChat({ id: o.id, state: o.state, name: o.name, mark: o.mark, text, btn: btnKey }); await set($, {})
+    }, `Chat about ${o.name}`, false, fg, bg)
+    chat.btn = btnKey
+    const end = async () => {
+      closeChat(); await set($, {})
+      const typed = (await $.prompt.read().catch(() => null))?.text ?? '', rest = typed.startsWith(chat.text) ? typed.slice(chat.text.length) : typed
+      if (chat.sent) await $.prompt.fill({ text: `We're done discussing "${o.name}". Leave ${o.step ? 'the step' : 'the proposal'} as it is.\n\n${typed}` })
+      else if (rest !== typed) await $.prompt.fill({ text: rest })
+    }
+    const scope = `chat-${o.id}`, word = chatWord(!!chat.busy, tick), w = [...word].length + 2
+    const over: Row = btn(`end-${btnKey}`, '  END CHAT  '.slice(0, w - 2).padEnd(w - 2), false, end, 'End chat', true, fg, bg).map(x => ({ ...x, scope, lit: { fg, bg } }))
+    return [{ t: '', reveals: [{ scope, w, rows: [over] }] }, ...btn(btnKey, word, false, end, 'End chat', true, fg, bg).map(x => ({ ...x, scope, lit: { fg, bg } }))]
+  }
+  // a step blocked on the person: its CHAT; a goal that needs a plan opens JOIN instead
+  const stepChat = (btnKey: string, y: GoalInfo, q: GoalInfo['waits'][number]): Row => locked(y) ? btn(btnKey, `${AGENT} Chat`, false, () => goJoin($), `Chat about ${q.what}`, false, K.ink, K.wait)
+    : chatBtn(btnKey, { id: `step:${q.what}`, state: y.state, name: q.what, mark: `"${q.what}"`, text: unblockText(y, [q]), step: true })
+  // what takes a proposal is quiet while it is discussed, and still works
+  const quiet = (id: string, b: Row): Row => chatting(id) ? b.map(x => ({ ...x, fg: K.dim, bg: K.field })) : b
   // a goal's own steps: only the working goal's are free
   const locked = (y: GoalInfo) => needsPlan('TASK', y.key, workingOf(a, y.state))
   const unblock = (y: GoalInfo, ws?: GoalInfo['waits']) => locked(y) ? goJoin($) : unblockDraft($, y, ws)
@@ -3365,8 +3474,8 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     const inner = w - 2, e = eyebrowOf(ch), look = lookOf(e, ch)
     // REJECT, CHAT, then what takes it at the right edge
     const bs: Row = [...muted(`dis-${ch.id}`, 'Reject', () => changeAct($, c, ch, 'dismiss')), ...sp(1),
-      ...talk(`chat-${ch.id}`, `I want to discuss a proposal before I take or reject it: ${e.toLowerCase()}, "${ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.what}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).\nRead it first (hwai state:proposals --state-id ${ch.state} --json): why it was proposed, what it was read from, and exactly what taking it would do. ${ch.says?.some(x => x.changes?.length) ? ` Taking it would: ${ch.says.map(x => `${x.key ? `"${x.key}": ` : ''}${(x.changes ?? []).map(q => q.text).join('; ')}`).join('. ')}.` : ''} Tell me that in a few plain lines, then help me decide.`),
-      ...(ch.applies ? [...sp(1), ...takeBtn(`acc-${ch.id}`, e, ch)] : [])]
+      ...chatBtn(`chat-${ch.id}`, { id: `prp:${ch.id}`, state: ch.state, mark: ch.id, name: ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.says?.[0]?.key ?? ch.what, text: `I want to discuss a proposal before I take or reject it: ${e.toLowerCase()}, "${ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.what}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).\nRead it first (hwai state:proposals --state-id ${ch.state} --json): why it was proposed, what it was read from, and exactly what taking it would do. ${ch.says?.some(x => x.changes?.length) ? ` Taking it would: ${ch.says.map(x => `${x.key ? `"${x.key}": ` : ''}${(x.changes ?? []).map(q => q.text).join('; ')}`).join('. ')}.` : ''} Tell me that in a few plain lines, then help me decide.` }),
+      ...(ch.applies ? [...sp(1), ...quiet(`prp:${ch.id}`, takeBtn(`acc-${ch.id}`, e, ch))] : [])]
     // the kind, and beside it the team it is held for, if it is, and where it was read. Else it changes the goals of
     // the face it is shown in, on Home as on that face's own page: that goes without saying
     const tgt = ch.target ? (a.teams ?? []).find(t => t.states.some(x => x.id === ch.target)) : undefined
@@ -3513,7 +3622,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (!list.length) return [...rows, [...sp(lead), ...g('Nothing needs you. Your agents can go on.', K.dim)]]
     list.forEach((h, i) => {
       const y = eachGoal(all).find(z => z.waits.some(q => q.what === h.key))!, wt = y.waits.find(q => q.what === h.key)!
-      const go = unblockBtn(`help-${i}`, () => unblock(y, [wt]), `Unblock ${h.do}`)
+      const go = stepChat(`help-${i}`, y, wt)
       const iw = w - 2 * lead, first = wrap(h.do, iw - width(go) - 1)
       const small = [h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
       rows.push([])
@@ -3633,14 +3742,15 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     }
     if (FLIGHT && (FLIGHT.state !== sid || (FLIGHT.t0 === undefined ? now - FLIGHT.asked > 1500 : now - FLIGHT.t0 > FLIGHT.ms! + SPREAD_MS))) FLIGHT = null
     if (REDO && (REDO.state !== sid || (!FLIGHT && REDO.at === undefined) || (!REDO.saved && now - REDO.asked > 90_000))) REDO = null
-    const fly = FLIGHT, low: Row[] = fly ? held0(fly) : low0
-    if (!fly) LOW = low0
+    // what the agent writes during a chat leaves the box as it is: the chat goes on
+    const fly = FLIGHT, holds = !!fly && !fly.talk, low: Row[] = holds ? held0(fly) : low0
+    if (!holds) LOW = low0
 
     // a flower for each proposal, in the colour of its box; the one in the box is in bloom. None for a step blocked on
     // the person: its diamond is on the map. While a ghost is on its way the box is still the one just answered
     let tasksOn = 0
-    const waits = all.filter(x => !x.help), blooms = fly || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
-    tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
+    const waits = all.filter(x => !x.help), blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
+    tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) && chatOf()!.busy ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
     // a press brings its proposal into the box; with the first goals every one of them is there already
     const bring = (id: string) => async () => { AT_BOTTOM.id = id; await set($, {}) }
 
@@ -3727,11 +3837,14 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       const glows = [...new Set((cs ?? []).flatMap(x => x.goal && glowOf(x.goal, now) > 0 ? [x.goal] : []))].flatMap(key => { const t = stepAt(goals, key); return t ? [{ ...t, k: glowOf(key, now) }] : [] })
       // the ghost's way: up from its flower to the map, then around every goal but its own, to where it will work
       if (fly && fly.t0 === undefined && to && (fly.goal || to.color)) {
-        const end = fly.goal ? typed(cellsIn(win, to), W)[0] : spotIn(win, to), bx = Math.max(0, Math.min(W - 2, leftFrom() ?? W >> 1))
+        const end = fly.goal ? typed(cellsIn(win, to), W)[0] : spotIn(win, to)
+        // from its flower, or from CHAT's button, straight up
+        const r0 = fly.from ? low.findIndex(r => r.some(x => x.k === fly.from)) : -1, b0 = r0 < 0 ? 0 : low[r0]!.findIndex(x => x.k === fly.from)
+        const bx = Math.max(0, Math.min(W - 2, r0 < 0 ? leftFrom() ?? W >> 1 : width(low[r0]!.slice(0, b0)) + 1)), foot = r0 < 0 ? 1 : GROUND + 1 + r0
         if (end) {
           const mine = (x: number, y: number) => fly.goal ? ofGoal(win[y]![x]!, to) : within(win[y]![x]!, to)
           const cost = (x: number, y: number) => isAir(win[y]![x]!) && (x + 1 >= W || isAir(win[y]![x + 1]!)) || mine(x, y) ? 1 : win[y]![x]!.goal === to.goal ? 3 : 40
-          fly.way = [{ x: bx, y: shown + 1 }, { x: bx, y: shown }, ...wayTo(W, H, { x: bx, y: shown - 1 }, { x: Math.min(end.x, W - 2), y: end.y }, cost)]
+          fly.way = [...Array.from({ length: foot + 1 }, (_, i) => ({ x: bx, y: shown + foot - i })), ...wayTo(W, H, { x: bx, y: shown - 1 }, { x: Math.min(end.x, W - 2), y: end.y }, cost)]
           fly.ms = flightMs(fly.way); fly.t0 = now; fly.hue = fly.goal ? K.wait : to.color
         }
       }
@@ -3810,7 +3923,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     // the flowers, over their ground
     const m0 = out.length, of = new Map(waits.map(x => [x.id, x]))
     for (const p of petals(now)) {
-      const y = m0 - GROUND + p.row, x = p.there && !fly && !firsts.length ? of.get(p.id) : undefined
+      const y = m0 - GROUND + p.row, x = p.there && !holds && !firsts.length ? of.get(p.id) : undefined
       if (y >= 0 && p.x >= 0 && p.x < W) out[y] = overAt(out[y]!, p.x, [{ t: p.ch, fg: p.color, b: p.bold, ...(x ? { k: `fl-${p.id}-${p.row}-${p.x}`, name: `${x.eyebrow}: ${x.line}`, on: bring(p.id), scope: `fl-${p.id}`, lit: { fg: K.white } } : {}) }])
     }
     out.push([], ...low)
@@ -3860,7 +3973,7 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
     if (e.change) return changeBox(e.change, w)
     const { line, ink } = lookOf(e.eyebrow, e.change), inner = w - 2, h = e.help!, wt = waitAt(h.key)
     const small = [h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
-    const bs: Row = wt ? [...muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)), ...sp(1), ...unblockBtn('home-unblock', () => unblock(wt.y, [wt.q]), `Unblock ${h.do}`)] : []
+    const bs: Row = wt ? [...muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)), ...sp(1), ...stepChat('home-unblock', wt.y, wt.q)] : []
     const room = inner - width(bs) - e.eyebrow.length - 6
     return box([pbtns([...g(` ${e.eyebrow}`, ink, true), ...(small && room > 8 ? g(`  ${clip(small, room)}`, K.dark) : [])], bs, inner), [],
       ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(wt && locked(wt.y) ? PAID : [])], w, line)
@@ -4242,13 +4355,13 @@ export async function draw($: Api, c: Ctx, cols: number, who: string | null, tic
       return box(rows, w, K.wait)
     }
     const bs = [...edit, ...sp(1), ...muted(`dismiss-${y.state}-${y.key}`, 'Reject', () => proposalAct($, c, y, 'dismiss')), ...sp(1),
-      ...talk(`chat-${ek}`, `I want to discuss the proposed goal "${y.key}" before I take or reject it (state ${y.state}).`), ...sp(1),
+      ...chatBtn(`chat-${ek}`, { id: `goal:${y.id ?? y.key}`, state: y.state, mark: `"${y.key}"`, name: y.key, text: `I want to discuss the proposed goal "${y.key}" before I take or reject it (state ${y.state}).` }), ...sp(1),
       ...(canMerge ? muted(`merge-${y.state}-${y.key}`, 'Merge', async () => { DRAFT.delete('merge-q'); await set($, { merge: { ek, step: 'find' }, mergeQ: '' }); await c.focus(fkey('merge-q')).catch(() => undefined) }) : []), ...sp(canMerge ? 1 : 0),
       // ▾: ACCEPT opens a choice (the face or one of its teams); on no team it spawns at once
-      ...btn(`spawn-${y.state}-${y.key}`, homeTeams.length ? `ACCEPT ${a.spawnPick?.ek === ek ? '▴' : '▾'}` : 'Accept', false, async () => {
+      ...quiet(`goal:${y.id ?? y.key}`, btn(`spawn-${y.state}-${y.key}`, homeTeams.length ? `ACCEPT ${a.spawnPick?.ek === ek ? '▴' : '▾'}` : 'Accept', false, async () => {
         if (!homeTeams.length) { if (atHome) launch(`spawn-${y.state}-${y.key}`, y.state, y.key, true); return proposalAct($, c, y, 'spawn') }
         await set($, { spawnPick: a.spawnPick?.ek === ek ? null : { ek, to: null } })
-      }, undefined, false, K.ink, K.wait)]
+      }, undefined, false, K.ink, K.wait))]
     // ACCEPT's choice, in the proposal's own box: the heading and the goal stay, ACCEPT stays where it was
     // as plain words, and under the goal the face and each team it is on; you choose, then CONFIRM
     const pick = a.spawnPick?.ek === ek ? a.spawnPick : null

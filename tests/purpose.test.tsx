@@ -49,11 +49,11 @@ test('the STATE tab: the map (the card says the purpose), next steps, then the g
   const order = [' STATE ', ' ◔ VIEW ', 'NEXT STEPS', 'Choose the oven', 'Your agent can order it.', ' ADD GOAL ', '2 goals', 'the shop is open'].map(at)
   expect(order.every((x, i) => x > (order[i - 1] ?? -1))).toBe(true)
   expect(p.includes(TOP)).toBe(false)
-  expect(p.split(' ᗣ UNBLOCK ').length).toBe(2)             // one for each thing asked, none on the goals' cards
+  expect([p.split('\n').find(l => l.includes('Choose the oven'))!.includes(' ᗣ CHAT '), p.includes('UNBLOCK ')]).toEqual([true, false])   // on what is asked, none on the goals' cards
 })
-test('in NEXT STEPS only UNBLOCK is pressed', async () => {
+test('in NEXT STEPS only CHAT is pressed', async () => {
   const all = spansOf(await drawn(home({ openFace: 'me', next: { fs_x: { picks: [PICK] } } })))
-  expect(all.filter(x => x.k?.startsWith('help-')).map(x => x.t)).toEqual([' ᗣ UNBLOCK '])
+  expect(all.filter(x => x.k?.startsWith('help-')).map(x => x.t)).toEqual([' ᗣ CHAT '])
   expect(all.find(x => x.t === 'Choose the oven').on).toBe(undefined)
 })
 test('on the purpose map only whole goals answer the pointer, and a name takes the legend\'s place', async () => {
