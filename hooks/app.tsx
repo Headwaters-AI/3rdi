@@ -1412,6 +1412,10 @@ export function tickAccount(xs: Account[], id: string, on: boolean): Account[] {
   const up = xs.find(x => x.id === id)?.in, ys = xs.map(x => x.id === id || x.in === id ? { ...x, read: on } : x)
   return up ? ys.map(x => x.id === up ? { ...x, read: ys.some(y => y.in === up && y.read) } : x) : ys
 }
+/** the accounts of a feed not to be read when it connects: those unticked, and until one is, every address that may be somebody
+ *  else's too (a team's): of an account with several, only its main one starts ticked */
+export const leftOut = (a: Pick<App, 'addLeft'>, f?: FeedRow): string[] => a.addLeft && a.addLeft.feed === f?.feed ? a.addLeft.ids
+  : (f?.accounts ?? []).filter((x, _, xs) => x.in && !x.main && xs.some(y => y.in === x.in && y.main)).map(x => x.id)
 /** an account of a feed ticked or not: the next sync, and every search, reads only those ticked. One stays: with none
  *  there is nothing to read, and DISCONNECT is for that */
 async function setAccount($: Api, c: Ctx, f: FeedRow, id: string, on: boolean) {
@@ -2002,7 +2006,7 @@ async function connect($: Api, c: Ctx, feed: string, again = false) {
   // one that never got connected has nothing chosen to keep
   const keep = again && !!row?.linked
   // the accounts read are named, even the only one: one added to the computer later is then not read by itself
-  const left = a0.addLeft?.feed === feed ? a0.addLeft.ids : []
+  const left = leftOut(a0, row)
   const accts = keep ? [] : (row?.accounts ?? []).filter(x => !left.includes(x.id)).flatMap(x => ['--account', x.id])
   const mode = multi ? ['read', 'drafts', 'full'][i]! : null
   const first = a0.stage < STAGES
@@ -4002,7 +4006,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // the accounts of a feed that holds several, a line each, ticked when it is read, and under one the addresses it
   // writes from when it has several; nothing for a feed with only one
   const accountLines = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: Account) => Row[]): Row[] => (xs ?? []).length < 2 ? [] : [[],
-    [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', K.text, true)], ...xs!.map((x): Row => [...sp(x.in ? 5 : 1),
+    [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', K.text, true)],
+    ...(/calendar/i.test(key) ? [] : [...ptext('Tick only the ones that are just you. What they send counts as your words.', inner, K.dim), []]), ...xs!.map((x): Row => [...sp(x.in ? 5 : 1),
       { t: `${x.read ? '✓' : ' '} ${clip(x.name, inner - (x.in ? 9 : 5))}`, fg: x.read ? K.bright : K.dim, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) }]).flatMap((r, i) => [r, ...(under?.(xs![i]!) ?? [])])]
   // the goal a repository is for, a line each: none (each piece goes where it belongs), then the open face's
   // goals and those of its teams
@@ -4990,8 +4995,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const id = a.addPick!, ours = con && a.feeds.find(f => f.feed === TAKES_OVER[con.server] && f.status !== 'new' && f.status !== 'skipped')
       const back = async () => { await set($, { addPick: null, addTrust: null }) }
       const kind = con ? (MAIL.test(id) ? 'send' : 'read') : (own!.modes ?? []).length > 1 ? 'send' : 'read'
-      // every account is ticked until one is taken off, and one stays: nothing is read before CONNECT
-      const left = a.addLeft?.feed === id ? a.addLeft.ids : [], accts = own?.accounts?.map(x => ({ ...x, read: !left.includes(x.id) }))
+      // one stays: nothing is read before CONNECT
+      const left = leftOut(a, own), accts = own?.accounts?.map(x => ({ ...x, read: !left.includes(x.id) }))
       const tick = async (x: string, on: boolean) => {
         const next = tickAccount(accts!, x, on)
         if (!next.some(y => y.read)) { $.ui.toast('Keep at least one'); return }
