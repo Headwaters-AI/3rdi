@@ -133,3 +133,17 @@ test('a step shows what it holds: an answer, work given back; never "not yet", n
   const [goal] = goalsOf('fs_s', [p('g', '1', 'not yet', { role: 'goal', parent: null }), p('a', '1.1', 'Written, in letter.md'), p('b', '1.2', { cost: 12 }), p('c', '1.3', { draft: 'mail-draft:1' }), p('d', '1.4', 'Not yet.')] as any)
   expect(goal!.nodes.map(n => n.value ?? null)).toEqual([null, 'Written, in letter.md', '{"cost":12}', null, null])
 })
+test('a feed list whose read was lost to a reload, or failed, is asked for again by the regular check', async () => {
+  const lists = (x: any) => x.w.calls.filter((y: string) => y === 'feed:list').length
+  for (const page of [{ stage: 1, page: 'feeds', addFeed: true }, { stage: 3, page: 'home' }]) {
+    let down = true
+    const x = world('fs_lost', { ...page, feedsLoaded: false, feeds: [] }, { hw: (a: string[]) => a[0] === 'feed:list' ? down ? 'The list could not be read.' : { feeds: [{ feed: 'mail', title: 'Mail', problem: null }] } : undefined })
+    await poll(x.$, c); await settle(2000); expect([x.a().feedsLoaded, x.a().error, lists(x) > 0]).toEqual([false, 'The list could not be read.', true])
+    down = false; await poll(x.$, c); await settle(2000); expect([x.a().feedsLoaded, x.a().error, x.a().feeds.map((f: any) => f.feed)]).toEqual([true, null, ['mail']])
+  }
+  // one still under way is waited for, never asked twice
+  let free: () => void = () => undefined
+  const y = world('fs_slow', { stage: 1, page: 'feeds', addFeed: true, feedsLoaded: false, feeds: [] }, { hw: async (a: string[]) => a[0] === 'feed:list' ? (await new Promise<void>(ok => { free = ok }), { feeds: [] }) : undefined })
+  for (let i = 0; i < 3; i++) { await poll(y.$, c); await settle() }
+  expect(lists(y)).toBe(1); free(); await settle(2000); expect(y.a().feedsLoaded).toBe(true)
+})

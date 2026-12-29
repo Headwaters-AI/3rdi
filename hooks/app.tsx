@@ -1213,13 +1213,19 @@ const nextSync = (at: number | null) => {
 const TAKES_OVER: Record<string, string> = { claude_ai_Gmail: 'gmail' }
 // feeds of ours that a Claude connector reads too (Microsoft 365 has Outlook): offered no more, kept where connected
 const COVERED = new Set([...Object.values(TAKES_OVER), 'outlook'])
+// how many reads of the feeds are under way here, and what the last one to fail said
+let FEED_READS = 0, FEED_ERROR: string | null = null
 export async function loadFeeds($: Api, c: Ctx, face?: string) {
+  FEED_READS++
+  try { await readFeeds($, c, face) } finally { FEED_READS-- }
+}
+async function readFeeds($: Api, c: Ctx, face?: string) {
   void loadConnectors($)
   const at = await atFace($, face)
   const [l, s] = await Promise.all([hwai($, ['feed:list']), hwai($, ['feed:status', '--face', at.face])])
   const shown = async () => shownFace(await read($, app)) === at.face
-  if (!l.ok) { if (await shown()) await set($, { error: l.error }); return }
-  if (await shown()) await set($, { feedsLoaded: true })
+  if (!l.ok) { if (await shown()) { FEED_ERROR = l.error; await set($, { error: l.error }) } return }
+  if (await shown()) await update($, app, x => ({ ...x, feedsLoaded: true, error: x.error === FEED_ERROR ? null : x.error }))
   await readKept($, failures, at).catch(() => undefined)
   await readKept($, checks, at).catch(() => undefined)
   // a feed whose only lack is its sign-in ("run hwai feed:connect <feed>") is what CONNECT does: offer it,
@@ -3833,6 +3839,8 @@ async function stepAgain($: Api, c: Ctx) {
 async function look($: Api, c: Ctx) {
   {
     const x = await read($, app), want = pageFor(x)
+    // a read of the feeds that was lost (3rdI reloaded under it) or failed is made again: the list is never waited for in vain
+    if (!x.feedsLoaded && !FEED_READS && !x.entering && !x.unread && (x.page === 'feeds' || x.page === 'home')) void loadFeeds($, c).catch(() => undefined)
     if (x.stage <= STAGES && !x.unread && !x.entering) await stepAgain($, c)
     if (x.page !== want) {
       await set($, { page: want })
