@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.26.1
+
+- **ABOUT plays in a narrow window.** Under 58 columns, down to 38, the film's vertical version plays. Making the window wider or narrower swaps the two without starting over.
+
 ## 0.26.0
 
 - **CREATE TEAM.** When a sync finds a goal of a company, a club or another group, it proposes the team first. Its name, what it is for and who to invite are filled in right there, and people from your feeds are suggested to press. Nothing is made or sent before ACCEPT. The goal comes next, and its ACCEPT starts at the new team.
