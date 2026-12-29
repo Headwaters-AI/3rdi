@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, AT_BOTTOM, addSource, afterPulls, deleteTeam, draw, feedDone, goalsOf, loadTeams, poll, sendDraft, stateFor, toBlocked } from '../hooks/app'
+import { APP0, AT_BOTTOM, addSource, afterPulls, deleteTeam, draw, feedDone, goalsOf, loadTeams, poll, sendDraft, loadFeeds, resetApp, stateFor, toBlocked } from '../hooks/app'
 import { connectorGuard } from '../hooks/register'
 
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.block ? flat(x.block.rows) : x.input ? x.input.value : x.t).join('')).join('\n')
@@ -137,13 +137,29 @@ test('a feed list whose read was lost to a reload, or failed, is asked for again
   const lists = (x: any) => x.w.calls.filter((y: string) => y === 'feed:list').length
   for (const page of [{ stage: 1, page: 'feeds', addFeed: true }, { stage: 3, page: 'home' }]) {
     let down = true
+    await resetApp(world('fs_none', {}).$)
     const x = world('fs_lost', { ...page, feedsLoaded: false, feeds: [] }, { hw: (a: string[]) => a[0] === 'feed:list' ? down ? 'The list could not be read.' : { feeds: [{ feed: 'mail', title: 'Mail', problem: null }] } : undefined })
     await poll(x.$, c); await settle(2000); expect([x.a().feedsLoaded, x.a().error, lists(x) > 0]).toEqual([false, 'The list could not be read.', true])
     down = false; await poll(x.$, c); await settle(2000); expect([x.a().feedsLoaded, x.a().error, x.a().feeds.map((f: any) => f.feed)]).toEqual([true, null, ['mail']])
   }
   // one still under way is waited for, never asked twice
   let free: () => void = () => undefined
+  await resetApp(world('fs_none', {}).$)
   const y = world('fs_slow', { stage: 1, page: 'feeds', addFeed: true, feedsLoaded: false, feeds: [] }, { hw: async (a: string[]) => a[0] === 'feed:list' ? (await new Promise<void>(ok => { free = ok }), { feeds: [] }) : undefined })
   for (let i = 0; i < 3; i++) { await poll(y.$, c); await settle() }
   expect(lists(y)).toBe(1); free(); await settle(2000); expect(y.a().feedsLoaded).toBe(true)
+})
+test('choosing the first feed, the list shows as soon as this computer has it, never waiting for the server', async () => {
+  const hold = (what: string) => { let free: () => void = () => undefined; return { free: () => free(), hw: async (a: string[]) => a[0] === what ? (await new Promise<void>(ok => { free = ok }), { feeds: [] }) : a[0] === 'feed:list' ? { feeds: [{ feed: 'notes', title: 'Notes', problem: null }] } : undefined } }
+  const at = { stage: 1, page: 'feeds', addFeed: true, feedsLoaded: false, feeds: [] }, server = hold('feed:status'), x = world('fs_quick', at, server)
+  await resetApp(world('fs_none', {}).$)
+  void loadFeeds(x.$, c); await settle(2000)
+  expect([x.a().feedsLoaded, x.a().feeds.map((f: any) => [f.feed, f.status]), flat(await see(x.$)).includes('Looking for feeds')]).toEqual([true, [['notes', 'new']], false])
+  server.free(); await settle(2000); expect(x.a().feeds.map((f: any) => f.feed)).toEqual(['notes'])
+  // read once here already, it is there before it has been read again
+  const slow = hold('feed:list'), y = world('fs_quick2', at, slow); void loadFeeds(y.$, c); await settle(2000)
+  expect([y.a().feedsLoaded, y.a().feeds.map((f: any) => f.feed)]).toEqual([true, ['notes']]); slow.free()
+  // on Home the server's word is waited for: a connected feed is never shown as one to choose
+  const home = hold('feed:status'), z = world('fs_quick3', { ...at, stage: 3, page: 'home' }, home); void loadFeeds(z.$, c); await settle(2000)
+  expect(z.a().feedsLoaded).toBe(false); home.free(); await settle(2000); expect(z.a().feedsLoaded).toBe(true)
 })

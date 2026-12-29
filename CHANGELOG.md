@@ -5,6 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.28.1
 
 - **"Looking for feeds on this computer…" no longer stays.** If that read is lost or fails, I ask again a few seconds later.
+- **The feeds to choose from are there at once.** Your computer's own list is read while you say who you are, and no longer waits for the server.
 
 ## 0.28.0
 
