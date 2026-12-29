@@ -172,6 +172,10 @@ export type App = {
    *  browsed by hand from the goal down), then it is placed there */
   merge?: { ek: string; step: 'find' | 'suggest' | 'pick'; goal?: string; at?: string;
     suggestion?: { number: string; why: string; same?: boolean } | null; thinking?: boolean } | null
+  /** a team being made from a proposal: who is invited, by proposal */
+  teamTo?: Record<string, string[]>
+  /** the team made for a goal, by the goal's lasting id: its ACCEPT starts there */
+  teamFor?: Record<string, string>
   spawnPick?: { ek: string; to: string | null } | null   // SPAWN's box: the proposal, and where it goes ('face' or team:<id>), none until chosen
   mergeQ?: string                   // what is typed in MERGE's search: the goals and their parts that match every word
   faces: FaceInfo[]

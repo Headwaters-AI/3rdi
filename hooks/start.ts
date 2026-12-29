@@ -397,6 +397,7 @@ export const homeNote = (n: Now): string | null => {
   if (e === 'EXPAND GOAL') { const k = n.e!.change?.broad?.parts.filter(p => !p.isNew && !p.depth).length ?? 0; return k > 1 ? `${Count(k)} of your goals are part of something bigger.` : 'This goal is part of something bigger.' }
   if (e === 'DEFINE PURPOSE') return 'One thread runs through everything on your map. Is this your purpose?'
   if (e === 'CREATE FACE') return 'A face is specialized intelligence. This one would work on a goal you already have.'
+  if (e === 'CREATE TEAM') return 'You share this work with others. A team gives it a map of its own.'
   if (n.compiling) return '~me is learning how you make the call.'
   if (e === 'AWAKEN ~ME') return '✓ Your agent made its move. The result is in the chat, and the next call is yours.'
   if (n.reading && !n.live) return 'Your agent is reading your feed and mapping your goals. Give it a few minutes.'
