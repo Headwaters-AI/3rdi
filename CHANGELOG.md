@@ -2,6 +2,18 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.27.5
+
+- **Send a drafted message from Home.** When a step waits on you to send something an agent wrote, its box shows who it goes to, the address it leaves from and the text, with SEND beside CHAT. A draft that serves no goal shows too.
+- **Large feeds finish.** A feed with more than one read can carry is read in parts, oldest first, each kept before the next begins.
+- **Signal connects even when writing cannot be set up.** It is then read only, and says why.
+- **SYNC on a feed that is switched off says so,** and offers ENABLE.
+- **LOG OUT says when a key in your shell keeps you signed in,** and which one.
+- **The guard on sending and trust stops only a command that would do it,** not text that mentions one, nor its help.
+- **ABOUT:** RESTART shows only while the film is paused.
+- **Sign-up leaves the cursor where you put it.** A wrong field turns its name orange and says why. Whether a name is taken is no longer guessed: Headwaters says so when you create the account.
+- Needs hwai 0.3.42.
+
 ## 0.27.4
 
 - **AWAKEN ~ME** and the other proposals about a face have their name in brown. The line above AWAKEN ~ME no longer says your agent finished a task you rejected.

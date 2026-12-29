@@ -8,7 +8,7 @@ import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDed
 import { SETUP_TOOL, PLACES, isPlace } from './setup'
 import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
-import { chatOf, heard } from './chat'
+import { personOnly, chatOf, heard } from './chat'
 import { filmOpen, play as playFilm, stop as stopFilm } from './film'
 import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, setUpNow, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, movedToSide, moveToSide, stayHere, type Ctx, type Row } from './app'
@@ -98,18 +98,14 @@ const shown = (k: Field) => (k === 'password' ? rpt('\u2022', typed.password.len
 // the keys of what the page last drawn can focus
 let KEYS = new Set<string>()
 const ringOn = atom({ plugin: '3rdi', key: 'ringOn' } as const, null as string | null)
-// set while the cursor is sent back to a wrong field, so that move does not check the field it leaves
-let sendingBack = false
 
 // The server's own rules (backend auth.py USERNAME_PATTERN, utils/password.py), one field at a
-// time: what is wrong, in one short line that fits above the button, or null. Taken names stand
-// in for the server's answer until it is wired.
-const TAKEN = new Set(['admin', 'head', 'troy'])
+// time: what is wrong, in one short line that fits above the button, or null. Whether a
+// name is taken only the server knows, and it says so when the account is made.
 export function checkField(k: Field, f: SignupForm): string | null {
   if (k === 'username') {
     const u = f.username.replace(/^@/, '')
     if (!/^[a-z][a-z0-9_]{2,31}$/.test(u)) return '3-32 of a-z, 0-9 and _, a letter first.'
-    if (TAKEN.has(u)) return `@${u} is taken.`
     return null
   }
   if (k === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email) ? null : 'That email does not look right.'
@@ -253,7 +249,7 @@ export const register: Register = on => {
   // sending a draft and choosing what agents may do with a feed are the person's: an agent's own call is refused
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const cmd = e.command ?? ''
-    if (/\bhwai\s+feed:release\b|\bhwai\s+feed:mode\b[^\n|;&]*\b(read|drafts|full)\b|\bhwai\s+feed:connect\b[^\n|;&]*--(mode|trust)\b|\bhwai\s+feed:goals\b[^\n|;&]*\b(ask|settle|edit)\b|\bhwai\s+(feed|face):trust\b[^\n|;&]*\b(none|some|full)\b/.test(cmd))
+    if (personOnly(cmd))
       return { deny: 'Only the person sends a draft or changes what agents may do with a feed or folder, with a face, or with your goals. Leave the draft on its premise (blocked on them) and tell them it is ready: they press SEND in 3rdI.' }
     const r = await next(e)
     // what the agent of this chat did to a proposal or to the map shows at once, as if the person had pressed it
@@ -386,12 +382,8 @@ export const register: Register = on => {
       const was = await read($, inField)
       const now = fieldOf(e.element)
       await update($, inField, () => now)
-      if (sendingBack) { sendingBack = false; return moved }
-      // leaving a wrong field sends the cursor back into it, at the end of its text
-      if (was && was !== now && await touch($, was)) {
-        sendingBack = true
-        void $.ui.focus({ requestId: PANE, key: keyOf(was, await read($, gen)) }).catch(() => { sendingBack = false })
-      }
+      // a wrong one says so (its name in orange, the problem under the form); the cursor stays where the person put it
+      if (was && was !== now) await touch($, was)
     } catch { /* a check that fails never blocks the ring */ }
     return moved
   })
@@ -524,19 +516,18 @@ export const register: Register = on => {
               const g2 = await read($, gen)
               const to = (k: string) => {
                 void update($, ringOn, () => k)
-                void $.ui.focus({ requestId: PANE, key: k }).catch(() => { sendingBack = false })
+                void $.ui.focus({ requestId: PANE, key: k }).catch(() => undefined)
               }
               // wrong: the cursor stays in it, at the end of its text
-              if (problem) { sendingBack = true; return to(keyOf(key, g2)) }
+              if (problem) return to(keyOf(key, g2))
               // right: on to the next empty field; with all three filled, check them all and go to the first
               // wrong one, or to the button, so Enter again creates the account. Not awaited: the move is its
               // own event, and this handler must not wait on it.
               const now = typed, i = FIELDS.indexOf(key)
               const empty = [...FIELDS.slice(i + 1), ...FIELDS.slice(0, i)].find(k => !now[k])
-              if (empty) { sendingBack = true; return to(keyOf(empty, g2)) }
+              if (empty) return to(keyOf(empty, g2))
               let bad: Field | null = null
               for (const k of FIELDS) if (await touch($, k) && !bad) bad = k
-              sendingBack = true
               to(bad ? keyOf(bad, g2) : 'create')
             } } }]
       }
@@ -558,7 +549,7 @@ export const register: Register = on => {
         : btn('create', `  ${doing === 'install' ? 'Installing hwai…' : doing === 'create' ? 'Creating…' : 'Create account'}  `, false, () => undefined, 'Create account (fill in all three first)', false, AK.dark, AK.field)
       const line = (r: Row) => pad(r, 11 + FW)
       return drawn('page-signup', await withFilm($, askPage(aboutLink($), '3rdI reads the feeds you already have, maps what matters to you, and spawns specialized agents to move it forward.', [
-        line(field('username', 'Username', 'my_handle')), [], line(field('email', 'Email', 'you@example.com')), [], line(field('password', 'Password', '\u2022'.repeat(8))), [],
+        line(field('username', 'Username', 'my_handle')), [], line(field('email', 'Email', 'you@example.com')), [], line(field('password', 'Password', '8+ characters')), [],
         ...(err ? wrap(err, 50).map(t => g(t, AK.alert)) : [[]]), [], go1, [], [],
         [...g('Have an account? ', AK.dim), ...btn('to-login', doing === 'install' ? 'Installing hwai…' : doing === 'login' ? 'Loading…' : 'Login', false, signIn)],
         // back to the first screen, what was typed dropped; not while the account is being made
@@ -581,7 +572,10 @@ export const register: Register = on => {
         await $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
       }
     }
-    const logout = async () => { replay(); await resetApp($); await hwai($, ['account:logout']); await go('login')() }
+    const logout = async () => { replay(); await resetApp($)
+      const out = await hwai($, ['account:logout']), set = (out.data?.still_set as string[] | undefined) ?? []
+      if (set.length) $.ui.toast(`You are still signed in: ${set.join(' and ')} is set in your shell. Unset it, then restart Claude Code.`)
+      await go('login')() }
     animOn = true
     await read($, fast)
     const size = `${cols}:${e.viewport?.rows ?? 0}`

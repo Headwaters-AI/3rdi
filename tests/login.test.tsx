@@ -183,7 +183,8 @@ test('the field checks', () => {
   expect(checkField('username', f('ab', '', ''))).toMatch(/3-32/)
   expect(checkField('username', f('Ada', '', ''))).toMatch(/a-z/)
   expect(checkField('username', f('1ada', '', ''))).toMatch(/a letter first/)
-  expect(checkField('username', f('admin', '', ''))).toMatch(/taken/)
+  // whether a name is taken only the server knows
+  expect(checkField('username', f('admin', '', ''))).toBe(null)
   expect(checkField('username', f('@ada_1', '', ''))).toBe(null)
   expect(checkField('email', f('', 'nope', ''))).toMatch(/email/)
   expect(checkField('password', f('', '', 'abcdefgh'))).toMatch(/symbol/)
