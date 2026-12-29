@@ -126,14 +126,14 @@ const start = (over: any = {}) => { stop(); NEWEST.set('fs_h', 'x' as never); FI
 test("The third I: in its exact colours, upright, with the person's own face in its caption and its label", async () => {
   const real = CLOCK.now; let t = 0; CLOCK.now = () => t
   try {
-    const o = start(); await o.see(110, 60); play(o.$, 'pane'); await o.tick(); t = 1700
-    const p = picture(await o.see(110, 60)), two = said(p, 1), label = Array.from({ length: p.w }, (_, i) => String.fromCodePoint(cell0(p.cells)[(p.w + i) * 3]!)).join('')
+    const o = start(); await o.see(110, 61); play(o.$, 'pane'); await o.tick(); t = 1700
+    const p = picture(await o.see(110, 61)), two = said(p, 1), label = Array.from({ length: p.w }, (_, i) => String.fromCodePoint(cell0(p.cells)[(p.w + i) * 3]!)).join('')
     expect([p.key, p.w, p.h]).toEqual(['third-i-86', 86, 52])
     expect([two.trim(), two.indexOf('@ada~me'), label.indexOf('@ada~me'), PENS.indexOf(cell0(p.cells)[1]!)]).toEqual(['@ada~me', (86 - 7) >> 1, 9, 6])
     // ABOUT over it plays its own film from its start, and closed, this one goes on from where it was
-    o.w.a = { ...o.w.a, film: true }; const ab = picture(await o.see(110, 60)); expect([ab.key, frameOf(ab.cells)]).toEqual(['film-106', 0])
+    o.w.a = { ...o.w.a, film: true }; const ab = picture(await o.see(110, 61)); expect([ab.key, frameOf(ab.cells)]).toEqual(['film-106', 0])
     await o.tick(); t += 5000; await o.tick(); o.w.a = { ...o.w.a, film: false }
-    const back = picture(await o.see(110, 60)); expect([back.key, PENS.indexOf(cell0(back.cells)[1]!)]).toEqual(['third-i-86', 6])
+    const back = picture(await o.see(110, 61)); expect([back.key, PENS.indexOf(cell0(back.cells)[1]!)]).toEqual(['third-i-86', 6])
   } finally { CLOCK.now = real; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; stop() }
 })
 test('the first sync plays it on Home; the goals wait for its end or a press, a failed feed does not', async () => {
@@ -144,6 +144,10 @@ test('the first sync plays it on Home; the goals wait for its end or a press, a 
       const o = start(), rs = await o.see(cols, rows)
       expect([cols, !!picture(rs), text(rs).includes('Found so far: 2 plans'), text(rs).includes('SKIP'), rs.reduce((n, r) => n + rowH(r), 0) <= rows]).toEqual([cols, true, true, true, true])
     }
+    // why it plays is said above what was found, both quiet; and the page is as tall whichever is said
+    const w = start(), rows0 = await w.see(110, 48), line = (t: string) => rows0.findIndex((r: any[]) => r.map((x: any) => x.t ?? '').join('').includes(t))
+    expect([line("Here's an explainer while your agent syncs your first feed.") > 0, line('Found so far') - line("Here's an explainer")]).toEqual([true, 1])
+    expect(new Set(['Here', 'Found so far'].map(t => rows0[line(t)]!.find((x: any) => x.t.includes(t))!.fg)).size).toBe(1)
     // the goals are there: said under it, and it goes on
     const o = start(); await o.see(110, 48); play(o.$, 'pane'); await o.tick(); t += 1000; idle(o)
     const ready = await o.see(110, 48); expect([!!picture(ready), text(ready).includes('Your goals are ready.'), text(ready).includes('SKIP'), text(ready).includes('CREATE GOAL')]).toEqual([true, true, false, false])
