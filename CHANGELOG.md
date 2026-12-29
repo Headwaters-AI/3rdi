@@ -11,7 +11,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - **LOG OUT says when a key in your shell keeps you signed in,** and which one.
 - **The guard on sending and trust stops only a command that would do it,** not text that mentions one, nor its help.
 - **ABOUT:** RESTART shows only while the film is paused.
-- Sign-up no longer guesses which names are taken: Headwaters says so when you create the account.
+- **Sign-up leaves the cursor where you put it.** A wrong field turns its name orange and says why. Whether a name is taken is no longer guessed: Headwaters says so when you create the account.
 - Needs hwai 0.3.42.
 
 ## 0.26.2

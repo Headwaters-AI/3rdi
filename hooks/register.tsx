@@ -98,8 +98,6 @@ const shown = (k: Field) => (k === 'password' ? rpt('\u2022', typed.password.len
 // the keys of what the page last drawn can focus
 let KEYS = new Set<string>()
 const ringOn = atom({ plugin: '3rdi', key: 'ringOn' } as const, null as string | null)
-// set while the cursor is sent back to a wrong field, so that move does not check the field it leaves
-let sendingBack = false
 
 // The server's own rules (backend auth.py USERNAME_PATTERN, utils/password.py), one field at a
 // time: what is wrong, in one short line that fits above the button, or null. Whether a
@@ -384,12 +382,8 @@ export const register: Register = on => {
       const was = await read($, inField)
       const now = fieldOf(e.element)
       await update($, inField, () => now)
-      if (sendingBack) { sendingBack = false; return moved }
-      // leaving a wrong field sends the cursor back into it, at the end of its text
-      if (was && was !== now && await touch($, was)) {
-        sendingBack = true
-        void $.ui.focus({ requestId: PANE, key: keyOf(was, await read($, gen)) }).catch(() => { sendingBack = false })
-      }
+      // a wrong one says so (its name in orange, the problem under the form); the cursor stays where the person put it
+      if (was && was !== now) await touch($, was)
     } catch { /* a check that fails never blocks the ring */ }
     return moved
   })
@@ -521,19 +515,18 @@ export const register: Register = on => {
               const g2 = await read($, gen)
               const to = (k: string) => {
                 void update($, ringOn, () => k)
-                void $.ui.focus({ requestId: PANE, key: k }).catch(() => { sendingBack = false })
+                void $.ui.focus({ requestId: PANE, key: k }).catch(() => undefined)
               }
               // wrong: the cursor stays in it, at the end of its text
-              if (problem) { sendingBack = true; return to(keyOf(key, g2)) }
+              if (problem) return to(keyOf(key, g2))
               // right: on to the next empty field; with all three filled, check them all and go to the first
               // wrong one, or to the button, so Enter again creates the account. Not awaited: the move is its
               // own event, and this handler must not wait on it.
               const now = typed, i = FIELDS.indexOf(key)
               const empty = [...FIELDS.slice(i + 1), ...FIELDS.slice(0, i)].find(k => !now[k])
-              if (empty) { sendingBack = true; return to(keyOf(empty, g2)) }
+              if (empty) return to(keyOf(empty, g2))
               let bad: Field | null = null
               for (const k of FIELDS) if (await touch($, k) && !bad) bad = k
-              sendingBack = true
               to(bad ? keyOf(bad, g2) : 'create')
             } } }]
       }
