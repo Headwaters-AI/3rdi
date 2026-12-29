@@ -2978,7 +2978,7 @@ export async function doUpdate($: Api) {
 let HOME_BUSY = false
 let HOME_AT = 0
 // the speciality of a face with a purpose follows it, whoever changed the purpose and wherever: looked at each time
-// the faces are read. A write that was refused is not tried again until the purpose reads otherwise
+// the faces are read. Written once for each wording, even when it is refused or the server keeps it a little differently
 const SPEC_TRIED = new Map<string, string>()
 async function followPurpose($: Api, f: FaceInfo) {
   const p = f.goals.find(y => y.goals && !y.proposed)
@@ -2986,7 +2986,7 @@ async function followPurpose($: Api, f: FaceInfo) {
   const want = specialityOf(p.key, [f.name, f.name.split(' ')[0]!, f.alias])
   if (want === f.specialty || SPEC_TRIED.get(f.alias) === want) return
   SPEC_TRIED.set(f.alias, want)
-  if ((await hwai($, ['face:edit', f.alias, '--specialty', want])).ok) { f.specialty = want; SPEC_TRIED.delete(f.alias) }
+  if ((await hwai($, ['face:edit', f.alias, '--specialty', want])).ok) f.specialty = want
 }
 export async function loadHome($: Api, c: Ctx) {
   if (HOME_BUSY) return

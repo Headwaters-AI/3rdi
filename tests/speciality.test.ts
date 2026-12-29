@@ -13,16 +13,17 @@ test('a purpose is a speciality without its subject', () => {
   expect([[...long].length <= 80, long.endsWith('bread…') || long.endsWith('good…')]).toEqual([true, true])
 })
 
-test('each read of the faces writes a purpose\'s speciality once: after a change, never for a locked face or one without a purpose, nor again when refused', async () => {
+test('each read of the faces writes a purpose\'s speciality once: after a change, never for a locked face or one without a purpose, nor again when refused or kept a little differently', async () => {
   const goal = (key: string, o: any = {}) => ({ type: 'premise', number: '1', key, parent: null, role: 'goal', truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
   const states: Record<string, any[]> = {
     fs_a: [goal('You are a baker', { purpose: true })], fs_b: [goal('the oven is hot')], fs_c: [goal('Cy is a sailor', { purpose: true })],
     fs_d: [goal('Dot is a singer', { purpose: true })], fs_e: [goal('You are a poet', { purpose: true, status: 'proposed', number: null })] }
   const spec: Record<string, string> = { a: 'bread', b: 'bread', c: 'boats', d: 'songs', e: 'words' }, wrote: string[] = []
+  let kept = ''       // what the server adds to the text it is sent
   const say = (a: string[]): any => {
     if (a[0] === 'face:list') return Object.keys(spec).map(k => ({ alias: k, name: { a: 'Ada', c: 'Cy', d: 'Dot' }[k] ?? k, specialty: spec[k], state: { id: `fs_${k}` }, trust: 'some', read_only: k === 'c' }))
     if (a[0] === 'state:get') return { data: states[a[a.indexOf('--state-id') + 1]!] ?? [] }
-    if (a[0] === 'face:edit') { wrote.push(`${a[1]}: ${a[3]}`); if (a[1] === 'd') return null; spec[a[1]!] = a[3]!; return {} }
+    if (a[0] === 'face:edit') { wrote.push(`${a[1]}: ${a[3]}`); if (a[1] === 'd') return null; spec[a[1]!] = a[3]! + kept; return {} }
     return a[0] === 'face:get' ? { trust: 'some' } : null
   }
   let v: any = { ...APP0, page: 'home', stage: 4, feedsLoaded: true }
@@ -34,5 +35,8 @@ test('each read of the faces writes a purpose\'s speciality once: after a change
   expect(v.faces.find((f: any) => f.alias === 'a').specialty).toBe('A baker')
   await read(); expect(wrote).toEqual([])
   states.fs_a = [goal('You are a miller', { purpose: true })]
-  await read(); expect(wrote).toEqual(['a: A miller'])
+  await read(); expect(wrote.splice(0)).toEqual(['a: A miller'])
+  kept = '.'; states.fs_a = [goal('You are a potter', { purpose: true })]
+  await read(); await read(); await read()
+  expect([wrote, spec.a]).toEqual([['a: A potter'], 'A potter.'])
 })
