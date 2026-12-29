@@ -16,7 +16,7 @@ import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_H
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines, showering, showerRows, thinRow } from './start'
 import { underFilm, filmFailed, filmNow, isPaused, restart, sizeFor, toggle } from './film'
-import { garden, grown, regrow, type Part, syncBar, upTo } from './grows'
+import { garden, melted, regrow, type Part, syncBar, upTo } from './grows'
 import { bar, DONE } from './bar'
 import { CLOUD, isAir } from './sky'
 import { actsOf, askedOf, chatOf, chatting, chatWord, closeChat, openChat, failedIn, askChat, proposedIn } from './chat'
@@ -4721,10 +4721,10 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       own: sid && a.begun?.includes(sid) && !a.awakenNo && toAwaken(a) ? [{ id: 'own:awaken', eyebrow: 'AWAKEN ~ME', line: 'Give AI your taste and judgment', paid: free }] : [] })
     const e = all[0]
     // the first goals show once the agent is done with them, not while it still words them
-    // while they are looked for, The third I grows: it is seen through once, and then READY gives the page back. Something
-    // to answer (a feed that failed, a late agent) comes before it; and with nothing found there is nothing to deploy
+    // while they are looked for, The third I grows. The moment they are there it turns into the clouds and they take the
+    // page. Something to answer (a feed that failed, a late agent) comes before it
     const looking = making || !goalsRead(sid)
-    if (PREMIERE.on && (!first || broke || !looking && !all.length && grown())) PREMIERE.over = true
+    if (PREMIERE.on && (!first || broke || !looking && melted())) PREMIERE.over = true
     const show = first && !a.addFeed && !broke && !late && (a.feedsLoaded || FIRST_SYNC.on) && !PREMIERE.over && (making || PREMIERE.on)
     if (show) PREMIERE.on = true
     const status = a.busy && !on.length ? a.busy : !a.feedsLoaded ? 'Loading your feeds…' : !on.length ? (waiting ? 'Connecting…' : 'No feed yet')
@@ -4866,8 +4866,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         // all of the pane under the feeds, however wide it is; nothing else is drawn on it
         const pic = (p: Part): Row => [{ t: '', raster: p }]
         out.push([])
-        const { over, ready } = garden(cols, Math.max(8, paneRows - out.length), !looking && all.length > 0)
-        out.push(pic(over), ...(ready ? [[...pic(ready.left), { t: ready.label, fg: K.bg, bg: K.wait, b: true, k: 'grows-ready', name: 'I am ready: see the goals you found', on: async () => { PREMIERE.over = true; await set($, {}) } }, ...pic(ready.right)], pic(ready.under)] : []))
+        out.push(pic(garden(cols, Math.max(8, paneRows - out.length), !looking)))
         return
       }
       const wet = wetCells(now, W, tall + GROUND + 2, 0, 0)

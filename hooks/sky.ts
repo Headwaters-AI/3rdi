@@ -11,7 +11,7 @@ const BIT = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]]
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 // a number in [0, 1) fixed by its inputs
-const hash = (a: number, b: number, k: number): number => {
+export const hash = (a: number, b: number, k: number): number => {
   let h = (a * 374761393 + b * 668265263 + k * 2147483647) | 0
   h = Math.imul(h ^ (h >>> 13), 1274126177)
   h ^= h >>> 16
