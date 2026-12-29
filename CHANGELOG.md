@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.27.1
+
+- **The first sync's film** says why it plays, and what the sync has found so far is quieter under it.
+
 ## 0.27.0
 
 - **A film while your first feed is read: The third I,** with your own @name~me in it. When your goals are ready it says so and plays on: press SEE MY GOALS, or watch to the end. SKIP goes back to the map.

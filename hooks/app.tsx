@@ -4627,7 +4627,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // the first goals show once the agent is done with them, not while it still words them
     // while they are looked for, the film: it is never cut short by them, and gives the page back once it has been seen
     // to its end, or when it is asked to. Something to answer (a feed that failed, a late agent) comes before it
-    const looking = making || !goalsRead(sid), fit = sizeFor('third-i', C - 2, paneRows - over0 - 2), goOn = () => async () => { PREMIERE.over = true; await set($, {}) }
+    // under it, always as many rows: why it plays, and what was found
+    const why0 = evenly("Here's an explainer while your agent syncs your first feed.", C - 6), below = why0.length + 2
+    const looking = making || !goalsRead(sid), fit = sizeFor('third-i', C - 2, paneRows - over0 - below), goOn = () => async () => { PREMIERE.over = true; await set($, {}) }
     if (filmFailed() || PREMIERE.on && (!first || broke || late || !looking && (!fit || filmPlayed('third-i')))) PREMIERE.over = true
     const show = first && !broke && !late && a.feedsLoaded && !!fit && !filmFailed() && !PREMIERE.over && (making || PREMIERE.on)
     if (show) PREMIERE.on = true
@@ -4663,8 +4665,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
       : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
     const finding = !making ? '' : `${found}${took ? `${/[.…]$/.test(found) ? '' : '.'} Writing your goals: ${took} min so far.` : ''}`
-    const under1: Row[] = !show ? [] : looking ? evenly(finding || 'Loading your goals…', C - 6).slice(0, 2).map(l => mid(g(l, K.bright), C))
+    const under0: Row[] = !show ? [] : looking ? [...why0, ...evenly(finding || 'Loading your goals…', C - 6).slice(0, 2)].map(l => mid(g(l, K.dark), C))
       : [mid(g(all.length ? 'Your goals are ready.' : 'Your agent has read your feed.', K.bright, true), C), mid(btn('film-goals', all.length ? 'See my goals' : 'Go on', true, goOn()), C)]
+    const under1 = [...Array.from({ length: show ? Math.max(0, below - under0.length) : 0 }, (): Row => []), ...under0]
     const slot: Row[] = show ? under1 : slow.length ? slow : said.length || !live.length ? said : ill.length ? sick : key0
     // the proposals still being read: said under it, and seen where their flowers will stand
     const awaits = !!sid && live.length > 0 && goalsRead(sid) && READING.has(sid)
