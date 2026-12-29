@@ -507,6 +507,7 @@ const HOVER_LIT = '#d8dee4'  // the light grey a hovered premise's branch is lit
 export type Sg = {
   t: string; fg?: string; bg?: string; b?: boolean
   k?: string; on?: () => unknown; name?: string                                   // a button
+  lead?: string                                    // the colour of a button's first character, when it is not the rest's (a tick)
   scope?: string                                   // a hover group: every segment in it lights while any is under the pointer
   follow?: string[]                                // other hover groups it lights with, without heating them (a premise's ancestors)
   lit?: { fg: string; bg?: string }                // lit by recolouring it, never inverting it (a map cell keeps its shape)
@@ -4110,7 +4111,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const lead = `${t === now ? '✓' : ' '} ${TRUST_MARK[t]} ${`${TRUST_WORD[t]}:`.padEnd(8)}`
       const hint = trustHint(t, kind), room = inner - 3 - lead.length
       return ptext(short ? clip(hint.split(/(?<=\.) /)[0]!, room - 3) : hint, room, K.dark).map((r, i) => i === 0
-        ? [...sp(1), { t: lead, fg: K.dim, b: true, k: `trust-${key}-${t}`, name: `Permissions: ${TRUST_WORD[t]!.toLowerCase()}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
+        ? [...sp(1), { t: lead, fg: K.dim, lead: t === now ? K.white : undefined, b: true, k: `trust-${key}-${t}`, name: `Permissions: ${TRUST_WORD[t]!.toLowerCase()}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
         : [...sp(1 + lead.length), ...r])
     })
   // beside an account whose name does not say what it is
@@ -4118,11 +4119,11 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // the accounts of a feed that holds several, a line each, ticked when it is read, and under one the addresses it
   // writes from when it has several; nothing for a feed with only one
   const accountList = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: Account) => Row[], every: Row = []): Listed | null => (xs ?? []).length < 2 ? null : {
-    id: `accts-${key}`, head: [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', key.startsWith('new-') ? K.dark : K.text, !key.startsWith('new-')), ...(every.length ? [...sp(2), ...every] : [])],
+    id: `accts-${key}`, head: [...sp(1), ...(key.startsWith('new-') ? g(/calendar/i.test(key) ? 'Calendars' : 'Accounts', K.dark) : g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', K.text, true)), ...(every.length ? [...sp(2), ...every] : [])],
     note: /calendar/i.test(key) ? [] : [...ptext('Tick only the ones that are just you. What they send counts as your words.', inner, K.dark), []],
     groups: w => xs!.reduce<Row[][]>((all, x) => {
       const name = clip(x.name, w - (x.in ? 9 : 5)), line: Row = [...sp(x.in ? 5 : 1),
-        { t: `${x.read ? '✓' : ' '} ${name}`, fg: K.dim, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) },
+        { t: `${x.read ? '✓' : ' '} ${name}`, fg: K.dim, lead: x.read ? K.white : undefined, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) },
         ...g(clip(WHAT[x.name] ?? '', Math.max(0, w - len(name) - 3)), K.dark)], rows = [line, ...(under?.(x) ?? [])]
       if (x.in && all.length) all[all.length - 1]!.push(...rows); else all.push(rows)
       return all
@@ -5195,7 +5196,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const feedPage = (o: { name: Row; about: Row[]; perms: (short: boolean) => Row[]; list?: Listed | null; listFirst?: boolean; bs: Row }, inner: number, frame: number): Row[] => {
     const page = (tight: number, rows: Row[]): Row[] => {
       const gap: Row[] = tight > 2 ? [] : [[]], list = o.list ? [...gap, o.list.head, ...(tight > 2 ? [] : o.list.note), ...rows] : []
-      return [...gap, o.name, ...(tight ? [] : o.about), ...(o.listFirst ? list : []), ...gap, [...sp(1), ...g('PERMISSIONS', K.dark)], ...o.perms(tight > 1), ...(o.listFirst ? [] : list), ...gap, pbtns([], o.bs, inner), ...gap]
+      return [...gap, o.name, ...(tight ? [] : o.about), ...(o.listFirst ? list : []), ...gap, [...sp(1), ...g('Permissions', K.dark)], ...o.perms(tight > 1), ...(o.listFirst ? [] : list), ...gap, pbtns([], o.bs, inner), ...gap]
     }
     for (const [tight, spare] of [[0, 3], [0, 0], [1, 0], [2, 0], [3, 0]] as const) {
       const room = leftFor(page(tight, []), frame + spare)
@@ -5210,9 +5211,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const inner = panelW(C, addSize) - 2, rows: Row[] = [[]], REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
     if (gh.pick) {
       const back = () => a.busy ? Promise.resolve() : openGithub($)
-      rows.splice(0, 1, ...feedPage({ name: [...sp(1), ...g(clip(gh.pick, inner - 20), K.dark), ...g('   local', K.dark)],
+      rows.splice(0, 1, ...feedPage({ name: [...sp(1), ...g(clip(gh.pick, inner - 20), K.dark, true), ...g('   local', K.dark)],
         about: ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dark),
-        list: { id: 'goals-new-github', head: [...sp(1), ...g('FOR THE GOAL', K.dark)], note: [], groups: w => goalGroups('new-github', gh.goal ?? null, w, x => setGithub($, { goal: x })) }, listFirst: true,
+        list: { id: 'goals-new-github', head: [...sp(1), ...g('For the Goal', K.dark)], note: [], groups: w => goalGroups('new-github', gh.goal ?? null, w, x => setGithub($, { goal: x })) }, listFirst: true,
         perms: short => trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }, short),
         bs: a.busy ? g(`◷ ${a.busy}`, K.dim) : [...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))] }, inner, tallOf(chooseBox(COMFORT, [], undefined, GH_SAYS))))
     } else {
@@ -5246,7 +5247,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     if (need) {
       // it cannot be read yet: what it needs, and who does it with them. Once it can, this page is the next one
       const again = async () => { await set($, { addPick: null, addTrust: null }); void loadFeeds($, c) }
-      return chooseBox(title, [[], [...sp(1), ...g(need.title.toUpperCase(), K.dark), ...g(whose, K.dark)], [],
+      return chooseBox(title, [[], [...sp(1), ...g(need.title.toUpperCase(), K.dark, true), ...g(whose, K.dark)], [],
         ...ptext(con ? `${need.title} needs you to sign in first.` : `${need.title} needs setting up first.`, inner, K.text, true), ...ptext(need.about, inner, K.dim), [],
         ...ptext(con ? `SIGN IN lists your connectors in the chat: choose ${need.title} and approve it in your browser.` : 'Agent sets it up with you, one step at a time.', inner, K.text), [],
         pbtns([], [...muted('feed-back', 'Back', again), ...sp(2), ...(con ? btn('feed-signin', 'Sign in', true, async () => { await $.command.run({ command: 'mcp' }) }, 'Sign in', false, K.ink, K.wait)
@@ -5263,7 +5264,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const none = !!accts?.length && !accts.some(x => x.read)
       const every: Row = [...(left.every(x => start.includes(x)) ? offBtn('All') : muted('accts-all', 'All', () => set($, { addLeft: null }))), ...sp(1),
         ...(none ? offBtn('None') : muted('accts-none', 'None', () => leave(accts!.map(x => ({ ...x, read: false })))))]
-      const name: Row = [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.dark), ...g(whose, K.dark)]
+      const name: Row = [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.dark, true), ...g(whose, K.dark)]
       const list = accountList(`new-${id}`, accts, inner, tick, undefined, every), named = first ? COMFORT : title
       const says = `Please choose what Agent may do${list ? `, and which ${/calendar/i.test(id) ? 'calendars' : 'accounts'} I read` : ''}. Then connect.`
       return chooseBox(named, feedPage({ name, list, about: [
@@ -5277,7 +5278,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // the two lists stand side by side where both fit, else one under the other
     const two = inner >= 64, cw = two ? (inner - 2) >> 1 : inner
     const row = (key: string, name: string, pick: () => unknown, on = false): Row => { const t = clip(name.toUpperCase(), cw - 4)
-      return [...g(on ? ' ✓ ' : '   ', K.accent), on ? g(t, K.dim, true)[0]! : { t, fg: K.dim, b: true, k: key, name, on: pick }] }
+      return [...g(on ? ' ✓ ' : '   ', K.white), on ? g(t, K.dim, true)[0]! : { t, fg: K.dim, b: true, k: key, name, on: pick }] }
     const use = (id: string) => async () => { await set($, { addPick: id, addTrust: 'some' }) }
     const isOn = (f: FeedRow) => f.status !== 'new' && f.status !== 'skipped'
     const built = a.feeds.filter(f => f.feed !== 'files' && !f.feed.startsWith('github:') && !f.feed.startsWith('connector:') && hit(f.title))
@@ -5285,14 +5286,14 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // each group is named by one quiet line: where it runs, or who manages it
     const head = (t: string): Row[] => [[], ...ptext(t, cw, K.dark)], none = (t: string): Row => [...sp(3), ...g(t, K.dark)]
     // every feed there is, a line each; a group with none says so on its own
-    const groups: [string, Row[]][] = [['Custom local feeds', [...built.map(f => row(`use-${f.feed}`, f.title, use(f.feed), isOn(f))),
+    const groups: [string, Row[]][] = [['Custom Local Feeds', [...built.map(f => row(`use-${f.feed}`, f.title, use(f.feed), isOn(f))),
       ...(gh ? [row('pick-github', 'GitHub Issues', () => gh.problem ? use('github')() : openGithub($))] : [])]],
-    ['Claude managed plugins', theirs.map(x => row(`use-connector:${x.server}`, x.name, use(`connector:${x.server}`), !newConnectors().includes(x)))]]
+    ['Claude Managed Plugins', theirs.map(x => row(`use-connector:${x.server}`, x.name, use(`connector:${x.server}`), !newConnectors().includes(x)))]]
     const NONE = [none(!a.feedsLoaded ? 'Looking for feeds on this computer…' : 'None match.'), none(q ? 'None match.' : 'None in this session yet.')]
     const every = groups.flatMap(([t, l], i) => (l.length ? l : [NONE[i]!]).map(x => ({ t, x })))
     const boxOf = (lines: Row[]) => chooseBox(title, [
       ...lines,
-      ...head('FIND MORE'), ...ptext('Add any connector or plugin to Claude Code and it shows up in the list above.', inner, K.dark), [],
+      ...head('Find More'), ...ptext('Add any connector or plugin to Claude Code and it shows up in the list above.', inner, K.dark), [],
       [...sp(1), ...g('⌕ ', K.dim), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Search feeds, connectors and plugins', w: inner - 4, first: true,
         change: async (v: string) => { await set($, { addFilter: v, pages: { ...a.pages, feeds: 0 } }) }, submit: () => undefined } }], [],
       [...sp(1), ...muted('browse-connectors', 'Browse claude.ai', () => openUrl($, 'https://claude.ai/settings/connectors')), ...sp(2), ...muted('browse-plugins', 'Browse plugins', async () => { await $.command.run({ command: 'plugin' }) })], []], shut)
@@ -7328,7 +7329,7 @@ const painted = (ui: any, rows: Row[], cols: number, ring: string | null, paneFo
         // the groups it follows wrap its letters, each lighting them the same way while that group is hot
         // `here`, innermost so it wins: the colours of this one button while the pointer is on it, in a group of its own
         const hs = `here-${s.k}`
-        const own = s.here ? <Text hover={{ scope: sid(hs), color: s.here.fg, ...(s.here.bg ? { backgroundColor: s.here.bg } : {}) }}>{s.t}</Text> : s.t
+        const own = s.here ? <Text hover={{ scope: sid(hs), color: s.here.fg, ...(s.here.bg ? { backgroundColor: s.here.bg } : {}) }}>{s.t}</Text> : s.lead && !lit ? [<Text key="lead" color={s.lead}>{s.t.slice(0, 1)}</Text>, s.t.slice(1)] : s.t
         const inner = (s.follow ?? []).reduce<unknown>((x, sc) => <Text hover={hv(sc)}>{x}</Text>, own)
         const b0 = <Button key={s.k} label={s.name ?? s.t.trim()} plain onPress={press}><Text color={lit ? K.wait : s.fg} backgroundColor={lit ? K.ink : s.bg} bold={s.b} hover={tx}>{inner}</Text></Button>
         const b = s.here ? <Box key={`o${s.k}`} hover={{ scope: sid(hs) }}>{b0}</Box> : b0

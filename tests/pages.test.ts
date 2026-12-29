@@ -43,7 +43,7 @@ test('a page can be gone to by its number, typing goes back to the first, and a 
 })
 test('each group says where it runs or is managed', async () => {
   const s = stand({ connectors: connectors(3) }), t = (await s.rows(62, 48)).map(s.text).join(' ').replace(/\s+/g, ' ')
-  for (const x of ['Custom local feeds', 'Claude managed plugins']) expect(t).toContain(x)
+  for (const x of ['Custom Local Feeds', 'Claude Managed Plugins']) expect(t).toContain(x)
 })
 test('GitHub repositories come in pages too', async () => {
   const s = stand({ github: { problem: null, open: true, repos } }), seen: string[] = []
@@ -78,11 +78,11 @@ test('choosing the first feed: no box, a cloud at the top, rain from it, and flo
   expect(new Set(low).size).toBe(5)
 })
 test('the two lists of feeds stand side by side, names only; in a narrow pane one is under the other', async () => {
-  const at = async (w: number) => { const s = stand({ connectors: connectors(6) }), t = (await s.rows(w, 48)).map(s.text); return { t, a: t.findIndex(l => l.includes('Custom local')), b: t.findIndex(l => l.includes('Claude managed')) } }
+  const at = async (w: number) => { const s = stand({ connectors: connectors(6) }), t = (await s.rows(w, 48)).map(s.text); return { t, a: t.findIndex(l => l.includes('Custom Local')), b: t.findIndex(l => l.includes('Claude Managed')) } }
   const wide = await at(100), thin = await at(56)
   expect([wide.a === wide.b, thin.b > thin.a]).toEqual([true, true])
   expect(wide.t.some(l => /MESSAGES +TOOL 0/.test(l))).toBe(true)
-  for (const x of ['Custom local feeds', 'Claude managed plugins']) expect(wide.t.join('\n')).toContain(x)
+  for (const x of ['Custom Local Feeds', 'Claude Managed Plugins']) expect(wide.t.join('\n')).toContain(x)
   expect([wide, thin].some(x => x.t.join('').includes('on this Mac') || x.t.join('').includes('TOOL 0 claude.ai'))).toBe(false)
 })
 test('of the flowers under the cloud exactly one is five rows tall, about 15% are four, the others three', () => {
@@ -97,9 +97,9 @@ test('of the flowers under the cloud exactly one is five rows tall, about 15% ar
   expect([0, 1, 2].map(up => rows(up).size)).toEqual([3, 4, 5])
   expect([0, 1, 2].map(up => Math.max(...rows(up)))).toEqual([2, 2, 2])
 })
-test('search is under FIND MORE, and stays where it is while something is typed in it', async () => {
+test('search is under Find More, and stays where it is while something is typed in it', async () => {
   for (const [w, h, n] of [[100, 50, 6], [100, 40, 60], [58, 50, 6], [58, 36, 60]] as const) {
-    const s = stand({ connectors: connectors(n) }), at = async () => { const rows = await s.rows(w, h); return { y: rows.findIndex(r => r.some(x => x.input?.key === 'add-filter')), more: rows.findIndex(r => s.text(r).includes('FIND MORE')), go: rows.findIndex(r => r.some(x => x.k === 'browse-connectors')), f: rows.flat().find(x => x.input)! } }
+    const s = stand({ connectors: connectors(n) }), at = async () => { const rows = await s.rows(w, h); return { y: rows.findIndex(r => r.some(x => x.input?.key === 'add-filter')), more: rows.findIndex(r => s.text(r).includes('Find More')), go: rows.findIndex(r => r.some(x => x.k === 'browse-connectors')), f: rows.flat().find(x => x.input)! } }
     const a = await at(); expect([w, h, a.more < a.y && a.y < a.go]).toEqual([w, h, true])
     for (const q of ['tool 5', 'zzz', 'notes']) { await a.f.input.change(q); expect([w, h, n, q, (await at()).y]).toEqual([w, h, n, q, a.y]) }
   }
@@ -123,7 +123,7 @@ test("a feed's page asks for what there is to choose on it, and says MANUAL, EDI
   expect(many).toContain('Please choose what Agent may do, and which accounts I read. Then connect.')
   expect(git).toContain('Please choose the goal it is for, and what Agent may do. Then connect.')
   for (const t of [one, many, git]) {
-    expect(/PERMISSIONS .*MANUAL: .*✓ ◐ EDIT: .*AUTO: /.test(t)).toBe(true)
+    expect(/Permissions .*MANUAL: .*✓ ◐ EDIT: .*AUTO: /.test(t)).toBe(true)
     expect(/TRUST|NONE:|SOME:|FULL:|Help me get to know you/.test(t)).toBe(false)
   }
 })
@@ -167,13 +167,16 @@ test('a few accounts stay in one column with all that is said; an account keeps 
 })
 test('what can be pressed on a feed\'s page stands out: its options are bold and lighter, its headings plain and darker', async () => {
   const s = stand({ feeds: [{ feed: 'mail', title: 'Apple Mail', blurb: 'mail on this Mac', status: 'new', mode: 'read', modes: ['read', 'drafts', 'full'], accounts: boxes(3) }], addPick: 'mail', addTrust: 'some' }), xs = (await s.rows(100, 50)).flat()
-  const light = (x: any) => parseInt(x.fg.slice(1, 3), 16), heads = ['APPLE MAIL', 'PERMISSIONS', 'ACCOUNTS'].map(w => xs.find(x => (x.t ?? '').trim() === w)!), options = xs.filter(x => /^(trust|acct)-/.test(x.k ?? ''))
+  const light = (x: any) => parseInt(x.fg.slice(1, 3), 16), heads = ['Permissions', 'Accounts'].map(w => xs.find(x => (x.t ?? '').trim() === w)!), options = xs.filter(x => /^(trust|acct)-/.test(x.k ?? ''))
+  // the feed's own name is bold, and what is chosen has a white tick
+  expect(xs.find(x => (x.t ?? '').trim() === 'APPLE MAIL')!.b).toBe(true)
+  const ticked = options.filter(x => x.t.startsWith('✓')); expect([ticked.length > 3, ticked.every(x => light(x) < 0xe0 && x.lead === '#eef1f2'), options.some(x => !x.t.startsWith('✓') && x.lead)]).toEqual([true, true, false])
   expect([heads.every(x => !x.b), options.length > 5, Math.min(...options.map(light)) > Math.max(...heads.map(light))]).toEqual([true, true, true])
 })
 test('in a short window each permission is one line', async () => {
   const s = stand({ feeds: [{ feed: 'mail', title: 'Apple Mail', blurb: 'mail on this Mac', status: 'new', mode: 'read', modes: ['read', 'drafts', 'full'], accounts: boxes(30) }], addPick: 'mail', addTrust: 'some' })
   for (const cols of [60, 74, 80, 100]) {
     const rows = await s.rows(cols, 24), y = ['none', 'some', 'full'].map(t => rows.findIndex(r => r.some(x => x.k === `trust-new-mail-${t}`)))
-    expect([cols, y[1]! - y[0]!, y[2]! - y[1]!, s.text(rows[y[2]! + 1]!).trim().replace(/\s+/g, ' ')]).toEqual([cols, 1, 1, 'ACCOUNTS ALL NONE'])
+    expect([cols, y[1]! - y[0]!, y[2]! - y[1]!, s.text(rows[y[2]! + 1]!).trim().replace(/\s+/g, ' ')]).toEqual([cols, 1, 1, 'Accounts ALL NONE'])
   }
 })
