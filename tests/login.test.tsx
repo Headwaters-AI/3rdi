@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { APP0, draw, rowH } from '../hooks/app'
 
 const PANE = {
   plugin: '3rdi',
@@ -231,4 +232,14 @@ test('the empty change a field sends after Enter does not erase it', async ($, o
   await ui.input({ key: 'username', text: 'ada' })
   await ui.input({ key: 'username.1', text: '', kind: 'change' } as never)
   expect(await ui.find({ type: 'Input', key: 'username.1', text: 'ada' } as never)).toBeTruthy()
+})
+test('CONNECT is in the window, however short: under the page, or beside the feed\'s name when that would be cut', async () => {
+  const keys = (rs: any[]): string[] => rs.flatMap((r: any) => r.flatMap((x: any) => x.block ? keys(x.block.rows) : [x.k ?? '']))
+  const accounts = Array.from({ length: 9 }, (_, i) => ({ id: `a${i}`, name: `Account ${i}`, read: true }))
+  for (const [o, key] of [[{ addPick: 'mail' }, 'feed-connect'], [{ github: { problem: null, open: true, pick: 'acme/web', goal: null, repos: [] } }, 'repo-connect']] as const) for (const cols of [60, 80]) for (const tall of [22, 28, 34, 40, 48]) {
+    const a: any = { ...APP0, page: 'feeds', stage: 1, about: { name: 'Ada', age: '34', gender: 'woman' }, feedsLoaded: true, feeds: [{ feed: 'mail', title: 'Apple Mail', blurb: 'mail on this Mac', status: 'new', mode: 'read', modes: ['read', 'drafts', 'full'], accounts }], github: { problem: null }, ...o }
+    const $: any = { state: { get: async () => ({ value: a, version: 1 }), set: async () => ({}) }, ui: { invalidate: () => undefined }, store: { get: async () => undefined, set: async () => ({}) } }
+    let y = 0, at = -1; for (const r of await draw($, {} as any, cols, 'ada', 0, tall) as any[]) { const ks = keys([r]); if (ks.includes(key)) { at = y; expect(ks.some(k => /-back$/.test(k))).toBe(true) } y += rowH(r) }
+    expect([key, cols, tall, at > 0 && at < tall]).toEqual([key, cols, tall, true])
+  }
 })

@@ -4278,7 +4278,10 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     return { here, pager }
   }
   /** the rows a list in a box may take, so that the box, drawn without it as `bare`, is seen whole with `under` rows below it */
-  const roomFor = (bare: Row[], under: number) => { const tall = (l: Row[]) => l.reduce((k, x) => k + rowH(x), 0); return Math.max(5, paneRows - tall(out) - tall(bare) - under) }
+  const roomFor = (bare: Row[], under: number) => Math.max(5, leftFor(bare, under))
+  const tallOf = (l: Row[]) => l.reduce((k, x) => k + rowH(x), 0)
+  /** the rows of the window left once `box` stands under what is drawn, with `under` rows below it; less than none, it is cut */
+  const leftFor = (box: Row[], under: number) => paneRows - tallOf(out) - tallOf(box) - under
   /** a box's list in pages: every page as tall as the first, and the pages' line under it */
   const pagedIn = <T,>(id: string, xs: readonly T[], room: number, inner: number) => {
     const many = xs.length > room, { here, pager } = paged(id, xs, () => 1, many ? Math.max(5, room - 2) : room, inner - 2)
@@ -5039,14 +5042,20 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // ADD FEED on GitHub: the repositories to pick from, then the one picked with its goal, its trust and CONNECT
   // set-up's own boxes keep their inset; on Home these reach the same edges as every other box
   const addSize: PanelSize = setupDone ? 'screen' : 'content'
+  // a feed's page: its name, what it says, and BACK and CONNECT under it all; in a window too short to show them there,
+  // beside its name, so the page never has to be scrolled to go on
+  const feedPage = (name: Row, body: Row[], bs: Row, inner: number, under: number): Row[] => {
+    const all: Row[] = [[], name, ...body, [], pbtns([], bs, inner), []]
+    return leftFor(all, under + 2) < 0 ? [[], pbtns(name, bs, inner), ...body, []] : all
+  }
   const githubBox = (gh: NonNullable<App['github']>, under: number): Row[] => {
     const inner = panelW(C, addSize) - 2, rows: Row[] = [[]], REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
     if (gh.pick) {
       const back = () => a.busy ? Promise.resolve() : openGithub($)
-      rows.push(...ptext(gh.pick, inner, K.bright, true), ...ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dim),
+      rows.splice(0, 1, ...feedPage([...sp(1), ...g(clip(gh.pick, inner - 20), K.bright, true)], [...ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dim),
         [], [...sp(1), ...g('FOR THE GOAL', K.bright, true)], ...goalLines('new-github', gh.goal ?? null, inner, x => setGithub($, { goal: x })),
-        [], [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }), [],
-        ...(a.busy ? ptext(`◷ ${a.busy}`, inner, K.dim) : [pbtns([], [...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c), 'Connect', false, K.ink, K.wait)], inner)]), [])
+        [], [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) })],
+        a.busy ? g(`◷ ${a.busy}`, K.dim) : [...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c), 'Connect', false, K.ink, K.wait)], inner, under))
     } else {
       const q = (a.addFilter ?? '').trim(), on = new Set(a.feeds.filter(f => f.status !== 'new').map(f => f.feed.toLowerCase()))
       const found = (gh.repos ?? []).filter(r => !on.has(`github:${r.repo}`.toLowerCase()) && r.repo.toLowerCase().includes(q.toLowerCase()))
@@ -5096,11 +5105,12 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         if (!next.some(y => y.read)) { $.ui.toast('Keep at least one'); return }
         await set($, { addLeft: { feed: id, ids: next.filter(y => !y.read).map(y => y.id) } })
       }
-      return panel(C, addSize, [[], [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)],
+      const name: Row = [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)]
+      return panel(C, addSize, feedPage(name, [
         ...(own?.blurb ? ptext(whole(own.blurb), inner, K.dim) : []),
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : [[], ...ptext(readsWhat(id), inner, K.text)]), [],
-        [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), ...accountLines(`new-${id}`, accts, inner, tick), [],
-        pbtns([], [...muted('feed-back', 'Back', back), ...sp(2), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
+        [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), ...accountLines(`new-${id}`, accts, inner, tick)],
+        [...muted('feed-back', 'Back', back), ...sp(2), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner, under),
         K.line, title, shut)
     }
     const q = (a.addFilter ?? '').trim().toLowerCase(), hit = (t: string) => !q || t.toLowerCase().includes(q)
