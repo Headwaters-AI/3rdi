@@ -20,17 +20,27 @@ export async function hwPath($: Api) {
   } catch { HW = 'hwai' }
   return HW
 }
-/** The hwai CLI, installed with npm when it is missing. Null when it is there (or now is), else what to tell the person. */
-export async function ensureCli($: Api): Promise<string | null> {
+/** The hwai CLI, installed with npm when it is missing. Null when it is there (or now is), else what to tell the person.
+ *  `installing` is called when it has to be: that can take a minute, and the page says so */
+export async function ensureCli($: Api, installing: () => Promise<unknown> = async () => undefined): Promise<string | null> {
   if ((await hwPath($)).startsWith('/')) return null
   const npm = await $.process.run(['sh', '-c', 'command -v npm || ls -t "$HOME"/.nvm/versions/node/*/bin/npm 2>/dev/null | head -1'], { timeoutMs: 8000 }).catch(() => null)
   const at = npm?.stdout.trim() ?? ''
   if (!at.startsWith('/')) return '3rdI needs Node.js 18 or newer for the hwai CLI. Install it from nodejs.org, then press this again.'
   const dir = at.replace(/\/[^/]+$/, '')
+  await installing()
   const r = await $.process.run(['sh', '-c', 'export PATH="$1:$PATH"; npm i -g @headwaters-ai/cli@latest', 'sh', dir], { timeoutMs: 300_000 }).catch(() => null)
   resetHwPath()
-  if (!r || r.exitCode !== 0 || !(await hwPath($)).startsWith('/')) return 'The hwai CLI could not be installed. Run: npm i -g @headwaters-ai/cli'
-  return null
+  const by = 'In a terminal, run: npm i -g @headwaters-ai/cli'
+  if (!r) return `Installing hwai took too long and was stopped. ${by}`
+  if (r.exitCode !== 0) return `hwai could not be installed: ${npmSays(r.stderr)} ${by}`
+  return (await hwPath($)).startsWith('/') ? null : `hwai was installed, but 3rdI can't find it. ${by}`
+}
+/** npm's own reason, without its codes, paths and log file: the first line of its errors that is a sentence */
+export function npmSays(stderr: string): string {
+  const lines = stderr.replace(/\u001b\[[0-9;]*m/g, '').split('\n').map(l => /^npm (?:error|ERR!)\s*(.*)$/.exec(l.trim())?.[1]?.trim() ?? '').filter(Boolean)
+  const why = lines.find(l => !/^(code|syscall|path|dest|errno|A complete log)\b/.test(l))?.replace(/^Error:\s*/, '') ?? 'npm gave no reason'
+  return `${(why.length > 160 ? `${why.slice(0, 159)}…` : why).replace(/\.$/, '')}.`
 }
 // The server refuses a request at sign-in, before doing anything, while its database is
 // briefly out; that is safe to send again once, so a blip never reaches the person.

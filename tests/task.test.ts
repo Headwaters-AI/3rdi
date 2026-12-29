@@ -34,7 +34,7 @@ const world = (refuse: string | null, deny = false) => {
   const $: any = {
     state: { get: async () => ({ value: w.a, version: 1 }), set: async (_: any, v: any) => { w.a = v; return { isSet: true, version: 1 } } },
     store: { get: async () => undefined, set: async () => ({ isSet: true }) }, env: { get: async () => undefined },
-    clock: { sleep: async () => undefined, after: () => undefined }, ui: { toast: () => undefined },
+    clock: { sleep: async () => undefined, after: () => undefined }, ui: { invalidate: () => undefined, toast: () => undefined },
     prompt: { fill: async () => ({ isFilled: true }), read: async () => ({ text: '' }) },
     agent: { spawn: async (x: any) => { spawned.push(x.prompt); tasksAt.push(['spawn', tasks()]); return deny ? { deny: 'no' } : { agentId: 'a1' } }, list: async () => [] },
     process: { run: async (argv: string[]) => {

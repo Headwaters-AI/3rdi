@@ -12,7 +12,7 @@ const session = (slow: number[]) => {
   const $: any = {
     state: { get: async () => ({ value: w.a, version: w.version }), set: async (_: any, v: any, o: any) => { if (o?.ifVersion !== undefined && o.ifVersion !== w.version) return { isSet: false }; w.a = v; w.version++; return { isSet: true } } },
     store: { get: async (k: string, o: any) => o?.isVersioned ? { value: w.store.get(k), version: 0 } : w.store.get(k), set: async (k: string, v: any) => { w.store.set(k, v); return { isSet: true } }, delete: async (k: string) => { w.store.delete(k) } },
-    clock: { sleep: wait }, ui: { status: () => undefined, toast: () => undefined },
+    clock: { sleep: wait }, ui: { invalidate: () => undefined, status: () => undefined, toast: () => undefined },
     agent: { list: async () => w.agents, spawn: async (x: any) => { const id = `ag_${w.spawned.length + 1}`; w.spawned.push(x.description); w.agents.push({ id, status: 'running', description: x.description }); return { agentId: id } } },
     process: { run: async (argv: string[]) => {
       const c = argv.join(' ')

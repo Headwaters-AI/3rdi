@@ -1,4 +1,4 @@
-// @ts-nocheck: a copy, whole and unchanged below this line, from a release of the film; its own repo checks it
+// @ts-nocheck: a copy, whole and unchanged below this line, from a release of the film (Headwaters-AI/videos); its own repo checks it
 /*
  * The braille film (.brl): the one decoder, for this mod, the site's player and
  * 3rdI, which take a copy from a release of Headwaters-AI/origin-unknown.
@@ -14,6 +14,8 @@ type Head = {
   fps: number;
   frames: number;
   palette: string[];
+  /** The colour a dark film is drawn on. Without one it is light on black, or ink on paper. */
+  ground?: string;
   captions: Caption[];
   labels: Label[];
   parts: number[];
@@ -129,10 +131,20 @@ export function gunzip(src: Uint8Array, start = 0): { data: Uint8Array; end: num
   return { data: out.subarray(0, n), end: pos + 8 };
 }
 
-/** A film held in memory: any frame, the words on it, and what the caption says. */
-export function openFilm(file: Uint8Array) {
+/**
+ * A film held in memory: any frame, the words on it, and what the caption says.
+ * `me` is the viewer's own face, such as `@ada~me`, for a film that has a place for it.
+ */
+export function openFilm(file: Uint8Array, me = "~me") {
   const first = gunzip(file);
   const head = JSON.parse(new TextDecoder().decode(first.data)) as Head;
+  const named = (words: string) => words.split("{me}").join(me);
+  for (const caption of head.captions) caption[2] = caption[2].map(named);
+  for (const label of head.labels) {
+    const words = named(label[4]);
+    label[3] -= Math.floor((words.length - label[4].length) / 2);
+    label[4] = words;
+  }
   const size = head.cols * head.rows;
   const starts = [first.end];
   for (const part of head.parts) starts.push(starts[starts.length - 1] + part);

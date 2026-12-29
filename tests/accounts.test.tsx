@@ -11,7 +11,7 @@ const world = (a: any, said: Record<string, any> = {}, fails: Record<string, str
   const w = { held: { app: { ...APP0, ...a }, me: 'ada' } as any, n: 1, kept: {} as any, calls: [] as string[], said: { 'account:balance': { is_active: true }, 'face:get': ada, 'feed:list': { feeds: [{ feed: 'gmail', title: 'Gmail', problem: null }] }, 'feed:status': { feeds: [] }, 'state:get': { data: [] }, ...said } as any, fails }
   const $: any = {
     state: { get: async (r: any) => ({ value: w.held[r.key], version: w.n }), set: async (r: any, v: any, o: any) => { if (o?.ifVersion !== undefined && o.ifVersion !== w.n) return { isSet: false }; w.held[r.key] = v; w.n++; return { isSet: true } } },
-    ui: { toast: () => undefined, scroll: async () => undefined, open: async () => ({ isPlaced: true }), focus: async () => ({}), status: () => undefined },
+    ui: { invalidate: () => undefined, toast: () => undefined, scroll: async () => undefined, open: async () => ({ isPlaced: true }), focus: async () => ({}), status: () => undefined },
     store: { get: async (k: string, o?: any) => o?.isVersioned ? { value: w.kept[k], version: 0 } : w.kept[k], set: async (k: string, v: any) => { w.kept[k] = v; return { isSet: true } }, delete: async () => undefined },
     clock: { sleep: async () => undefined }, tool: { list: async () => [] }, agent: { list: async () => [] },
     process: { run: async (x: any) => { const v = Array.isArray(x) ? x : x.argv

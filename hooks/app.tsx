@@ -13,7 +13,7 @@ import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
-import { underFilm, filmFailed, filmNow, isPaused, restart, sizeFor, toggle } from './film'
+import { underFilm, filmFailed, filmNow, filmPlayed, isPaused, restart, sizeFor, toggle, type Reel } from './film'
 import { isAir } from './sky'
 import { actsOf, chatOf, chatting, chatWord, closeChat, failedIn, askChat, proposedIn } from './chat'
 import { type Petal, became, GROUND, growing, leftFrom, petals, standsAt, stir, tend } from './flowers'
@@ -86,7 +86,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AT_BOTTOM.id = null; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
+export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; AT_BOTTOM.id = null; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -1114,7 +1114,8 @@ async function ensureState($: Api, c: Ctx): Promise<string | null> {
   if (a.openFace) void loadHome($, c)
   return id
 }
-const BLURB: Record<string, string> = {}
+// hwai's own words for the calendar say a year back; what 3rdI connects reads less (readsWhat)
+const BLURB: Record<string, string> = { calendar: 'the events in Calendar on this Mac' }
 // the feeds that sign in through the browser
 const SIGNS_IN = new Set(['gmail', 'outlook'])
 // when the next sync is due: the feed's premise expires then and its pull runs again
@@ -1336,6 +1337,16 @@ const GOALS_HINT: Record<string, string> = {
   settle: 'Agents close the steps your own acts show; they propose the rest.',
   edit: 'Agents change your goals as they see fit.' }
 // TRUST (#2578): one setting for a feed or folder, made of the mode and the goals setting, read as the lower of the two
+// before CONNECT: how far back a feed is read (--window 30d), and what of it goes to the account. A connector gives notes
+// on their plans and no text; a feed of ours also gives what they wrote, a conversation with what it answers; a calendar
+// gives only what bears on their plans, and is read a year ahead
+const TALKS = /mail|message|whatsapp|telegram|signal|slack|outlook/i
+export const readsWhat = (id: string) => {
+  const cal = /calendar/i.test(id)
+  return `Reads the last 30 days${cal ? ' and the year ahead' : ''}, then what's new. Keeps ${cal || id.startsWith('connector:') ? 'only what bears on your goals.' : `what bears on your goals, and ${TALKS.test(id) ? 'the conversations you wrote in' : 'what you wrote'}.`}`
+}
+/** a feed's description as a sentence: the list may cut it, so the page after it has it whole */
+const whole = (t: string) => t && `${t[0]!.toUpperCase()}${t.slice(1).replace(/\.$/, '')}.`
 const TRUST = ['none', 'some', 'full'] as const
 const TRUST_WORD: Record<string, string> = { none: 'NONE', some: 'SOME', full: 'FULL' }
 // trust as a sign: what it is of (a face lives: a heart; a feed or folder has settings: a cog), then how much
@@ -1482,6 +1493,7 @@ export async function setUpNow($: Api, c: Ctx) {
 async function openChooser($: Api) {
   void loadConnectors($)
   await setGithub($, { open: false, pick: null })
+  await update($, app, x => ({ ...x, pages: { ...x.pages, feeds: 0, repos: 0 } }))
   await set($, { addFeed: true, addPick: null, addTrust: null, addFilter: '' })
 }
 export async function loadConnectors($: Api) {
@@ -1571,9 +1583,11 @@ async function useConnector($: Api, c: Ctx, server: string) {
 // the first sync is one stretch, from CONNECT until its goals are there: between its steps (the feed being added, a
 // reader that ended, the goal agent not yet started) nothing is marked as running, and Home is still waiting
 export const FIRST_SYNC = { on: false }
+/** the film, while the first goals are looked for: `on` once it played there, `over` once it gave the page back */
+export const PREMIERE = { on: false, over: false }
 async function toHome($: Api, f: Partial<App> = {}) {
   const first = (await read($, app)).stage < STAGES
-  if (first) FIRST_SYNC.on = true
+  if (first) { FIRST_SYNC.on = true; PREMIERE.on = PREMIERE.over = false }
   await set($, { ...f, ...(first ? { page: 'home', filter: 'home', stage: STAGES } : {}) })
 }
 /** the first feed could not be connected: back to choosing one, saying why */
@@ -3833,15 +3847,20 @@ export const AT_BOTTOM: { id: string | null } = { id: null }
 const ABOUT = '⏵ ABOUT'
 /** at the top of every page, before an account and after: opens the film, and closes it */
 export function aboutLink($: Api): Row { return muted('about-film', ABOUT, () => update($, app, a => ({ ...a, film: !a.film }))) }
-/** ABOUT: a film of what 3rdI does, in the middle of its box; clouds while it is read */
+/** the film in the middle of `inner` columns, its controls under it; clouds while it is read. It names the person's own face */
+function filmRows($: Api, reel: Reel, fit: readonly [number, number], inner: number, who: string | null, more: Row = []): Row[] {
+  const film = filmNow($, reel, fit, K.bg, who ? `@${who}~me` : '~me'), w = fit[0], lead = sp((inner - w) >> 1)
+  const picture: Row[] = film ? [[...lead, { t: '', raster: film }]] : Array.from({ length: fit[1] + underFilm(reel, w) - 2 }, (_, y) => [...lead, ...airRow(0, y, w)])
+  // on Home SKIP stands there, and RESTART only while it is paused
+  const buttons = !film ? [] : [...btn('film-play', isPaused() ? 'Play' : 'Pause', false, () => toggle($)), ...(reel === 'about' || isPaused() ? [...sp(1), ...btn('film-restart', 'Restart', false, () => restart($))] : []), ...(more.length ? [...sp(1), ...more] : [])]
+  return [...picture, [], [...lead, ...sp(1), ...(film ? right(buttons, g(film.time, K.dim), w - 2) : [])]]
+}
+/** ABOUT: the film in its box */
 function aboutBox($: Api, C: number, paneRows: number, close: () => unknown): Row[] {
-  const inner = panelW(C, 'screen') - 2, fit = sizeFor(inner, paneRows - 4), film = fit && !filmFailed() ? filmNow($, fit, K.bg) : null
+  const inner = panelW(C, 'screen') - 2, fit = sizeFor('about', inner, paneRows - 4)
   const framed = (rows: Row[]) => panel(C, 'screen', rows, K.line, g(' ABOUT ', K.bright, true), xBtn('about-close', close))
   if (!fit || filmFailed()) return framed([[], ...ptext(fit ? 'The film could not be read. Update 3rdI, or install it again.' : 'This window is too small for the film. Make it bigger, or its text smaller.', inner, K.text), []])
-  const w = fit[0], lead = sp((inner - w) >> 1)
-  const picture: Row[] = film ? [[...lead, { t: '', raster: film }]] : Array.from({ length: fit[1] + underFilm(w) - 2 }, (_, y) => [...lead, ...airRow(0, y, w)])
-  const controls = film ? right([...btn('film-play', isPaused() ? 'Play' : 'Pause', false, () => toggle($)), ...sp(1), ...btn('film-restart', 'Restart', false, () => restart($))], g(film.time, K.dim), w - 2) : []
-  return framed([...picture, [], [...lead, ...sp(1), ...controls]])
+  return framed(filmRows($, 'about', fit, inner, null))
 }
 /** a page, whole. ABOUT's film takes the place of all but its top row, in the middle of the pane */
 export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now(), layRows = paneRows): Promise<Row[]> {
@@ -4003,12 +4022,15 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         ? [...sp(1), { t: lead, fg: K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
         : [...sp(1 + lead.length), ...r])
     })
+  // beside an account whose name does not say what it is
+  const WHAT: Record<string, string> = { 'On My Mac': '  mail saved only on this Mac', iCloud: "  your Apple account's mail" }
   // the accounts of a feed that holds several, a line each, ticked when it is read, and under one the addresses it
   // writes from when it has several; nothing for a feed with only one
   const accountLines = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: Account) => Row[]): Row[] => (xs ?? []).length < 2 ? [] : [[],
     [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', K.text, true)],
     ...(/calendar/i.test(key) ? [] : [...ptext('Tick only the ones that are just you. What they send counts as your words.', inner, K.dim), []]), ...xs!.map((x): Row => [...sp(x.in ? 5 : 1),
-      { t: `${x.read ? '✓' : ' '} ${clip(x.name, inner - (x.in ? 9 : 5))}`, fg: x.read ? K.bright : K.dim, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) }]).flatMap((r, i) => [r, ...(under?.(xs![i]!) ?? [])])]
+      { t: `${x.read ? '✓' : ' '} ${clip(x.name, inner - (x.in ? 9 : 5))}`, fg: x.read ? K.bright : K.dim, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) },
+      ...g(clip(WHAT[x.name] ?? '', Math.max(0, inner - [...x.name].length - 3)), K.dim)]).flatMap((r, i) => [r, ...(under?.(xs![i]!) ?? [])])]
   // the goal a repository is for, a line each: none (each piece goes where it belongs), then the open face's
   // goals and those of its teams
   const goalLines = (key: string, now: { key: string; state: string } | null, inner: number, pick: (x: { key: string; state: string } | null) => unknown): Row[] => {
@@ -4203,7 +4225,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // the FACES home's FILTER: on the left under the top row; its box lists visibility, then every tag
   /** a long list in pages: the items of the one shown, and the line that says which they are and goes to the others (the
    *  same above and below them; nothing when there is one page) */
-  const paged = <T,>(id: string, xs: readonly T[], size: (x: T) => number, room: number) => {
+  const paged = <T,>(id: string, xs: readonly T[], size: (x: T) => number, room: number, W = C) => {
     const lists = inPages(xs, size, room), n = Math.max(0, Math.min(a.pages?.[id] ?? 0, lists.length - 1)), here = lists[n] ?? []
     const pager = (at: 'top' | 'end'): Row[] => {
       if (lists.length < 2) return []
@@ -4212,9 +4234,22 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         await $.ui.scroll({ in: '3rdi', to: { key: `${id}-${to ? 'prev' : 'next'}-top` }, block: 'start' }).catch(() => undefined)
       }
       const side = (key: string, label: string, to: number): Row => lists[to] ? btn(`${id}-${key}-${at}`, label, false, go(to)) : g(` ${label.toUpperCase()} `, K.dark, false, K.field)
-      return [[], right(g(`${from + 1}-${from + here.length} of ${xs.length}`, K.dim), [...side('prev', '‹ Prev', n - 1), ...sp(1), ...side('next', 'Next ›', n + 1)], C)]
+      // the first page, the last, and those around this one, to go straight to; a gap of one page is that page
+      const last = lists.length - 1, near = [0, n - 1, n, n + 1, last].filter((k, i, all) => k >= 0 && k <= last && all.indexOf(k) === i)
+      const num = (k: number): Row => [...(k === n ? g(` ${k + 1} `, K.ink, true, K.bright) : muted(`${id}-p${k + 1}-${at}`, `${k + 1}`, go(k))), ...sp(1)]
+      const nums = near.flatMap((k, i): Row => { const was = near[i - 1] ?? k - 1; return [...(k - was === 2 ? num(k - 1) : k - was > 2 ? g('… ', K.dark) : []), ...num(k)] })
+      const count = g(`${from + 1}-${from + here.length} of ${xs.length}`, K.dim), ends = (mid: Row): Row => [...side('prev', '‹ Prev', n - 1), ...sp(1), ...mid, ...side('next', 'Next ›', n + 1)]
+      const fits = [[count, ends(nums)], [[], ends(nums)], [[], ends(num(n))]].find(([l, x]) => width(l!) + 2 + width(x!) <= W) ?? [[], ends([])]
+      return [[], right(fits[0]!, fits[1]!, W)]
     }
     return { here, pager }
+  }
+  /** the rows a list in a box may take, so that the box, drawn without it as `bare`, is seen whole with `under` rows below it */
+  const roomFor = (bare: Row[], under: number) => { const tall = (l: Row[]) => l.reduce((k, x) => k + rowH(x), 0); return Math.max(5, paneRows - tall(out) - tall(bare) - under) }
+  /** a box's list in pages: every page as tall as the first, and the pages' line under it */
+  const pagedIn = <T,>(id: string, xs: readonly T[], room: number, inner: number) => {
+    const many = xs.length > room, { here, pager } = paged(id, xs, () => 1, many ? Math.max(5, room - 2) : room, inner - 2)
+    return { here, foot: (used: number): Row[] => many ? [...Array.from({ length: Math.max(0, Math.max(5, room - 2) - used) }, (): Row => []), ...pager('end').map((l): Row => l.length ? [...sp(1), ...l] : l)] : [] }
   }
   const facesFilterSect = () => {
     const ff = a.facesFilter ?? { vis: [], tags: [] }
@@ -4590,7 +4625,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       own: sid && a.begun?.includes(sid) && !a.awakenNo && toAwaken(a) ? [{ id: 'own:awaken', eyebrow: 'AWAKEN ~ME', line: 'Give AI your taste and judgment', paid: free }] : [] })
     const e = all[0]
     // the first goals show once the agent is done with them, not while it still words them
-    const held = first && making, own = !e && first && !making && a.feedsLoaded && goalsRead(sid), toSee = me.goals.length - live.length
+    // while they are looked for, the film: it is never cut short by them, and gives the page back once it has been seen
+    // to its end, or when it is asked to. Something to answer (a feed that failed, a late agent) comes before it
+    const looking = making || !goalsRead(sid), fit = sizeFor('third-i', C - 2, paneRows - over0 - 2), goOn = () => async () => { PREMIERE.over = true; await set($, {}) }
+    if (filmFailed() || PREMIERE.on && (!first || broke || late || !looking && (!fit || filmPlayed('third-i')))) PREMIERE.over = true
+    const show = first && !broke && !late && a.feedsLoaded && !!fit && !filmFailed() && !PREMIERE.over && (making || PREMIERE.on)
+    if (show) PREMIERE.on = true
+    const held = first && making || show, own = !e && first && !making && !show && a.feedsLoaded && goalsRead(sid), toSee = me.goals.length - live.length
     // the first goals: every one the agent found, whole, one above the other, until each is answered
     const begun = !!sid && !!a.begun?.includes(sid)
     const firsts = held || begun || live.length && me.goals.length > 3 ? [] : all.filter(x => x.goal)
@@ -4617,7 +4658,14 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...btn('goals-wait', 'Keep waiting', false, async () => { await set($, { mapFor: { ...writer!, ask: Date.now() + LONG_MS } }) }, 'Keep waiting for your goals'), ...sp(2),
       ...btn('goals-watch', 'Watch', false, async () => { const id = (await read($, app)).mappingId; if (id) await $.ui.view({ agentId: id }) }, 'See what your agent is doing'), ...sp(2),
       ...btn('goals-stop', 'Stop', false, () => stopWriter($), 'Stop writing your goals')], C)]
-    const slot: Row[] = slow.length ? slow : said.length || !live.length ? said : ill.length ? sick : key0
+    // what the sync has found, from the first find until the goals made from it are there
+    const src = making ? reading.find(f => f.bears) ?? on.find(f => f.bears) : undefined, hits = making && !reading.length ? cur?.found ?? cur?.hits ?? 0 : 0
+    const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
+      : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
+    const finding = !making ? '' : `${found}${took ? `${/[.…]$/.test(found) ? '' : '.'} Writing your goals: ${took} min so far.` : ''}`
+    const under1: Row[] = !show ? [] : looking ? evenly(finding || 'Loading your goals…', C - 6).slice(0, 2).map(l => mid(g(l, K.bright), C))
+      : [mid(g(all.length ? 'Your goals are ready.' : 'Your agent has read your feed.', K.bright, true), C), mid(btn('film-goals', all.length ? 'See my goals' : 'Go on', true, goOn()), C)]
+    const slot: Row[] = show ? under1 : slow.length ? slow : said.length || !live.length ? said : ill.length ? sick : key0
     // the proposals still being read: said under it, and seen where their flowers will stand
     const awaits = !!sid && live.length > 0 && goalsRead(sid) && READING.has(sid)
     const head: Row[] = awaits ? [slot[0] ?? [], mid(g('Loading proposals…', K.wait), C)] : slot.length ? inTwo(slot) : box1.length ? [[]] : []
@@ -4638,7 +4686,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // a flower for each proposal, in the colour of its box; the one in the box is in bloom. None for a step blocked on
     // the person: its diamond is on the map. None for the moment after an ACCEPT
     let tasksOn = 0
-    const waits = all.filter(x => !x.help), blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
+    const waits = show ? [] : all.filter(x => !x.help), blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
     tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : l.line === K.line ? K.text : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
     // a press brings its proposal into the box; with the first goals every one of them is there already
     // pressed again, what was in the box before comes back (or, answered since, what is first in the hopper)
@@ -4660,13 +4708,15 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, Math.max(1, H), z0)
     let mapTop = out.length
     if (!goals.length) {
-      // what the sync has found, from the first find until the goals made from it are there
-      const src = making ? reading.find(f => f.bears) ?? on.find(f => f.bears) : undefined, hits = making && !reading.length ? cur?.found ?? cur?.hits ?? 0 : 0
-      const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
-        : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
-      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? `${found}${took ? `${/[.…]$/.test(found) ? '' : '.'} Writing your goals: ${took} min so far.` : ''}` : ''
+      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : finding
+      if (show) {
+        // under ABOUT's film it waits where it is
+        const film = a.film ? [] : filmRows($, 'third-i', fit!, W, who, looking ? muted('film-skip', 'Skip', goOn()) : []), room = shown + GROUND + 2, h = film.reduce((n, r) => n + rowH(r), 0), above = Math.max(0, (room - h) >> 1)
+        out.push(...Array.from({ length: above }, (): Row => []), ...film, ...Array.from({ length: Math.max(0, room - h - above) }, (): Row => []))
+      } else {
       const wet = wetCells(now, W, tall + GROUND + 2, 0, 0)
       out.push(...emptySky(W, tall + GROUND + 2, say, y => wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color }))).slice(0, shown + GROUND + 2))
+      }
     } else {
       const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
       // a flight whose step is out of sight moves the map to its goal first; the map stays there until it is moved
@@ -4948,35 +4998,38 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // ADD FEED on GitHub: the repositories to pick from, then the one picked with its goal, its trust and CONNECT
   // set-up's own boxes keep their inset; on Home these reach the same edges as every other box
   const addSize: PanelSize = setupDone ? 'screen' : 'content'
-  const githubBox = (gh: NonNullable<App['github']>): Row[] => {
+  const githubBox = (gh: NonNullable<App['github']>, under: number): Row[] => {
     const inner = panelW(C, addSize) - 2, rows: Row[] = [[]], REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
     if (gh.pick) {
       const back = () => a.busy ? Promise.resolve() : openGithub($)
       rows.push(...ptext(gh.pick, inner, K.bright, true), ...ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dim),
         [], [...sp(1), ...g('FOR THE GOAL', K.bright, true)], ...goalLines('new-github', gh.goal ?? null, inner, x => setGithub($, { goal: x })),
         [], [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }), [],
-        ...(a.busy ? ptext(`◷ ${a.busy}`, inner, K.dim) : [pbtns([], [...(setupDone ? [...muted('repo-cancel', 'Cancel', back), ...sp(2)] : []), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))], inner)]), [])
+        ...(a.busy ? ptext(`◷ ${a.busy}`, inner, K.dim) : [pbtns([], [...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c), 'Connect', false, K.ink, K.wait)], inner)]), [])
     } else {
       const q = (a.addFilter ?? '').trim(), on = new Set(a.feeds.filter(f => f.status !== 'new').map(f => f.feed.toLowerCase()))
       const found = (gh.repos ?? []).filter(r => !on.has(`github:${r.repo}`.toLowerCase()) && r.repo.toLowerCase().includes(q.toLowerCase()))
       const typed = REPO.test(q) && !(gh.repos ?? []).some(r => r.repo.toLowerCase() === q.toLowerCase()) ? q : null
       const pick = (repo: string) => async () => { await set($, { addFilter: '', addTrust: 'some' }); await setGithub($, { pick: repo, goal: null }) }
       rows.push([...sp(1), { t: '', input: { key: 'repo-filter', value: a.addFilter ?? '', hint: 'Find one of yours, or type any owner/repo', w: inner - 2,
-        change: async (v: string) => { await set($, { addFilter: v }) }, submit: async (v: string) => { const one = REPO.test(v.trim()) ? v.trim() : found.length === 1 ? found[0]!.repo : null; if (one) await pick(one)() } } }], [])
+        change: async (v: string) => { await set($, { addFilter: v, pages: { ...a.pages, repos: 0 } }) }, submit: async (v: string) => { const one = REPO.test(v.trim()) ? v.trim() : found.length === 1 ? found[0]!.repo : null; if (one) await pick(one)() } } }], [])
+      // the box's own lines: its frame, the field, BACK, and what surrounds them
+      const list = pagedIn('repos', found, roomFor(Array.from({ length: typed ? 9 : 8 }, (): Row => []), under), inner)
       if (typed) rows.push([...sp(1), ...link('repo-typed', ` ${typed} `, K.bright, pick(typed), true)])
       if (!gh.repos) rows.push([...sp(2), ...g('Loading your repositories…', K.dark)])
       else if (gh.error) rows.push(...ptext(gh.error, inner, K.alert))
-      else for (const r of found.slice(0, 12)) rows.push([...sp(1), ...link(`repo-${r.repo}`, ` ${r.repo} `, K.dim, pick(r.repo)), ...(r.private ? g(' private', K.dark) : [])])
+      else for (const r of list.here) rows.push([...sp(1), ...link(`repo-${r.repo}`, ` ${r.repo} `, K.dim, pick(r.repo)), ...(r.private ? g(' private', K.dark) : [])])
       if (gh.repos && !gh.error && !found.length && !typed) rows.push([...sp(2), ...g('None match.', K.dark)])
-      if (found.length > 12) rows.push([...sp(2), ...g(`${found.length - 12} more: type to find one.`, K.dark)])
-      rows.push([])
+      rows.push(...list.foot(list.here.length))
+      // back to every feed there is
+      rows.push([], pbtns([], muted('repos-back', 'Back', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFilter: '', addTrust: null }) }), inner), [])
     }
     return panel(C, addSize, rows, K.line, g(' ADD GITHUB ISSUES ', K.bright, true), !setupDone ? undefined : xBtn('repo-close', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFeed: false, addFilter: '', addTrust: null }) }))
   }
   // choosing a feed, the same on the way in, over Home's map and on a face's FEEDS: every feed there is, each with
   // what to press; then, for the one chosen, how far agents may go with it
-  const chooser = (): Row[] => {
-    if (a.github?.open) return githubBox(a.github)
+  const chooser = (under = 2): Row[] => {
+    if (a.github?.open) return githubBox(a.github, under)
     const w = panelW(C, addSize), inner = w - 2, first = !setupDone, title = g(first ? ' CHOOSE YOUR FIRST FEED ' : ' ADD FEED ', K.bright, true)
     const shut = first ? undefined : xBtn('add-close', async () => { await set($, { addFeed: false, addFilter: '', addPick: null, addTrust: null }) })
     const con = (a.connectors ?? []).find(x => `connector:${x.server}` === a.addPick), own = con ? undefined : a.feeds.find(f => f.feed === a.addPick)
@@ -4987,13 +5040,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       return panel(C, addSize, [[], [...sp(1), ...g(need.title.toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)], [],
         ...ptext(con ? `${need.title} needs you to sign in first.` : `${need.title} needs setting up first.`, inner, K.text, true), ...ptext(need.about, inner, K.dim), [],
         ...ptext(con ? `SIGN IN lists your connectors in the chat: choose ${need.title} and approve it in your browser.` : 'Your agent sets it up with you, one step at a time.', inner, K.text), [],
-        pbtns([], [...(first ? [] : [...muted('feed-back', 'Back', again), ...sp(2)]), ...(con ? btn('feed-signin', 'Sign in', true, async () => { await $.command.run({ command: 'mcp' }) }, 'Sign in', false, K.ink, K.wait)
+        pbtns([], [...muted('feed-back', 'Back', again), ...sp(2), ...(con ? btn('feed-signin', 'Sign in', true, async () => { await $.command.run({ command: 'mcp' }) }, 'Sign in', false, K.ink, K.wait)
           : agentBtn('feed-setup', 'Chat', () => fillChat($, { text: `Help me set up the ${need.title} feed on this machine. hwai says: ${need.problem} Follow the Headwaters skill's references/feeds.md (Setting a feed up).` })))], inner), []],
         K.line, title, shut)
     }
     if (con || own) {
       const id = a.addPick!, ours = con && a.feeds.find(f => f.feed === TAKES_OVER[con.server] && f.status !== 'new' && f.status !== 'skipped')
-      const back = async () => { await set($, { addPick: null, addTrust: null }) }
+      const back = async () => { if (!a.busy) await set($, { addPick: null, addTrust: null }) }
       const kind = con ? (MAIL.test(id) ? 'send' : 'read') : (own!.modes ?? []).length > 1 ? 'send' : 'read'
       // one stays: nothing is read before CONNECT
       const left = leftOut(a, own), accts = own?.accounts?.map(x => ({ ...x, read: !left.includes(x.id) }))
@@ -5003,9 +5056,10 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         await set($, { addLeft: { feed: id, ids: next.filter(y => !y.read).map(y => y.id) } })
       }
       return panel(C, addSize, [[], [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)],
-        ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : []), [],
+        ...(own?.blurb ? ptext(whole(own.blurb), inner, K.dim) : []),
+        ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : [[], ...ptext(readsWhat(id), inner, K.text)]), [],
         [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), ...accountLines(`new-${id}`, accts, inner, tick), [],
-        pbtns([], [...(first ? [] : [...muted('feed-back', 'Back', back), ...sp(2)]), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
+        pbtns([], [...muted('feed-back', 'Back', back), ...sp(2), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
         K.line, title, shut)
     }
     const q = (a.addFilter ?? '').trim().toLowerCase(), hit = (t: string) => !q || t.toLowerCase().includes(q)
@@ -5017,19 +5071,26 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const isOn = (f: FeedRow) => f.status !== 'new' && f.status !== 'skipped'
     const built = a.feeds.filter(f => f.feed !== 'files' && !f.feed.startsWith('github:') && !f.feed.startsWith('connector:') && hit(f.title))
     const gh = a.github && hit('github issues') ? a.github : null, theirs = (a.connectors ?? []).filter(x => hit(x.name))
-    const head = (t: string): Row[] => [[], [...sp(1), ...g(t, K.bright, true)]], none = (t: string): Row => [...sp(3), ...g(t, K.dark)]
-    return panel(C, addSize, [[], [...sp(1), ...g('⌕ ', K.dim), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Search feeds, connectors and plugins', w: inner - 4,
-        change: async (v: string) => { await set($, { addFilter: v }) }, submit: () => undefined } }],
-      ...head('BUILT BY HEADWATERS'),
-      ...built.map(f => row(`use-${f.feed}`, f.title, f.blurb, use(f.feed), isOn(f))),
-      ...(gh ? [row('pick-github', 'GitHub Issues', 'issues and pull requests, a repository at a time', () => gh.problem ? use('github')() : openGithub($))] : []),
-      ...(built.length || gh ? [] : [none(!a.feedsLoaded ? 'Looking for feeds on this computer…' : 'None match.')]),
-      ...head('YOUR CLAUDE CODE CONNECTORS AND PLUGINS'),
-      ...theirs.map(x => row(`use-connector:${x.server}`, x.name, x.signedIn ? x.source : `${x.source} · not signed in`, use(`connector:${x.server}`), !newConnectors().includes(x))),
-      ...(theirs.length ? [] : [none(q ? 'None match.' : 'None in this session yet.')]),
+    // where each group runs, or is managed, under its name
+    const SAYS: Record<string, string> = { 'BUILT BY HEADWATERS': 'Custom feed connectors that run locally.',
+      'YOUR CLAUDE CODE CONNECTORS AND PLUGINS': 'You manage these at claude.ai, and with /plugin or /mcp.' }
+    const head = (t: string): Row[] => [[], [...sp(1), ...g(t, K.bright, true)], ...(SAYS[t] ? ptext(SAYS[t]!, inner, K.dark) : [])], none = (t: string): Row => [...sp(3), ...g(t, K.dark)]
+    // every feed there is, a line each; a group with none says so on its own
+    const groups: [string, Row[]][] = [['BUILT BY HEADWATERS', [...built.map(f => row(`use-${f.feed}`, f.title, f.blurb, use(f.feed), isOn(f))),
+      ...(gh ? [row('pick-github', 'GitHub Issues', 'issues and pull requests, a repository at a time', () => gh.problem ? use('github')() : openGithub($))] : [])]],
+    ['YOUR CLAUDE CODE CONNECTORS AND PLUGINS', theirs.map(x => row(`use-connector:${x.server}`, x.name, x.signedIn ? x.source : `${x.source} · not signed in`, use(`connector:${x.server}`), !newConnectors().includes(x)))]]
+    const NONE = [none(!a.feedsLoaded ? 'Looking for feeds on this computer…' : 'None match.'), none(q ? 'None match.' : 'None in this session yet.')]
+    const every = groups.flatMap(([t, l], i) => (l.length ? l : [NONE[i]!]).map(x => ({ t, x })))
+    const boxOf = (lines: Row[]) => panel(C, addSize, [[], [...sp(1), ...g('⌕ ', K.dim), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Search feeds, connectors and plugins', w: inner - 4,
+        change: async (v: string) => { await set($, { addFilter: v, pages: { ...a.pages, feeds: 0 } }) }, submit: () => undefined } }],
+      ...lines,
       ...head('FIND MORE'), ...ptext('Add any connector or plugin to Claude Code and it shows up in the list above.', inner, K.dim), [],
       [...sp(1), ...btn('browse-connectors', 'Browse connectors', false, () => openUrl($, 'https://claude.ai/settings/connectors')), ...sp(2), ...btn('browse-plugins', 'Browse plugins', false, async () => { await $.command.run({ command: 'plugin' }) })], []],
       K.line, title, shut)
+    const heads = groups.flatMap(([t]) => head(t))
+    const list = pagedIn('feeds', every, roomFor(boxOf(heads), under), inner)
+    const lines = groups.flatMap(([t]) => { const l = list.here.filter(y => y.t === t).map(y => y.x); return l.length ? [...head(t), ...l] : [] })
+    return boxOf([...lines, ...list.foot(lines.length - heads.length)])
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
@@ -6070,7 +6131,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     out.push(...said)
     return out
   }
-  if (!opening && a.page === 'feeds') return centered(chooser(), a.addPick ? feedNeeds(a) ? 'A few minutes, once. Then it syncs by itself.' : 'Your comfort level matters to us.' : "Connect one feed, and we'll start to build your goal map.")
+  if (!opening && a.page === 'feeds') return centered(chooser(4), a.addPick ? feedNeeds(a) ? 'A few minutes, once. Then it syncs by itself.' : 'Your comfort level matters to us.' : "Connect one feed, and we'll start to build your goal map.")
 
   // ---------------- JOIN: what a plan gives, its payment page, then ChatGPT for a monthly one
   if (a.page === 'join') {
