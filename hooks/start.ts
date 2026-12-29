@@ -387,6 +387,8 @@ export type Now = {
   /** agents at work, whether one has finished here, whether ~me is being compiled */
   failed: string | null   // a feed that could not be read
   work: number; mapping: boolean; looking: boolean; begun: boolean; compiling: boolean
+  /** seen here to finish: said when ~me is offered next, never after a task that was rejected */
+  finished?: boolean
   /** the goal a never-paid account works on; undefined once it has paid */
   working?: string | null
 }
@@ -399,7 +401,7 @@ export const homeNote = (n: Now): string | null => {
   if (e === 'CREATE FACE') return 'A face is specialized intelligence. This one would work on a goal you already have.'
   if (e === 'CREATE TEAM') return 'You share this work with others. A team gives it a map of its own.'
   if (n.compiling) return '~me is learning how you make the call.'
-  if (e === 'AWAKEN ~ME') return '✓ Your agent made its move. The result is in the chat, and the next call is yours.'
+  if (e === 'AWAKEN ~ME') return n.finished ? '✓ Your agent made its move. The result is in the chat, and the next call is yours.' : 'Next: an AI that chooses, decides and writes the way you do.'
   if (n.reading && !n.live) return 'Your agent is reading your feed and mapping your goals. Give it a few minutes.'
   if (e === 'CREATE GOAL' && early) return `Your agent found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Select ${n.found === 1 ? 'it if you want it on' : 'those you want to add to'} your map.`
   if (!n.live && n.failed) return `${n.failed} could not be read this time. Press it above to see why and try again.`

@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.27.4
+
+- **AWAKEN ~ME** and the other proposals about a face have their name in brown. The line above AWAKEN ~ME no longer says your agent finished a task you rejected.
+
 ## 0.27.3
 
 - **AWAKEN ~ME** comes right after your first task, whether it was done, rejected or none was found. From then on what needs a plan and what is free really take turns.
