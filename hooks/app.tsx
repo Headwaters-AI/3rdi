@@ -4021,14 +4021,15 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         ? [...sp(1), { t: lead, fg: K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
         : [...sp(1 + lead.length), ...r])
     })
+  // beside an account whose name does not say what it is
+  const WHAT: Record<string, string> = { 'On My Mac': '  mail saved only on this Mac', iCloud: "  your Apple account's mail" }
   // the accounts of a feed that holds several, a line each, ticked when it is read, and under one the addresses it
   // writes from when it has several; nothing for a feed with only one
   const accountLines = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: Account) => Row[]): Row[] => (xs ?? []).length < 2 ? [] : [[],
     [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', K.text, true)],
     ...(/calendar/i.test(key) ? [] : [...ptext('Tick only the ones that are just you. What they send counts as your words.', inner, K.dim), []]), ...xs!.map((x): Row => [...sp(x.in ? 5 : 1),
       { t: `${x.read ? '✓' : ' '} ${clip(x.name, inner - (x.in ? 9 : 5))}`, fg: x.read ? K.bright : K.dim, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) },
-      // Mail's own name for it says little
-      ...(x.id === 'On My Mac' ? g(clip('  mail saved only on this Mac', Math.max(0, inner - 12)), K.dim) : [])]).flatMap((r, i) => [r, ...(under?.(xs![i]!) ?? [])])]
+      ...g(clip(WHAT[x.name] ?? '', Math.max(0, inner - [...x.name].length - 3)), K.dim)]).flatMap((r, i) => [r, ...(under?.(xs![i]!) ?? [])])]
   // the goal a repository is for, a line each: none (each piece goes where it belongs), then the open face's
   // goals and those of its teams
   const goalLines = (key: string, now: { key: string; state: string } | null, inner: number, pick: (x: { key: string; state: string } | null) => unknown): Row[] => {

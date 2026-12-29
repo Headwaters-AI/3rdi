@@ -48,13 +48,14 @@ test('BACK stands beside CONNECT on the first feed too, and goes back to the lis
   expect(row.filter(x => x.k).map(x => x.k)).toEqual(['feed-back', 'feed-connect'])
   await row.find(x => x.k === 'feed-back')!.on(); expect([a.addPick, a.page]).toEqual([null, 'feeds'])
 })
-test('On My Mac says what it is, and no other account does; it fits a narrow box', async () => {
-  const mail = { feed: 'mail', title: 'Apple Mail', status: 'new', mode: 'read', modes: ['read'], accounts: [{ id: 'a@home.example', name: 'Home a@home.example', read: true }, { id: 'On My Mac', name: 'On My Mac', read: true }] }
+test('On My Mac and iCloud say what they are, and no other does; it fits a narrow box', async () => {
+  const mail = { feed: 'mail', title: 'Apple Mail', status: 'new', mode: 'read', modes: ['read'], accounts: [{ id: 'a@home.example', name: 'Home a@home.example', read: true }, { id: 'c', name: 'iCloud', read: true }, { id: 'c/one', name: 'one@cloud.example', in: 'c', read: true }, { id: 'c/two', name: 'two@cloud.example', in: 'c', read: false }, { id: 'On My Mac', name: 'On My Mac', read: true }] }
   const a: any = { ...APP0, page: 'feeds', stage: 1, feedsLoaded: true, feeds: [mail], addPick: 'mail', addTrust: 'some' }
   const $: any = { state: { get: async () => ({ value: a, version: 1 }), set: async () => ({ isSet: true }) }, ui: { invalidate: () => undefined }, store: { get: async () => undefined, set: async () => ({}) } }
   for (const cols of [110, 50]) {
     const t = (await draw($, {} as any, cols, 'ada', 0, 48)).map((r: any[]) => r.map(x => x.t).join(''))
     expect([cols, t.filter(l => l.includes('mail saved only on this Mac')).length, t.find(l => l.includes('On My Mac'))!.includes('mail saved only on this Mac')]).toEqual([cols, 1, true])
+    expect(t.filter(l => l.includes("your Apple account's mail")).map(l => l.replace(/[║\s]+/g, ' ').trim())).toEqual(["✓ iCloud your Apple account's mail"])
     expect(Math.max(...t.map(l => [...l].length))).toBeLessThanOrEqual(cols)
   }
 })
