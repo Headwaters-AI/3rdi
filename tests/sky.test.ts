@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { draw, type BlockNode } from '../hooks/blocks'
-import { air } from '../hooks/sky'
+import { CLOUD, SHADES, air } from '../hooks/sky'
 import { wrap } from '../hooks/app'
 import { emptySky, grownMap } from '../hooks/start'
 
@@ -32,4 +32,9 @@ test('the goal in the middle of its map is empty: no pattern, and no clouds eith
   expect(cells.flat().some(z => /[\u2800-\u28ff]/.test(z.ch))).toBe(false)
   expect(cells[8]![20]).toEqual({ ch: ' ', inside: true })
   expect(cells[0]![0]).toEqual({ ch: ' ', inside: false })
+})
+
+test('words in the clouds can be as quiet as the clouds', () => {
+  const said = (...a: any[]) => (emptySky as any)(80, 20, 'Loading your goals…', undefined, ...a).flat().find((x: any) => x.t.includes('Loading')).fg
+  expect([said(CLOUD), SHADES.includes(CLOUD), said() === CLOUD]).toEqual([CLOUD, true, false])
 })

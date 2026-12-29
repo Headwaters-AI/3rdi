@@ -17,7 +17,7 @@ import { airRow, askPage, emptySky, homeNote, mid, noteLines, showering, showerR
 import { underFilm, filmFailed, filmNow, isPaused, restart, sizeFor, toggle } from './film'
 import { garden, grown, regrow, type Part, syncBar, upTo } from './grows'
 import { bar, DONE } from './bar'
-import { isAir } from './sky'
+import { CLOUD, isAir } from './sky'
 import { actsOf, askedOf, chatOf, chatting, chatWord, closeChat, openChat, failedIn, askChat, proposedIn } from './chat'
 import { type Petal, became, cleared, GROUND, growing, leftFrom, petals, standsAt, stir, tend } from './flowers'
 import { alongAt, breath, flightMs, glowOf, landOn, mix, BITE_MS, rainFrom, raining, SPREAD_MS, typed, wayTo, wetAir, wetCells, WET, type Bite, type Spot } from './weather'
@@ -4815,7 +4815,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, Math.max(1, H), z0)
     let mapTop = out.length
     if (!goals.length) {
-      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : finding
+      const loading = !!sid && !goalsRead(sid), say = loading ? 'Loading your goals…' : finding
       if (show) {
         // all of the pane under the feeds, however wide it is; nothing else is drawn on it
         const pic = (p: Part): Row => [{ t: '', raster: p }]
@@ -4825,7 +4825,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         return
       }
       const wet = wetCells(now, W, tall + GROUND + 2, 0, 0)
-      out.push(...emptySky(W, tall + GROUND + 2, say, y => thinRow(wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color })), 0, y, y - shown - 2)).slice(0, shown + GROUND + 2))
+      out.push(...emptySky(W, tall + GROUND + 2, say, y => thinRow(wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color })), 0, y, y - shown - 2), loading ? CLOUD : undefined).slice(0, shown + GROUND + 2))
     } else {
       const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
       // a flight whose step is out of sight moves the map to its goal first; the map stays there until it is moved

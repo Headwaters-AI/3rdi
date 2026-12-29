@@ -78,10 +78,10 @@ export const airRow = (x: number, y: number, n: number, quiet = false): Row => a
 /** a row of clouds from (x, y) on it, `down` rows into the ground: the lower, the fewer its dots */
 export const thinRow = (r: Row, x: number, y: number, down: number): Row => down < 0 ? r : r.map(s => { const t = thin(s.t, x, y, down); x += [...s.t].length; return { ...s, t } })
 /** the clouds with no map in them yet, and what is said in the middle of them */
-export const emptySky = (w: number, h: number, text = '', sky = (y: number): Row => airRow(0, y, w)): Row[] => {
+export const emptySky = (w: number, h: number, text = '', sky = (y: number): Row => airRow(0, y, w), fg = K.bright): Row[] => {
   const rows = Array.from({ length: h }, (_, y) => sky(y)), ls = text ? evenly(text, Math.min(64, w - 18)) : []
   if (!ls.length) return rows
-  const bw = Math.max(...ls.map(l => [...l].length)) + 6, box = [sp(bw), ...ls.map(l => mid(g(l, K.bright), bw)), sp(bw)]
+  const bw = Math.max(...ls.map(l => [...l].length)) + 6, box = [sp(bw), ...ls.map(l => mid(g(l, fg), bw)), sp(bw)]
   return over(rows, box, Math.floor((w - bw) / 2), Math.max(0, Math.floor((h - box.length) / 2)), w)
 }
 // ---- the opening: rain from the feeds, and a ghost that leaves its flower at once and eats its way over the goal's place row by
