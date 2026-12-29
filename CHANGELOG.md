@@ -4,7 +4,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 ## 0.28.3
 
-- **What you can press stands out on a feed's page.** Its headings are plain, dark and in Title Case, there and on the list of feeds. What is chosen has a white tick.
+- **What you can press stands out on a feed's page.** Its headings are plain and dark, there and on the list of feeds, and what is chosen is white.
 
 ## 0.28.2
 

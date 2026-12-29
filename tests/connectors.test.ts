@@ -60,21 +60,21 @@ const page = async (o: any, cols = 72) => {
 const gmail = { feed: 'gmail', title: 'Gmail', blurb: '', problem: null, status: 'done', phase: 3, pct: 1, note: '' }
 test('ADD FEED says what its two lists are; a connector picked says whose place it takes, and that agents may draft', async () => {
   const l = await page({ addFeed: true })
-  expect(l.t.includes('Custom Local Feeds') && l.j.includes('"use-connector:claude_ai_Gmail"') && l.j.includes('"use-connector:claude_ai_Notion"')).toBe(true)
+  expect(l.t.includes('CUSTOM LOCAL FEEDS') && l.j.includes('"use-connector:claude_ai_Gmail"') && l.j.includes('"use-connector:claude_ai_Notion"')).toBe(true)
   // the name is the button: nothing to press at the right
   expect([/ (USE|SET UP|SIGN IN) /.test(l.t)]).toEqual([false])
   // one not signed in says so on its own page, before any permissions
   const s = await page({ addFeed: true, addPick: 'connector:claude_ai_Notion' })
-  expect([s.t.includes('needs you to sign in first'), s.j.includes('"feed-signin"'), s.t.includes('Permissions'), s.t.includes('═ ADD FEED ═')]).toEqual([true, true, false, true])
+  expect([s.t.includes('needs you to sign in first'), s.j.includes('"feed-signin"'), s.t.includes('PERMISSIONS'), s.t.includes('═ ADD FEED ═')]).toEqual([true, true, false, true])
   const p = await page({ addFeed: true, addPick: 'connector:claude_ai_Gmail', feeds: [gmail] })
   expect(p.t.includes('Takes the place of your Gmail feed') && p.t.includes('Agent writes drafts') && p.j.includes('"feed-connect"')).toBe(true)
-  expect(p.t.includes('NOTION') || p.t.includes('Custom Local Feeds')).toBe(false)
+  expect(p.t.includes('NOTION') || p.t.includes('CUSTOM LOCAL FEEDS')).toBe(false)
   // the box is the same one: only what is in it changed
-  expect([p.t.includes('═ ADD FEED ═'), p.t.includes('═ Permissions ═'), p.t.includes(' Permissions ')]).toEqual([true, false, true])
+  expect([p.t.includes('═ ADD FEED ═'), p.t.includes('═ Permissions ═'), p.t.includes(' PERMISSIONS ')]).toEqual([true, false, true])
 })
 test('set-up offers the connectors too', async () => {
   const s = await page({ page: 'feeds', stage: 1, openFace: null, addFeed: true })
-  expect(s.t.includes('Claude Managed Plugins') && s.j.includes('"use-connector:claude_ai_Gmail"')).toBe(true)
+  expect(s.t.includes('CLAUDE MANAGED PLUGINS') && s.j.includes('"use-connector:claude_ai_Gmail"')).toBe(true)
 })
 test('the feed connected last is listed first, and feeds not connected keep their order after them', async () => {
   let a: any = { ...APP0, stateId: 'fs_m' }

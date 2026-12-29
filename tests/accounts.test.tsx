@@ -31,7 +31,7 @@ test('a feed with several accounts asks which to read before it is connected, an
   const { w, $, a } = world({ stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feeds: [mail], feedsLoaded: true, faces: me([]) }); await fresh($)
   await $.state.set({ key: 'app' }, { ...APP0, stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feeds: [mail], feedsLoaded: true, faces: me([]) })
   const t = flat(await see($))
-  expect(t.includes('Accounts') && t.includes('✓ Work ada@work.example') && t.includes('✓ Home ada@home.example')).toBe(true)
+  expect(t.includes('ACCOUNTS') && t.includes('✓ Work ada@work.example') && t.includes('✓ Home ada@home.example')).toBe(true)
   expect(w.calls.some(x => x.startsWith('feed:connect') || x.startsWith('feed:pull'))).toBe(false)
   await press($, 'acct-new-mail-ada@work.example')
   expect(flat(await see($)).includes('✓ Work')).toBe(false)
@@ -48,7 +48,7 @@ test('a feed with several accounts asks which to read before it is connected, an
 test('a feed with one account, or an hwai that does not say, asks nothing', async () => {
   for (const accounts of [undefined, [mail.accounts[0]]]) {
     const { $ } = world({ stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feeds: [{ ...mail, accounts }], feedsLoaded: true, faces: me([]) })
-    expect(flat(await see($)).includes('Accounts')).toBe(false)
+    expect(flat(await see($)).includes('ACCOUNTS')).toBe(false)
   }
 })
 test("a feed's settings tick and untick its accounts, between PERMISSIONS and SYNC EVERY", async () => {
@@ -136,12 +136,12 @@ test('a feed that needs something first says what, with CHAT; once it is there, 
   const { $ } = world(a0, { 'feed:list': { feeds: [{ feed: 'telegram', title: 'Telegram', problem: null }] } })
   const filled: string[] = []; $.prompt = { fill: async (x: any) => { filled.push(x.text); return { isFilled: true } } }
   const t = flat(await see($))
-  expect([t.includes('Telegram needs setting up first.'), t.includes('Telegram Desktop'), t.includes('ᗣ AGENT'), t.includes('Permissions'), t.includes('CONNECT')]).toEqual([true, true, true, false, false])
+  expect([t.includes('Telegram needs setting up first.'), t.includes('Telegram Desktop'), t.includes('ᗣ AGENT'), t.includes('PERMISSIONS'), t.includes('CONNECT')]).toEqual([true, true, true, false, false])
   await press($, 'feed-setup')
   expect(filled[0]!.includes('Help me set up the Telegram feed')).toBe(true)
   await setUpNow($, c)
   const u = flat(await see($))
-  expect([u.includes('needs setting up'), u.includes('Permissions'), u.includes('CONNECT')]).toEqual([false, true, true])
+  expect([u.includes('needs setting up'), u.includes('PERMISSIONS'), u.includes('CONNECT')]).toEqual([false, true, true])
 })
 
 test('of an account with several addresses only its main one starts ticked, and CONNECT names what is ticked', async () => {

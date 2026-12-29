@@ -135,7 +135,7 @@ test('sign up: the form asks for a username, an email and a password, and back r
   await ui.press({ key: 'about-continue' })
   expect(calls.some(c => c[1] === 'face:edit' && c[2] === 'me' && c.includes('Ada Ruiz') && c.includes('age=34'))).toBe(true)
   // one feed to start with; one this machine cannot read offers to be set up
-  expect(await until(/Custom Local Feeds/)).toBeTruthy()
+  expect(await until(/CUSTOM LOCAL FEEDS/)).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'use-imessage' } as never)).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'use-sessions' } as never)).toBeTruthy()
   // no ✕: BACK, beside HOME, goes from a feed to the list, and from the list to who you are
@@ -145,19 +145,19 @@ test('sign up: the form asks for a username, an email and a password, and back r
   expect(await ui.find({ type: 'Text', text: /Your comfort level matters/ })).toBeTruthy()
   expect([await has('add-close'), await has('feed-back')]).toEqual([false, true])          // and beside CONNECT, where it is seen
   await ui.press({ key: 'first-back' })
-  expect(await ui.find({ type: 'Text', text: /Custom Local Feeds/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /CUSTOM LOCAL FEEDS/ })).toBeTruthy()
   await ui.press({ key: 'first-back' })
   expect(await ui.find({ type: 'Text', text: /Your name/ })).toBeTruthy()
   expect(await ui.find({ type: 'Input', key: await keyOf('name'), text: 'Ada Ruiz' } as never)).toBeTruthy()
   await ui.press({ key: 'about-continue' })
-  expect(await until(/Custom Local Feeds/)).toBeTruthy()
+  expect(await until(/CUSTOM LOCAL FEEDS/)).toBeTruthy()
   // no JOIN before the first goal is on the map
   expect(await has('join')).toBe(false)
   // My Account opens, to log out or see to a card; nothing on it leads past the first feed and the first goal
   await ui.press({ key: 'account' })
   expect([await has('logout'), await has('change-plan'), await has('setup-chat')]).toEqual([true, false, false])
   await ui.press({ key: 'close-account' })
-  expect(await ui.find({ type: 'Text', text: /Custom Local Feeds/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /CUSTOM LOCAL FEEDS/ })).toBeTruthy()
   // a feed chosen: its trust, then Home, where it is read
   await ui.press({ key: 'use-imessage' })
   expect(await ui.find({ type: 'Text', text: /Your comfort level matters/ })).toBeTruthy()
