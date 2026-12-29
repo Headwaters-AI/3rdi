@@ -86,7 +86,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AT_BOTTOM.id = null; AT_BOTTOM.paid = null; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
+export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AT_BOTTOM.id = null; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -206,27 +206,35 @@ export async function checkCard($: Api, c: Ctx) {
 export const isFree = (a: App): boolean => a.free === true || Object.keys(a.working ?? {}).length > 0
 // ~me's state; before the faces are read, the one signing in found
 const meState = (a: App) => a.faces.find(f => f.alias === 'me')?.stateId ?? a.stateId
-/** still finding their way in: until they have a feed and a goal, and on a free account until the first proposal that
- *  needs a plan has been in front of them, or they come back with a first task done. Until then nothing but the way forward is shown, and CHAT tells the agent */
+/** new to 3rdI: no feed and goal yet, or its first goal was accepted here and no agent has finished a task since. CHAT
+ *  tells the agent, and WELCOME! waits */
+export const isNew = (a: App): boolean => {
+  const sid = meState(a)
+  return !started(a) || !!sid && !!a.fresh?.includes(sid) && !a.begun?.includes(sid)
+}
+/** still finding their way in, so no update is offered: a free account until it accepted a proposal that needs a plan
+ *  and was taken to JOIN, one that has paid until it is not new */
 export const onboarding = (a: App): boolean => {
   const sid = meState(a)
-  return !started(a) || (a.free == null || isFree(a)) && !(sid && a.onboarded?.includes(sid))
+  return !started(a) || (a.free == null || isFree(a) ? !(sid && a.joined?.includes(sid)) : isNew(a))
 }
-const ONBOARDED = 'onboarded'
-// states whose first task was done before this session: whoever is back after that is not new
-const BACK = new Map<string, boolean>()
-async function keepOnboarded($: Api) {
-  const a = await read($, app), sid = meState(a)
-  if (!sid || a.onboarded?.includes(sid)) return
-  if (!BACK.has(sid)) BACK.set(sid, !!((await $.store.get(BEGUN)) as string[] | undefined)?.includes(sid))
-  const kept = ((await $.store.get(ONBOARDED)) as string[] | undefined) ?? [], seen = AT_BOTTOM.paid === sid || BACK.get(sid)!
-  if (!seen && !kept.includes(sid)) return
-  await update($, app, x => ({ ...x, onboarded: [...new Set([...(x.onboarded ?? []), sid])] }))
-  if (!kept.includes(sid)) await $.store.set(ONBOARDED, [...kept, sid])
+const JOINED = 'join.taken', FRESH = 'home.fresh'
+// a fact about a state that stays true once it was: kept in the store, and on the page while the app is open
+async function keepFact($: Api, key: string, field: 'joined' | 'fresh', sid: string, now: boolean) {
+  if ((await read($, app))[field]?.includes(sid)) return
+  const kept = ((await $.store.get(key)) as string[] | undefined) ?? []
+  if (!now && !kept.includes(sid)) return
+  await update($, app, x => ({ ...x, [field]: [...new Set([...(x[field] ?? []), sid])] }))
+  if (!kept.includes(sid)) await $.store.set(key, [...kept, sid])
+}
+async function keepJoined($: Api, now = false) {
+  const sid = meState(await read($, app))
+  if (sid) await keepFact($, JOINED, 'joined', sid, now)
 }
 const workingOf = (a: App, state: string | null | undefined): string | null | undefined => !isFree(a) ? undefined : (state ? a.working?.[state] : null) ?? null
-// opened from the account page, closing it goes back to where the account page was opened
-async function goJoin($: Api) {
+// `accepted`: brought here by a proposal that needs a plan. Opened from the account page, closing it goes back to where the account page was opened
+async function goJoin($: Api, accepted = false) {
+  if (accepted) await keepJoined($, true).catch(() => undefined)
   const a = await read($, app)
   await set($, { page: 'join', prev: a.page === 'join' || a.page === 'account' ? a.prev : a.page, join: { step: 'plans' }, error: null, topFilterOpen: false })
 }
@@ -459,7 +467,7 @@ export async function movedToSide($: Api, cwd: string): Promise<boolean> {
 export async function stayHere($: Api) { if ((await read($, app)).dock !== 'failed') await $.store.set('dock.dismissed', true); await set($, { dock: 'no' }) }
 async function fillChat($: Api, o: { text: string; act?: 'unblock' | 'discuss' | 'purpose' | 'task' | 'setup' }) {
   // the skills read this line: someone new gets a short answer that takes them on (rules.md, "Someone new")
-  const fresh = (o.act === 'discuss' || o.act === 'unblock') && onboarding(await read($, app)) ? "I'm new to 3rdI. " : ''
+  const fresh = (o.act === 'discuss' || o.act === 'unblock') && isNew(await read($, app)) ? "I'm new to 3rdI. " : ''
   return $.prompt.fill({ text: `[3rdI${o.act ? ` ${o.act}` : ''}] ${fresh}${o.text}\n===\n` })
 }
 // ---- rows of segments
@@ -2596,6 +2604,8 @@ export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals 
   NEWEST.set(stateId, { n, v })
   void keepWorking($, stateId, got.data).catch(() => undefined)
   void keepBegun($, stateId, last?.v.goals ?? [], v.goals).catch(() => undefined)
+  // its first goal, accepted since the last read: whoever that is, is new
+  await keepFact($, FRESH, 'fresh', stateId, !!last && !hasGoal(last.v.goals) && hasGoal(v.goals)).catch(() => undefined)
   await viewRead($, stateId, items, [...v.goals.filter(x => x.goals), ...eachGoal(v.goals)])
   void loadNext($, stateId, items, v.goals).catch(() => undefined)
   return v
@@ -3680,7 +3690,7 @@ async function look($: Api, c: Ctx) {
     if (Date.now() - FREE_AT > 10 * 60_000) void loadFree($)
     if (x.page === 'join') { await checkPaid($, c); return }
     if (x.page === 'account') await checkCard($, c)
-    if (x.page === 'home') void keepOnboarded($).catch(() => undefined)
+    if (x.page === 'home') void keepJoined($).catch(() => undefined)
     if (x.page === 'home' && !x.openFace) void firstMove($).then(() => moveOver($, c)).catch(() => undefined)
   }
   // a face left open while a newer 3rdI loaded was read without its trust: read it again, once
@@ -3745,7 +3755,7 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 // whatever page was asked for: only My Account opens before the first feed is there, and JOIN waits for the first goal
 export const pageFor = (x: App): App['page'] => x.page === 'account' ? 'account' : x.stage < STAGES ? SETUP_PAGES[x.stage]! : x.page === 'join' && started(x) ? 'join' : 'home'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
-export const AT_BOTTOM: { id: string | null; paid?: string | null } = { id: null }   // paid: the state whose paid proposal was shown
+export const AT_BOTTOM: { id: string | null } = { id: null }
 const ABOUT = '⏵ ABOUT'
 /** at the top of every page, before an account and after: opens the film, and closes it */
 export function aboutLink($: Api): Row { return muted('about-film', ABOUT, () => update($, app, a => ({ ...a, film: !a.film }))) }
@@ -3869,7 +3879,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       K.line, g(' UPDATE ', K.bright, true), close))
   }
   // paid for the first time: what the plan opens, and the agent that sets it up. Until CHAT or the ✕ is pressed
-  if (a.welcome && atHome && homeView(a) === 'home' && !only) {
+  if (a.welcome && !isNew(a) && atHome && homeView(a) === 'home' && !only) {
     const inner = panelW(C, 'screen') - 2
     const bs = [...btn('welcome-chat', `${AGENT} Chat`, false, async () => { if (await askSetup($)) await welcomed($) }, 'Chat', false, K.ink, K.wait), ...sp(1), ...xBtn('welcome-close', () => welcomed($))]
     out.push([], ...panel(C, 'screen', [pbtns(g(' WELCOME!', K.wait, true), bs, inner), [],
@@ -4184,7 +4194,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const takeWord = (e: Eyebrow, ch: Change) => e === 'TASK' ? 'Spawn agent' : FACE_KIND.has(e) ? e : isTool(ch) ? 'Build' : 'Accept'
   // what needs a plan opens JOIN instead: the server would refuse it
   const costs = (e: Eyebrow, ch: Change) => needsPlan(e, ch.goal, workingOf(a, ch.state))
-  const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => { if (costs(e, ch)) return goJoin($); if (atHome) launchChange(`acc-${ch.id}`, ch, a.faces.flatMap(f => f.goals)); return changeAct($, c, ch, 'accept') }, undefined, false, l.on, l.line) }
+  const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => { if (costs(e, ch)) return goJoin($, true); if (atHome) launchChange(`acc-${ch.id}`, ch, a.faces.flatMap(f => f.goals)); return changeAct($, c, ch, 'accept') }, undefined, false, l.on, l.line) }
   const PAID: Row[] = [[], g(' Requires paid plan.', K.dark)]
   // CHAT on a proposal writes the message. Once that is sent it reads CHATTING, and END CHAT under the pointer: that accepts and rejects
   // nothing, and leaves in the message box, not sent, the line that tells the agent it is over. On a step blocked on the
@@ -4207,13 +4217,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     return [{ t: '', reveals: [{ scope, w, rows: [over] }] }, ...btn(btnKey, word, false, end, 'End chat', true, fg, bg).map(x => ({ ...x, scope, lit: { fg, bg } }))]
   }
   // a step blocked on the person: its CHAT; a goal that needs a plan opens JOIN instead
-  const stepChat = (btnKey: string, y: GoalInfo, q: GoalInfo['waits'][number]): Row => locked(y) ? btn(btnKey, `${AGENT} Chat`, false, () => goJoin($), `Chat about ${q.what}`, false, K.ink, K.wait)
+  const stepChat = (btnKey: string, y: GoalInfo, q: GoalInfo['waits'][number]): Row => locked(y) ? btn(btnKey, `${AGENT} Chat`, false, () => goJoin($, true), `Chat about ${q.what}`, false, K.ink, K.wait)
     : chatBtn(btnKey, { id: `step:${q.what}`, state: y.state, name: q.what, mark: `"${q.what}"`, text: unblockText(y, [q]), step: true })
   // what takes a proposal is quiet while it is discussed, and still works
   const quiet = (id: string, b: Row): Row => chatting(id) ? b.map(x => ({ ...x, fg: K.dim, bg: K.field })) : b
   // a goal's own steps: only the working goal's are free
   const locked = (y: GoalInfo) => needsPlan('TASK', y.key, workingOf(a, y.state))
-  const unblock = (y: GoalInfo, ws?: GoalInfo['waits']) => locked(y) ? goJoin($) : unblockDraft($, y, ws)
+  const unblock = (y: GoalInfo, ws?: GoalInfo['waits']) => locked(y) ? goJoin($, true) : unblockDraft($, y, ws)
   const talk = (key: string, text: string): Row => agentBtn(key, 'Chat', async () => {
     const f = await fillChat($, { text, act: 'discuss' })
     if (!f.isFilled) $.ui.toast('Could not reach the chat box')
@@ -4476,7 +4486,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const begun = !!sid && !!a.begun?.includes(sid)
     const firsts = held || begun || live.length && me.goals.length > 3 ? [] : all.filter(x => x.goal)
     const n1 = held ? undefined : firsts[0] ?? e
-    AT_BOTTOM.id = n1?.id ?? null; AT_BOTTOM.paid = n1?.paid ? sid : null
+    AT_BOTTOM.id = n1?.id ?? null
     const note = homeNote({ e: n1, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
       reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, mapping: FLIGHT?.goal === true || BUILDS.length > 0, looking: seeking(a), begun,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
@@ -4766,7 +4776,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...ptext('MADE FROM', inner, K.dim, true),
       ...ptext(`${texts.length.toLocaleString('en-US')} text${texts.length === 1 ? '' : 's'} from your feeds${tok ? `, ${tok.toLocaleString('en-US')} tokens` : ''}. Only your own words, never what others wrote to you.`, inner, K.text), ...(free ? PAID : [])], w, K.face)
   }
-  const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => free ? goJoin($) : awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
+  const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => free ? goJoin($, true) : awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
   // the entry at the bottom of Home, whole: what it is, what it says, and the buttons that answer it
   const entryBox = (e: Entry, w: number): Row[] => {
     if (e.id === 'own:awaken') return awakenBox(w)
@@ -5360,7 +5370,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           const lt = x.later.find(w => w.on === p.number)
           if (lt) for (const l of wrap(`Waiting ${waitWords(lt)}`, IW - 4)) rows.push([...sp(1), ...g(l, K.dim)])
           const task = async () => {
-            if (locked(x)) return goJoin($)
+            if (locked(x)) return goJoin($, true)
             const text = `Take premise ${p.number} "${p.key}" of the goal "${x.key}" (state ${x.state}): make it true.`
             const f = await fillChat($, { text, act: 'task' })
             if (!f.isFilled) $.ui.toast('Could not reach the chat box')

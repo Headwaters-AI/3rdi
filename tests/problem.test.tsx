@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, AT_BOTTOM, draw, feedDone, onboarding, poll, syncFailed, syncNow } from '../hooks/app'
+import { APP0, AT_BOTTOM, draw, feedDone, isNew, loadGoals, onboarding, poll, syncFailed, syncNow } from '../hooks/app'
 import { welcomePage } from '../hooks/start'
 
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.block ? flat(x.block.rows) : x.input ? x.input.value : x.t).join('')).join('\n')
@@ -91,36 +91,47 @@ test('no update is offered before onboarding is over; what 3rdI cannot go on wit
   const shows = async (o: any) => flat(await see(world('fs_u', { free: true, upd, ...o }).$)).includes(' UPDATE ')
   expect(await shows({})).toBe(false)
   expect(await shows({ stage: 1, page: 'feeds' })).toBe(false)
-  expect(await shows({ onboarded: ['fs_u'] })).toBe(true)
+  expect(await shows({ joined: ['fs_u'] })).toBe(true)
   expect(await shows({ free: false })).toBe(true)
   // too old an hwai, or no skill at all: nothing works, so it is said
   expect(await shows({ upd: { ...upd, cli: { have: '0.3.1', latest: '9.0.1' } } })).toBe(true)
   expect(await shows({ upd: { ...upd, skill: null } })).toBe(true)
 })
-test('onboarding ends once a proposal that needs a plan was in front of them, and stays ended', async () => {
-  const kept: any = {}, free = { kept, hw: (v: string[]) => v[0] === 'account:balance' ? { is_active: false } : undefined }, x = world('fs_o', { free: true }, free)
-  expect(onboarding(x.a())).toBe(true)
-  AT_BOTTOM.paid = null; await poll(x.$, c); await settle()
-  expect(onboarding(x.a())).toBe(true)
-  // one shown to another account signed in before says nothing of this one
-  AT_BOTTOM.paid = 'fs_other'; await poll(x.$, c); await settle()
-  expect(onboarding(x.a())).toBe(true)
-  AT_BOTTOM.paid = 'fs_o'; await poll(x.$, c); await settle()
-  expect([onboarding(x.a()), kept.onboarded]).toEqual([false, ['fs_o']])
-  // the next session reads it back
-  AT_BOTTOM.paid = null
-  const y = world('fs_o', { free: true }, free); await poll(y.$, c); await settle()
-  expect(onboarding(y.a())).toBe(false)
-  // a paid account with a feed and a goal is through; one without them is not
-  expect([onboarding({ ...x.a(), onboarded: [], free: false }), onboarding({ ...x.a(), free: false, stage: 1 })]).toEqual([false, true])
-})
-test('back in a later session with a first task done, nobody is new; nor is an account while its plan is unread offered an update', async () => {
-  AT_BOTTOM.paid = null
-  const x = world('fs_b', { free: true }, { kept: { 'home.begun': ['fs_b'] }, hw: (v: string[]) => v[0] === 'account:balance' ? { is_active: false } : undefined })
-  expect(onboarding(x.a())).toBe(true)
+// ~me's state as hwai gives it: a goal, proposed or accepted, and one step of it, tasked or done
+const stateOf = (status: string, step: any = {}) => [
+  { type: 'premise', number: '1', key: 'The bakery is thriving', role: 'goal', status, truth: 'open', op: 'and', children: ['the oven is chosen'], parent: null, await: null, tasked_to: null },
+  { type: 'premise', number: '1.1', key: 'the oven is chosen', role: null, status: 'stated', truth: 'open', op: null, children: [], parent: 'The bakery is thriving', await: null, tasked_to: null, ...step }]
+const free = (kept: any, now?: { items: any }) => ({ kept, hw: (v: string[]) => v[0] === 'account:balance' ? { is_active: false } : v[0] === 'state:get' && now ? { data: now.items } : undefined })
+const goal = (sid: string, o: any = {}) => ({ state: sid, id: 'g1', number: '1', key: 'The bakery is thriving', description: '', proposed: false, achieved: false, nodes: [], waits: [], active: [], parts: [], refs: [], ...o })
+test('a free account is offered an update only once it accepted a proposal that needs a plan and was taken to JOIN', async () => {
+  const kept: any = {}, x = world('fs_o', { free: true, stage: 4, upd, begun: ['fs_o'], awakenNo: false }, free(kept))
+  const offered = async (y: any) => flat(await see(y.$)).includes(' UPDATE ')
   await poll(x.$, c); await settle()
-  expect(onboarding(x.a())).toBe(false)
-  expect(onboarding({ ...x.a(), onboarded: [], free: undefined })).toBe(true)
+  Object.assign(x.w.held.app, { page: 'home', stage: 4, free: true, faces: [{ ...faces('fs_o')[0], goals: [goal('fs_o')] }], sources: [{ id: 'd1', kind: 'document', title: 'Notes', status: 'not_compiled' }] })
+  // JOIN in the top row is a look around, not that
+  const press = async (k: RegExp) => { const b = spans(await see(x.$)).find((s: any) => k.test(s.k ?? '')); expect(!!b).toBe(true); await b.on() }
+  await press(/^join$/); expect([x.a().page, onboarding(x.a())]).toEqual(['join', true])
+  x.w.held.app.page = 'home'; expect(await offered(x)).toBe(false)
+  await press(/^awaken-go$/); expect([x.a().page, onboarding(x.a()), kept['join.taken']]).toEqual(['join', false, ['fs_o']])
+  x.w.held.app.page = 'home'; expect(await offered(x)).toBe(true)
+  // the next session reads it back
+  const y = world('fs_o', { free: true }, free(kept)); await poll(y.$, c); await settle()
+  expect(onboarding(y.a())).toBe(false)
+  expect(onboarding({ ...y.a(), joined: [], free: undefined })).toBe(true)
+})
+test('whoever pays first is new until an agent finished their first task: no update and no WELCOME! before that', async () => {
+  const kept: any = {}, now = { items: stateOf('proposed') as any }, x = world('fs_n', { upd, welcome: true, stage: 4 }, { kept, hw: (v: string[]) => v[0] === 'state:get' ? { data: now.items } : undefined })
+  const read = async (y: any = x) => { const g = await loadGoals(y.$, c, 'fs_n'); await settle(); y.w.held.app.faces[0].goals = g!.goals; const p = flat(await see(y.$)); return [isNew(y.a()), p.includes(' UPDATE '), p.includes('WELCOME!')] }
+  await read(); now.items = stateOf('stated'); expect(await read()).toEqual([true, false, false])
+  // kept: the next session still knows
+  const y = world('fs_n', { upd, welcome: true, stage: 4 }, { kept, hw: (v: string[]) => v[0] === 'state:get' ? { data: now.items } : undefined }); expect(await read(y)).toEqual([true, false, false])
+  now.items = stateOf('stated', { tasked_to: { author: 'an agent' } }); expect(await read()).toEqual([true, false, false])
+  now.items = stateOf('stated', { status: 'verified', truth: 'proved' }); expect(await read()).toEqual([false, true, true])
+})
+test('someone who had goals before is not new', async () => {
+  const x = world('fs_old', { upd, stage: 4 }, { hw: (v: string[]) => v[0] === 'state:get' ? { data: stateOf('stated') } : undefined })
+  for (const _ of [1, 2]) { x.w.held.app.faces[0].goals = (await loadGoals(x.$, c, 'fs_old'))!.goals; await settle() }
+  expect([isNew(x.a()), onboarding(x.a())]).toEqual([false, false])
 })
 test('an error on the first screen is said whole, at any width', () => {
   const said = '3rdI needs Node.js 18 or newer for the hwai CLI. Install it from nodejs.org, then press this again.'
@@ -131,8 +142,8 @@ test('an error on the first screen is said whole, at any width', () => {
 })
 test('CHAT says the person is new while they are, and not after', async () => {
   const g = { state: 'fs_c', id: 'p1', number: null, key: 'The bakery is thriving', description: '', proposed: true, achieved: false, nodes: [], waits: [], active: [], parts: [], refs: [] }
-  for (const [onboarded, says] of [[[], true], [['fs_c'], false]] as const) {
-    const x = world('fs_c', { free: true, onboarded }), { sent } = told(x)
+  for (const [begun, says] of [[[], true], [['fs_c'], false]] as const) {
+    const x = world('fs_c', { free: true, stage: 4, fresh: ['fs_c'], begun }), { sent } = told(x)
     x.w.held.app.faces[0].goals = [g]; x.w.held.app.goals = [g]
     const chat = spans(await see(x.$)).find((s: any) => /^(chat|talk|discuss)/.test(s.k ?? '') && /Chat/i.test(`${s.t}${s.name}`))
     await chat.on()

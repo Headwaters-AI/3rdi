@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.25.2
+
+- **An update is offered only once you know your way.** On a free account, not before you accepted a proposal that needs a plan and 3rdI took you to JOIN. When you pay first, not before an agent has finished your first task. WELCOME! waits for that too. An update 3rdI cannot work without is still shown.
+- CHAT tells your agent you are new until your first task is done.
+
 ## 0.25.1
 
 - A draft is sent once, however often you press SEND. If its step could not be marked done, pressing again only marks it.
