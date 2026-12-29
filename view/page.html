@@ -50,7 +50,7 @@ ul{list-style:none;margin:0;padding:0}li button{display:flex;gap:10px;align-item
 <div id="app"><header id="tabs"></header><div id="stage"><svg id="svg" role="img" aria-label="Goal map"></svg><div id="pop" hidden></div><div id="zoom"><button id="zo" aria-label="Zoom out">−</button><button id="zf">FIT</button><button id="zi" aria-label="Zoom in">+</button></div></div><aside id="side"><div id="info"></div><form id="chat"><div class="k">Chat</div><div id="log" aria-live="polite"></div><textarea id="say" rows="2" aria-label="Write to Claude Code about this"></textarea><button>SEND</button></form></aside></div>
 <script type="module">
 let G=[];const INK='var(--block)',YOU='var(--neon)',
-W={proved:'Done',open:'Open',waits:'Blocked on you',waiting:'Waiting',refuted:'Turned out false',working:'An agent is on it'}
+W={proved:'Done',open:'Open',waits:'Blocked on you',waiting:'Waiting',refuted:'Turned out false',working:'Agent is on it'}
 const $=s=>document.querySelector(s),svg=$('#svg'),NS='http://www.w3.org/2000/svg'
 const el=(t,a={},p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.append(e);return e}
 const h=(t,a={},...c)=>{const e=document.createElement(t);for(const k in a)k.startsWith('on')?e[k]=a[k]:e.setAttribute(k,a[k]);e.append(...c);return e}
@@ -177,7 +177,7 @@ const gemOf=k=>{const e=el('svg',{viewBox:'0 0 10 10'}),t=k.truth,you=t==='waits
 const row=k=>h('li',{},h('button',{onclick:()=>pick(k.at),onmouseenter:()=>{hot=k.at;paint()},onmouseleave:()=>{hot=null;paint()}},gemOf(k),h('span',{},k.key)))
 // at most three things that help most now, each with what it sets free; pressed, its place on the map
 const steps=()=>!g.next?[]:[h('div',{class:'k'},'Next steps'),...(g.next.length?g.next.map(x=>{const n=g.nodes.find(n=>n.key===x.key),small=[x.cost,x.needs&&'needs '+x.needs].filter(Boolean).join(' \u00b7 ')
-  return h('div',{class:'next'},h('button',{onclick:()=>pick(n.at),onmouseenter:()=>{hot=n.at;paint()},onmouseleave:()=>{hot=null;paint()}},x.do),h('p',{},x.frees),...(small?[h('p',{class:'small'},small)]:[]))}):[h('p',{},'Nothing needs you. Your agents can go on.')])]
+  return h('div',{class:'next'},h('button',{onclick:()=>pick(n.at),onmouseenter:()=>{hot=n.at;paint()},onmouseleave:()=>{hot=null;paint()}},x.do),h('p',{},x.frees),...(small?[h('p',{class:'small'},small)]:[]))}):[h('p',{},'Nothing needs you. Agent can go on.')])]
 function side(){$('#say').placeholder=sel?.includes('.')?'About this step':g.all&&!sel?'About your goals':g.purpose&&!sel?'About your purpose':'About this goal'
   // the purpose is on the map and in the list: its panel is what to do next
   if(g.purpose&&!sel)return $('#info').replaceChildren(...steps())
@@ -197,7 +197,7 @@ const dark=()=>document.documentElement.classList.contains('dark')
 const sign=(c,...d)=>{const e=el('svg',{class:c,viewBox:'0 0 24 24','aria-hidden':'true'});d.forEach(d=>el('path',{d},e));return e}
 const theme=d=>{document.documentElement.classList.toggle('dark',d);document.cookie='theme='+(d?'dark':'light')+';max-age=31536000;path=/;samesite=strict';tabs()}
 const tab=(x,t)=>h('button',x===g?{'aria-current':'page'}:{onclick:()=>show(x)},t)
-function tabs(){const at=$('nav')?.scrollTop??0;$('#tabs').replaceChildren(h('div',{class:'brand'},'\u2234 3rdI'),h('nav',{'aria-label':'Goals'},...G.filter(p=>p.purpose).flatMap(p=>[h('h2',{},tab(p,'Purpose')),...ofState(p.state).filter(x=>x.id===g?.id||open(x)).map(x=>tab(x,x.key))]),...(loose().length||g?.all?[h('h2',{},h('button',g?.all?{'aria-current':'page'}:{onclick:()=>show(whole())},'Goals')),...loose().map(x=>tab(x,x.key))]:[])),
+function tabs(){const at=$('nav')?.scrollTop??0;$('#tabs').replaceChildren(h('div',{class:'brand'},'\u28bf\u2877 3rdI'),h('nav',{'aria-label':'Goals'},...G.filter(p=>p.purpose).flatMap(p=>[h('h2',{},tab(p,'Purpose')),...ofState(p.state).filter(x=>x.id===g?.id||open(x)).map(x=>tab(x,x.key))]),...(loose().length||g?.all?[h('h2',{},h('button',g?.all?{'aria-current':'page'}:{onclick:()=>show(whole())},'Goals')),...loose().map(x=>tab(x,x.key))]:[])),
   ...(lost?[h('p',{id:'off'},'Not connected. Press VIEW in 3rdI.')]:[]),h('button',{class:'mode','aria-label':dark()?'Switch to light mode':'Switch to dark mode',onclick:()=>theme(!dark())},sign('moon','M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z'),sign('sun','M16.2 12a4.2 4.2 0 1 1-8.4 0a4.2 4.2 0 0 1 8.4 0Z','M12 2.6v2.4M12 19v2.4M21.4 12H19M5 12H2.6M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7M18.6 18.6l-1.7-1.7M7.1 7.1 5.4 5.4')));$('nav').scrollTop=at}
 // a purpose holds every goal of its state; the goals of a state without one are loose, and are drawn together
 const open=x=>x.nodes[0].truth!=='proved',ofState=s=>G.filter(x=>x.state===s&&!x.purpose),loose=()=>G.filter(x=>open(x)&&!x.purpose&&!G.some(p=>p.purpose&&p.state===x.state))

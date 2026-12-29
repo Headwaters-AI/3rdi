@@ -59,8 +59,8 @@ test('a failed sync is told to the agent once, until the feed works again', asyn
   const x = world('fs_p1', { feeds: [row('mail', { title: 'Apple Mail' })], alerts: { notify: true, chime: false } }), { sent, bells } = told(x)
   const fail = (error: string) => syncFailed(x.$, { at: at('fs_p1'), feed: 'mail', step: 'plan', error, tries: 1 })
   await fail('Mail could not be opened.'); await fail('Mail could not be opened.')
-  expect([sent.length, bells]).toEqual([1, ['Apple Mail could not be read']])
-  expect(sent[0]!.startsWith('[3rdI problem] Apple Mail could not be read.')).toBe(true)
+  expect([sent.length, bells]).toEqual([1, ['I could not read Apple Mail']])
+  expect(sent[0]!.startsWith('[3rdI problem] 3rdI could not read Apple Mail.')).toBe(true)
   const d = JSON.parse(sent[0]!.split('\n')[1]!)
   expect([d.feed, d.face, d.state, d.step, d.error]).toEqual(['mail', 'me', 'fs_p1', 'plan', 'Mail could not be opened.'])
   // the same step again is no news, though its words change each time; another step is, once
@@ -135,7 +135,7 @@ test('someone who had goals before is not new', async () => {
   expect([isNew(x.a()), onboarding(x.a())]).toEqual([false, false])
 })
 test('an error on the first screen is said whole, at any width', () => {
-  const said = '3rdI needs Node.js 18 or newer for the hwai CLI. Install it from nodejs.org, then press this again.'
+  const said = 'I need Node.js 18 or newer for the hwai CLI. Install it from nodejs.org, then press this again.'
   for (const w of [60, 80, 110]) {
     const rows = welcomePage([], w, 40, 0, [], said), one = welcomePage([], w, 40, 0, [], null)
     expect([w, rows.length, flat(rows).replace(/\s+/g, ' ').includes(said)]).toEqual([w, one.length, true])

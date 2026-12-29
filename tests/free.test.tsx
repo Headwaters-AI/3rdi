@@ -17,7 +17,7 @@ const see = async (a: any) => { const x = world(a); return { ...x, s: spans(awai
 
 test('before joining: HOME has no menu, JOIN is there, and a task on the working goal is free', async () => {
   const { s } = await see(at({ changes: { fs_h: [task('The bakery is thriving')] } })), t = s.map(x => x.t ?? '').join('')
-  expect(t.includes('∴ 3rdI') && !t.includes('HOME')).toBe(true)
+  expect(t.includes('⢿⡷ 3rdI') && !t.includes('HOME')).toBe(true)
   expect(s.some(x => x.k === 'join')).toBe(true)
   expect(s.some(x => x.k === 'acc-prp_t')).toBe(true)
   expect(s.some(x => x.k === 'home-add-feed')).toBe(true)
@@ -113,7 +113,7 @@ test('before joining, a feed opens its own box on Home, above the line', async (
 
 test('after the first goals, no UNBLOCK shows while the first task is looked for; one does once that ends with none', async () => {
   const next = { fs_h: { picks: [{ key: 'the oven is chosen', do: 'Choose the oven', frees: 'It can be ordered.' }], order: [] } }, none = { fs_h: null }
-  const has = async (o: any) => { const t = (await see(at({ working: none, next, ...o }))).s.map(x => x.t ?? '').join(''); return [t.includes('UNBLOCK'), t.includes('An agent is identifying'), t.includes('SPAWN AGENT')] }
+  const has = async (o: any) => { const t = (await see(at({ working: none, next, ...o }))).s.map(x => x.t ?? '').join(''); return [t.includes('UNBLOCK'), t.includes('I\'m finding what Agent'), t.includes('SPAWN AGENT')] }
   NEWEST.set('fs_h', 1 as any)      // the goals were read
   expect(await has({})).toEqual([false, true, false])                       // about to be looked for
   expect(await has({ moved: Date.now() })).toEqual([false, true, false])    // being looked for

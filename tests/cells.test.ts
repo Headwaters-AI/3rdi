@@ -23,6 +23,6 @@ test('in a narrow pane every SYNC EVERY choice is there, the FILES text is whole
       return flat(await draw({ state: { get: async () => ({ value: v, version: 1 }), set: async () => ({ isSet: true }) }, ui: { invalidate: () => undefined, status: () => {}, toast: () => {} } } as any, {} as any, w, 'ada', 0, 60)) }
     const feeds = await at({})
     for (const t of [' 5m', ' 30m', ' 1h', ' 4h', ' 12h', ' 1d']) expect([w, t, new RegExp(`[○●]${t} `).test(feeds)]).toEqual([w, t, true])
-    expect((await at({ faceTab: 'files' })).replace(/[║\s]+/g, ' ').includes('and keeps up with what changes in them.')).toBe(true)
+    expect((await at({ faceTab: 'files' })).replace(/[║\s]+/g, ' ').includes('and keep up with what changes in them.')).toBe(true)
   }
 })

@@ -119,7 +119,7 @@ test('↺ on the first screen plays the opening again from empty clouds', async 
   replay()
 })
 test('the first screen and its boxes start on the top row, and fill the pane', () => {
-  for (const [w, h] of [[110, 50], [80, 40], [62, 30]] as const) for (const p of [text(welcomePage(AB, w, h, 0, L, null)), text(askPage(AB, 'Who', [[]], w, h))]) expect([p.length, p[0]!.includes('∴ 3rdI'), /[\u2801-\u28ff█▀▄]/.test(p[1]!)]).toEqual([h, true, true])
+  for (const [w, h] of [[110, 50], [80, 40], [62, 30]] as const) for (const p of [text(welcomePage(AB, w, h, 0, L, null)), text(askPage(AB, 'Who', [[]], w, h))]) expect([p.length, p[0]!.includes('⢿⡷ 3rdI'), /[\u2801-\u28ff█▀▄]/.test(p[1]!)]).toEqual([h, true, true])
 })
 
 test('the middle of the goal says what is happening: six things in turn, round after round, each long enough to be read', () => {

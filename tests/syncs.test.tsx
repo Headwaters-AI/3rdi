@@ -174,7 +174,7 @@ test('what no agent wrote yet is kept with the state, so a restart does not lose
   const spawn = x.$.agent.spawn
   x.$.agent.spawn = async () => { throw new Error('no agents now') }
   await syncNow(x.$, c, 'r10mail'); await settle(4000)
-  expect([x.feed('r10mail').unwritten, x.feed('r10mail').note]).toEqual([true, 'The agent that maps your goals could not be started. Sync to try again.'])
+  expect([x.feed('r10mail').unwritten, x.feed('r10mail').note]).toEqual([true, 'I could not start mapping your goals. Sync to try again.'])
   expect(x.w.kept['feed-owed:fs_r10'].r10mail.n).toBe(5)
   x.$.agent.spawn = spawn
   await syncNow(x.$, c, 'r10mail'); await settle(4000)

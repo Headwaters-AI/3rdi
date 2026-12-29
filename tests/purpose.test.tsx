@@ -30,11 +30,11 @@ test('a purpose is done when all its goals are, however old the feeds', () => {
 })
 test('FACES draws a face with goals in its box, then the other faces as cards', async () => {
   const p = await page(home())
-  expect(p.includes('∴ FACES ▽') && !p.includes('GOALS')).toBe(true)
+  expect(p.includes('⢿⡷ FACES ▽') && !p.includes('GOALS')).toBe(true)
   expect(p.indexOf(TOP) > 0 && p.indexOf(TOP) < p.indexOf('~soprano')).toBe(true)
   expect(p.split('~me').length).toBe(2)                 // in its box, not a card as well
   const open = await page(home({ topFilterOpen: true }))
-  expect(/∴ HOME +FACES +TEAMS /.test(open) && !open.includes('GOALS')).toBe(true)
+  expect(/⢿⡷ HOME +FACES +TEAMS /.test(open) && !open.includes('GOALS')).toBe(true)
 })
 test('a goal under a purpose opens on a map of its own', async () => {
   const p = await page(home({ openFace: 'me', open: { state: 'fs_x', number: '1.2', key: 'the oven is hot' }, selected: '1.2' }))
@@ -42,18 +42,18 @@ test('a goal under a purpose opens on a map of its own', async () => {
 })
 const spansOf = (rs: any[]): any[] => rs.flatMap(r => r.flatMap((x: any) => x.block ? spansOf(x.block.rows) : [x]))
 const drawn = async (a: any) => draw({ state: { get: async () => ({ value: a, version: 1 }), set: async () => ({}) } } as any, {} as any, 96, 'ada', 0)
-const PICK = { key: 'the oven is hot', do: 'Choose the oven', frees: 'Your agent can order it.', minutes: 5 }
+const PICK = { key: 'the oven is hot', do: 'Choose the oven', frees: 'Agent can order it.', minutes: 5 }
 test('the STATE tab: the map (the card says the purpose), next steps, then the goals', async () => {
   const p = await page(home({ openFace: 'me', next: { fs_x: { picks: [PICK] } } })), at = (t: string) => p.indexOf(t)
   expect(/\d min\b/.test(p)).toBe(false)                              // the agent's estimate stays its own
-  const order = [' STATE ', ' ◔ VIEW ', 'NEXT STEPS', 'Choose the oven', 'Your agent can order it.', ' ADD GOAL ', '2 goals', 'the shop is open'].map(at)
+  const order = [' STATE ', ' ◔ VIEW ', 'NEXT STEPS', 'Choose the oven', 'Agent can order it.', ' ADD GOAL ', '2 goals', 'the shop is open'].map(at)
   expect(order.every((x, i) => x > (order[i - 1] ?? -1))).toBe(true)
   expect(p.includes(TOP)).toBe(false)
-  expect([p.split('\n').find(l => l.includes('Choose the oven'))!.includes(' ᗣ CHAT '), p.includes('UNBLOCK ')]).toEqual([true, false])   // on what is asked, none on the goals' cards
+  expect([p.split('\n').find(l => l.includes('Choose the oven'))!.includes(' ᗣ AGENT '), p.includes('UNBLOCK ')]).toEqual([true, false])   // on what is asked, none on the goals' cards
 })
 test('in NEXT STEPS only CHAT is pressed', async () => {
   const all = spansOf(await drawn(home({ openFace: 'me', next: { fs_x: { picks: [PICK] } } })))
-  expect(all.filter(x => x.k?.startsWith('help-')).map(x => x.t)).toEqual([' ᗣ CHAT '])
+  expect(all.filter(x => x.k?.startsWith('help-')).map(x => x.t)).toEqual([' ᗣ AGENT '])
   expect(all.find(x => x.t === 'Choose the oven').on).toBe(undefined)
 })
 test('on the purpose map only whole goals answer the pointer, and a name takes the legend\'s place', async () => {
@@ -70,7 +70,7 @@ test('what helps most: the choice while it stands, the calculated order otherwis
   expect(helpsMost({ picks: [{ key: 'z', do: 'x', frees: 'y' }, { key: 'd', do: 'x', frees: 'y' }] }, goals)!.map(x => x.key)).toEqual(['d'])
   expect(helpsMost({ picks: [] }, goals)).toEqual([])
   expect([helpsMost({}, goals), helpsMost(undefined, goals)]).toEqual([null, null])
-  expect(helpsMost({ asks: [{ ...key('a'), hands_over: { key: 'g', steps: 4 } }] }, goals)![0]!.frees).toBe('Your agents can then do the 4 steps left of “g”.')
+  expect(helpsMost({ asks: [{ ...key('a'), hands_over: { key: 'g', steps: 4 } }] }, goals)![0]!.frees).toBe('Agent can then do the 4 steps left of “g”.')
   expect(chosenOf([P('9', NEXT, { value: JSON.stringify({ base: 't', picks: [PICK, { key: 'no words' }] }) })] as any)).toEqual({ base: 't', picks: [PICK], order: [PICK, { key: 'no words' }] })
   expect([chosenOf([P('9', NEXT, { value: 'not json' })] as any), chosenOf([])]).toEqual([null, null])
 })

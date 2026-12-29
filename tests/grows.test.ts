@@ -37,7 +37,7 @@ test('while the first feed is read it fills the pane under the feed line, down t
     const over = text(rs.slice(0, top)); expect([over.split('MAIL').length - 1, over.includes('syncing feed'), read(p).join('').includes('I am mapping your information')]).toEqual([1, true, true])
     // it is said from the ground: under the sky, with ground over it, under it and beside it
     const ls = read(p), y = ls.findIndex(l => l.includes('I am mapping')); expect([y > ls.length / 2, y < ls.length - 1, ls.slice(y - 3).every((l, i) => i === 3 || l.replace(/[^⠁-⣿]/g, '').length > cols / 4)]).toEqual([true, true, true])
-    for (const no of ['PAUSE', 'SKIP', '0:12', 'Found so far', 'explainer', 'GMAIL']) expect(text(rs)).not.toContain(no)
+    for (const no of ['PAUSE', 'SKIP', '0:12', 'So far I found', 'explainer', 'GMAIL']) expect(text(rs)).not.toContain(no)
   }
 }))
 test('it says each thing in its time, and goes round until the sync is done', () => withClock(async () => {

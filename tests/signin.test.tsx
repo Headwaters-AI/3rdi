@@ -72,6 +72,6 @@ test('login: approved, the account is read, and a read that fails is said', asyn
   const { ui, sees, answer, ran } = await first($, on)
   await ui.press({ key: 'login' }); await sees(/OPEN BROWSER/)
   answer(0)
-  expect(await sees(/Could not log in: .*The server is busy/)).not.toMatch(/OPEN BROWSER/)
+  expect(await sees(/I could not log in: .*The server is busy/)).not.toMatch(/OPEN BROWSER/)
   expect(ran.filter(v => v[1] === 'account:show').length).toBe(2)
 })

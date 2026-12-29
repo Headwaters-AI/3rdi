@@ -16,7 +16,7 @@ test('the first screen: a grown map fills its room, and its line keeps ... when 
     expect(m.join('').trim().length > 40).toBe(true)
   }
   // ↺ plays the opening again, and stands after the feeds that fit
-  // ABOUT stands left of the time, and as many feeds as fit: five in a pane of 83 columns
+  // ABOUT stands left of the time, and as many feeds as fit: five in a pane of 84 columns
   const line83 = words(exampleLine([{ t: ' ⏵ ABOUT ' }] as any, 83))[0]!
   expect([line83.indexOf('ABOUT') < line83.indexOf('in 4m'), ['GMAIL', 'GITHUB', 'SLACK', 'NOTES', 'FIGMA'].every(f => line83.includes(` ${f} `)), line83.includes('ISSUES')]).toEqual([true, true, false])
   for (const w of [70, 110, 160]) { const l = words(exampleLine([{ t: ' ⏵ ABOUT ' }] as any, w))[0]!; expect([l.includes(' ... '), l.indexOf(' ↺ ') > l.indexOf(' GMAIL '), [...l].length <= w]).toEqual([false, true, true]) }
@@ -28,13 +28,13 @@ test("Home's one line follows what happened, and is quiet once the map has grown
   expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3 })).toBe('I found three goals in Gmail. Edit to align or ✕ to dismiss.')
   expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live: 1, left: 2 })).toBe('Address the remaining goals to advance to the next step.')
   expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live: 2, left: 1 })).toBe('Address the remaining goal to advance to the next step.')
-  for (const live of [0, 1]) expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live, left: 2, mapping: true })).toBe('Mapping your goal as a set of tasks.')
-  expect(homeNote({ ...n, failed: 'Gmail' })).toBe('Gmail could not be read this time. Press it above to see why and try again.')
+  for (const live of [0, 1]) expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live, left: 2, mapping: true })).toBe("I'm mapping your goal as a set of tasks.")
+  expect(homeNote({ ...n, failed: 'Gmail' })).toBe('I could not read Gmail this time. Press it above to see why and try again.')
   expect(homeNote({ ...n, rejected: 3 })).toBe('None of the three were right. Start with one of your own.')
-  expect(homeNote({ ...n, live: 3, e: e('TASK') })).toBe('Your agent identified a task it can do for you.')
-  expect(homeNote({ ...n, live: 3, working: 'g', e: e('TASK') })).toBe('Your agent identified a task it can do for you.')
-  expect(homeNote({ ...n, live: 3, mapping: true })).toBe('Mapping your goal as a set of tasks.')
-  expect(homeNote({ ...n, live: 3 })).toBe('An agent is identifying what it can do for you.')
+  expect(homeNote({ ...n, live: 3, e: e('TASK') })).toBe('I identified a task Agent can do for you.')
+  expect(homeNote({ ...n, live: 3, working: 'g', e: e('TASK') })).toBe('I identified a task Agent can do for you.')
+  expect(homeNote({ ...n, live: 3, mapping: true })).toBe("I'm mapping your goal as a set of tasks.")
+  expect(homeNote({ ...n, live: 3 })).toBe("I'm finding what Agent can do for you.")
   expect(homeNote({ ...n, live: 3, looking: false })).toBe(null)
   expect(homeNote({ ...n, live: 9, working: undefined, e: e('TASK'), begun: true })).toBe(null)
   // before AWAKEN ~ME, a finished task is only said when one was finished

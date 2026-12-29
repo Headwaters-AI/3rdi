@@ -15,7 +15,7 @@ const items = [
 const feed = (title: string, o: any = {}) => ({ feed: title.toLowerCase(), title, blurb: '', problem: null, status: 'done', phase: 3, pct: 0, note: '', at: Date.now() + 272 * 60_000 + 5000, ...o })
 const face = (goals: any[]) => ({ alias: 'me', name: 'Ada', specialty: '', stateId: 'fs_h', shared: [], goals })
 const change = (o: any = {}) => ({ state: 'fs_h', id: 'prp_1', kind: 'new_step', note: null, author: null, goal: 'I am strong and rested', what: 'a walk every evening', refs: [], applies: true, whyNot: null, says: [], ...o })
-const PICK = { key: 'the oven is chosen', do: 'Choose the oven', frees: 'Your agent can order it.', minutes: 5 }
+const PICK = { key: 'the oven is chosen', do: 'Choose the oven', frees: 'Agent can order it.', minutes: 5 }
 const at = (o: any = {}) => ({ ...APP0, page: 'home', stage: 4, feedsLoaded: true, feeds: [feed('Gmail'), feed('Signal')], faces: [face(goalsOf('fs_h', items))],
   next: { fs_h: { picks: [PICK], order: [PICK, { goal: 'The garden feeds us' }] } }, changes: { fs_h: [change()] }, ...(AT_BOTTOM.id = o.bottom ?? null, o) })
 // where the map starts: its first row of clouds
@@ -30,8 +30,8 @@ const page = async (a: any, cols?: number, h?: number) => flat(await rowsOf(a, c
 test('Home is where the app opens: the feeds, every goal on one map with its name, one thing at the bottom', async () => {
   for (const filter of ['home', 'goals', 'all']) {
     const p = await page(at({ filter })), i = (t: string) => p.indexOf(t)
-    expect(p.includes('∴ HOME ▽')).toBe(true)
-    const order = ['ᗧ 1  ', ' ◔ VIEW ', ' ADD FEED ', ' GMAIL ', ' SIGNAL ', ' in 4h32m', 'The bakery on', ' UNBLOCK', ' CLEAR   ᗣ CHAT ', 'Choose the oven', 'Your agent can order it.'].map(i)
+    expect(p.includes('⢿⡷ HOME ▽')).toBe(true)
+    const order = ['ᗧ 1  ', ' ◔ VIEW ', ' ADD FEED ', ' GMAIL ', ' SIGNAL ', ' in 4h32m', 'The bakery on', ' UNBLOCK', ' CLEAR   ᗣ AGENT ', 'Choose the oven', 'Agent can order it.'].map(i)
     expect(order.every((x, n) => x > (order[n - 1] ?? -1))).toBe(true)
     expect(p.includes('The garden feeds us') || p.includes('a walk every evening')).toBe(false)   // one at a time
   }
@@ -54,7 +54,7 @@ test('one at a time, whole, with no MORE or SKIP; it stays until it is answered,
   w.a = { ...w.a, next: { fs_h: { picks: [], order: [{ goal: 'The garden feeds us' }] } } }
   expect((await see()).includes('The garden feeds us')).toBe(true)
   const open = await page(at({ bottom: 'goal:The garden feeds us' }))
-  expect(['You wrote about seeds three times.', 'CREATE GOAL ✕ ', ' ✎ EDIT ', ' ᗣ CHAT ', ' ACCEPT '].every(t => open.includes(t)) && !open.includes(' MORE ') && !open.includes(' LESS ')).toBe(true)
+  expect(['You wrote about seeds three times.', 'CREATE GOAL ✕ ', ' ✎ EDIT ', ' ᗣ AGENT ', ' ACCEPT '].every(t => open.includes(t)) && !open.includes(' MORE ') && !open.includes(' LESS ')).toBe(true)
   expect((await page(at({ bottom: 'prp:gone' }))).includes('Choose the oven')).toBe(true)      // what was open is gone: the next one
 })
 test('a proposed goal renamed with its pen stays where it is', async () => {
@@ -68,7 +68,7 @@ test('CLEAR on a step takes it off Home, for good unless the step changes; its g
   const { w, $ } = world(at({ bottom: 'step:the oven is chosen' })), kept: any = {}
   $.store = { set: async (k: string, v: any) => { kept[k] = v } }
   const open = spans(await draw($, {} as any, 108, 'ada', 0, 48))
-  expect(open.filter(x => ['home-clear', 'home-unblock'].includes(x.k)).map(x => x.t)).toEqual([' CLEAR ', ' ᗣ CHAT '])
+  expect(open.filter(x => ['home-clear', 'home-unblock'].includes(x.k)).map(x => x.t)).toEqual([' CLEAR ', ' ᗣ AGENT '])
   await open.find(x => x.k === 'home-clear')!.on()
   expect(Object.keys(kept['home.cleared'])).toEqual(['fs_h the oven is chosen'])
   const after = await page(w.a)
@@ -118,10 +118,10 @@ test('a task and an offer are rejected, discussed or taken where they are', asyn
   const none = { goals: [], next: {}, waiting: [] }
   const task = change({ id: 'prp_t', kind: 'task', what: 'the oven is chosen', goal: 'the bakery is on solid ground', task: { key: 'Compare the three oven quotes', prompt: 'Read them and set them side by side' } })
   const offer = change({ id: 'prp_o', kind: 'create_face', what: '', offer: 'A pastry chef who knows your bakery', about: 'Made from 40 recipes you sent yourself.' })
-  for (const [ch, eyebrow, take, says] of [[task, 'TASK', ' SPAWN AGENT ', 'the oven is chosen'], [offer, 'CREATE FACE', ' CREATE FACE ', '→ Made from 40 recipes you sent yourself']] as const) {
+  for (const [ch, eyebrow, take, says] of [[task, 'TASK', ' SPAWN AGENT ', 'the oven is chosen'], [offer, 'CREATE FACE', ' CREATE FACE ', '⢿⡷ Made from 40 recipes you sent yourself']] as const) {
     const a = at({ ...none, changes: { fs_h: [ch] }, faces: [face([])] })
     const open = spans(await draw(world(a).$, {} as any, 108, 'ada', 0, 48))
-    expect(open.filter(x => [`dis-${ch.id}`, `chat-${ch.id}`, `acc-${ch.id}`].includes(x.k)).map(x => x.t)).toEqual([' ✕ ', ' ᗣ CHAT ', take])
+    expect(open.filter(x => [`dis-${ch.id}`, `chat-${ch.id}`, `acc-${ch.id}`].includes(x.k)).map(x => x.t)).toEqual([' ✕ ', ' ᗣ AGENT ', take])
     const text = await page(a)
     expect(text.includes(`${eyebrow} ✕ `) && !text.includes('REJECT') && text.includes(says)).toBe(true)
     if (eyebrow === 'TASK') expect(open.find(x => x.k === `acc-${ch.id}`)!.bg).toBe(nextTaskColor('fs_h'))
@@ -141,7 +141,7 @@ test('from CONNECT until the goals are there Home waits: a goal of your own is a
     // the feed is being connected; it is connected and not read yet; it was read and the goal agent is not started yet
     for (const o of [{ feeds: [], busy: 'Connecting…' }, { feeds: [] }, { feeds: gm({ status: 'done' }) }]) {
       const [asked, t] = await has(o)
-      expect([asked, t.includes('No feed yet'), t.includes('ADD FEED'), t.includes('Your agent is reading')]).toEqual([false, false, false, true])
+      expect([asked, t.includes('No feed yet'), t.includes('ADD FEED'), t.includes('⢿⡷ I\'m reading')]).toEqual([false, false, false, true])
     }
     // it could not be read: nothing to wait for
     expect((await has({ feeds: gm({ status: 'error', note: 'x' }) }))[0]).toBe(true)
@@ -151,12 +151,12 @@ test('from CONNECT until the goals are there Home waits: a goal of your own is a
 })
 test('the first sync: the center says what was found, while reading and while the goals are made', async () => {
   const none = { next: {}, changes: {}, faces: [{ ...face([]), stateId: null }] }, gm = (o: any) => [{ ...feed('Gmail'), ...o }]
-  const bears = 'Found 2 promises, 3 plans and 1 deadline.', say = 'Found so far: 2 promises, 3 plans and 1 deadline'
-  expect((await page(at({ ...none, feeds: gm({ status: 'running', phase: 0 }) }))).includes('Looking for your plans, promises and deadlines…')).toBe(true)
+  const bears = 'I found 2 promises, 3 plans and 1 deadline.', say = 'So far I found 2 promises, 3 plans and 1 deadline'
+  expect((await page(at({ ...none, feeds: gm({ status: 'running', phase: 0 }) }))).includes("I'm looking for your plans, promises and deadlines…")).toBe(true)
   expect((await page(at({ ...none, feeds: gm({ status: 'running', phase: 2, bears, note: 'Sending what was found.' }) }))).includes(say)).toBe(true)
   expect((await page(at({ ...none, mapping: true, feeds: gm({ status: 'done', phase: 3, bears }) }))).includes(say)).toBe(true)
   // read by an agent, which only counts what it found
-  expect((await page(at({ ...none, mapping: true, feeds: gm({ status: 'done', phase: 3, hits: 4 }) }))).includes('Found so far: 4 things that bear on your plans')).toBe(true)
+  expect((await page(at({ ...none, mapping: true, feeds: gm({ status: 'done', phase: 3, hits: 4 }) }))).includes('So far I found 4 things that bear on your plans')).toBe(true)
 })
 test('editing a proposal: Return keeps what was typed; in the goal it goes on to the description, there it saves', async () => {
   const key = 'The garden feeds us', focused: string[] = [], ran: string[][] = []
@@ -228,7 +228,7 @@ test('a step on the map lights with what is under it, says its number and words 
   expect(at0).toBeGreaterThan(rows.reduce((m: number, r: any, i: number) => r.some((x: any) => x.k?.startsWith('hm-')) ? i : m, 0))
   // the map's row, above the feeds, which stand on the map: zoom, FIT, the arrows, VIEW and CHAT; what can do nothing now cannot be pressed
   const row = async () => spans(await draw($, {} as any, 70, 'ada', 0, 36)).filter(x => /^home-(zoom|pan|view|chat)/.test(x.k ?? '')).map(x => x.k)
-  const text = flat(await draw($, {} as any, 70, 'ada', 0, 36)), order = [' − ', ' + ', ' FIT ', ' ← ', ' ↑ ', ' ↓ ', ' → ', ' ◔ VIEW ', ' ᗣ CHAT ', ' GMAIL ']
+  const text = flat(await draw($, {} as any, 70, 'ada', 0, 36)), order = [' − ', ' + ', ' FIT ', ' ← ', ' ↑ ', ' ↓ ', ' → ', ' ◔ VIEW ', ' ᗣ AGENT ', ' GMAIL ']
   expect(order.reduce((at, t) => at < 0 ? at : text.indexOf(t, at), 0)).toBeGreaterThan(0)
   const press = async (k: string) => spans(await draw($, {} as any, 70, 'ada', 0, 36)).find(x => x.k === k)!.on()
   const side = (await row()).find(k => k.startsWith('home-pan'))!
@@ -356,7 +356,7 @@ test('an accepted first goal: its tall box goes, and the map fills the room it l
   launch(`spawn-fs_h-${key}`, 'fs_h', key, true, t0)
   const a = at({ ...none, faces: [face(goalsOf('fs_h', withTaken(new Set([key]), first as any)))] })
   for (const ms of [700, 3000, 6000]) {
-    const rs = await drawAt(a, t0 + ms), ls = flat(rs).split('\n'), sky = ls.map(l => /[\u2801-\u28ff]/.test(l)), from = sky.indexOf(true), to = sky.lastIndexOf(true)
+    const rs = await drawAt(a, t0 + ms), ls = flat(rs).split('\n'), sky = ls.map(l => /[\u2801-\u28ff]/.test(l.replaceAll('⢿⡷', ''))), from = sky.indexOf(true), to = sky.lastIndexOf(true)
     expect([ms, rs.length, sky.slice(from, to + 1).every(Boolean)]).toEqual([ms, calm.length, true])
     // nothing empty between the clouds and what is said under them
     expect(ls.slice(to + 1).filter(l => !l.replace('│', '').trim()).length).toBeLessThanOrEqual(2)
@@ -444,7 +444,7 @@ test('a feed that could not be read says so on its button, and the time is that 
   for (const cols of [52, 80, 108]) {
     const ill = (o: any) => page(at({ next: { fs_h: { picks: [], order: [] } }, changes: { fs_h: [] }, feeds: [feed('Gmail', o), feed('Signal')], faces: [face(goalsOf('fs_h', (items as any[]).filter((x: any) => x.status !== 'proposed') as any))] }), cols)
     const well = await ill({}), sick = await ill({ failed: true, note: `The model gave no answer: ${'it is busy '.repeat(20)}` })
-    expect([well.includes('tasked'), sick.includes('tasked'), sick.includes('Gmail could not be read'), sick.split('\n').length === well.split('\n').length]).toEqual([true, false, true, true])
+    expect([well.includes('tasked'), sick.includes('tasked'), sick.includes('⢿⡷ I could not read Gmail'), sick.split('\n').length === well.split('\n').length]).toEqual([true, false, true, true])
     expect(Math.max(...sick.split('\n').map(l => [...l].length))).toBeLessThanOrEqual(cols)
   }
   const names = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma', 'Outlook', 'Messages', 'Notes', 'Linear', 'Drive']
@@ -587,7 +587,7 @@ test('UNBLOCK says what it costs and who it needs beside its name, on the same r
   const bare = await see({}, 108), full = await see({ needs: 'Ada', cost: '$40' }, 108)
   expect([full[0]!.includes('UNBLOCK  $40 · needs Ada '), full.length]).toEqual([true, bare.length])
   const long = await see({ needs: 'the insurer, the landlord and the whole of the bakery' }, 62)
-  expect([long[0]!.includes('…') && long[0]!.includes(' CLEAR ') && long[0]!.includes(' ᗣ CHAT '), Math.max(...long.map(l => [...l].length)) <= 62]).toEqual([true, true])
+  expect([long[0]!.includes('…') && long[0]!.includes(' CLEAR ') && long[0]!.includes(' ᗣ AGENT '), Math.max(...long.map(l => [...l].length)) <= 62]).toEqual([true, true])
 })
 
 test('Home fills the pane to its last row and no further, whatever stands under the map', async () => {
@@ -699,9 +699,9 @@ test('a face opened from the map on Home is in FACES, and closing it stays there
   const run = { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) }, clock: { sleep: async () => undefined }, ui: { invalidate: () => undefined, scroll: async () => ({}) } }
   const { w, $ } = world(at({ filter: 'home' })); Object.assign($, run)
   const see = async () => spans(await draw($, {} as any, 108, 'ada', 0, 48)), menu = async () => (await see()).find(x => x.k === 'top-filter')!.t.trim()
-  expect(await menu()).toBe('∴ HOME ▽')
+  expect(await menu()).toBe('⢿⡷ HOME ▽')
   await (await see()).find(x => x.k?.startsWith('hm-') && x.on)!.on()
-  expect([w.a.openFace, w.a.filter, await menu()]).toEqual(['me', 'faces', '∴ FACES ▽'])
+  expect([w.a.openFace, w.a.filter, await menu()]).toEqual(['me', 'faces', '⢿⡷ FACES ▽'])
   await openFaceAt($ as any, {} as any, null)
   expect([w.a.openFace, w.a.filter]).toEqual([null, 'faces'])
   const t = world(at({ filter: 'teams' })); Object.assign(t.$, run)

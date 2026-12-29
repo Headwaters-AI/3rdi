@@ -26,15 +26,15 @@ export async function ensureCli($: Api, installing: () => Promise<unknown> = asy
   if ((await hwPath($)).startsWith('/')) return null
   const npm = await $.process.run(['sh', '-c', 'command -v npm || ls -t "$HOME"/.nvm/versions/node/*/bin/npm 2>/dev/null | head -1'], { timeoutMs: 8000 }).catch(() => null)
   const at = npm?.stdout.trim() ?? ''
-  if (!at.startsWith('/')) return '3rdI needs Node.js 18 or newer for the hwai CLI. Install it from nodejs.org, then press this again.'
+  if (!at.startsWith('/')) return 'I need Node.js 18 or newer for the hwai CLI. Install it from nodejs.org, then press this again.'
   const dir = at.replace(/\/[^/]+$/, '')
   await installing()
   const r = await $.process.run(['sh', '-c', 'export PATH="$1:$PATH"; npm i -g @headwaters-ai/cli@latest', 'sh', dir], { timeoutMs: 300_000 }).catch(() => null)
   resetHwPath()
   const by = 'In a terminal, run: npm i -g @headwaters-ai/cli'
   if (!r) return `Installing hwai took too long and was stopped. ${by}`
-  if (r.exitCode !== 0) return `hwai could not be installed: ${npmSays(r.stderr)} ${by}`
-  return (await hwPath($)).startsWith('/') ? null : `hwai was installed, but 3rdI can't find it. ${by}`
+  if (r.exitCode !== 0) return `I could not install hwai: ${npmSays(r.stderr)} ${by}`
+  return (await hwPath($)).startsWith('/') ? null : `hwai was installed, but I can't find it. ${by}`
 }
 /** npm's own reason, without its codes, paths and log file: the first line of its errors that is a sentence */
 export function npmSays(stderr: string): string {
@@ -61,7 +61,7 @@ async function hwaiOnce($: Api, args: readonly string[], timeoutMs: number, stdi
     // it rejects when the command cannot start, and when it is still running at the limit
     const late = Date.now() - t0 >= timeoutMs - 500 || /time[d ]*out/i.test(String((e as Error).message)), m = Math.max(1, Math.round(timeoutMs / 60_000))
     return late ? { ok: false, data: null, dropped: stdin !== undefined, error: `That took longer than ${m} minute${m === 1 ? '' : 's'} and was stopped. Try again.` }
-      : { ok: false, data: null, error: 'The hwai CLI could not be run. Install it with: npm i -g @headwaters-ai/cli' }
+      : { ok: false, data: null, error: 'I could not run the hwai CLI. Install it with: npm i -g @headwaters-ai/cli' }
   }
   // only the first 4 MB of an answer reach 3rdI: a cut one is a failed read, never an empty one
   if (res.isStdoutTruncated) return { ok: false, data: null, error: 'The answer was too large to read (over 4 MB).' }

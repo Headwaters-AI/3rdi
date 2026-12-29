@@ -37,7 +37,7 @@ export const welcomeNext = (was: Welcome | undefined, paid: boolean): Welcome | 
 export const SETUP_TOOL = {
   name: 'setup', title: '3rdI set-up',
   description: 'Set-up of the 3rdI app beside this chat. Without `show`: which set-up steps of the person\'s ~me face are done and which are left. With `show`: opens that place in 3rdI for the person and lights the button that matters there, so you can say "press it, or ask me to". It presses nothing. With `chat: "done"`: closes the chat about a proposal, once the person says they are done discussing it. Use it with the 3rdi-setup skill, or whenever the person asks where something is in 3rdI.',
-  inputSchema: { type: 'object', properties: { chat: { type: 'string', enum: ['done'], description: 'the person is done discussing the proposal they pressed CHAT on' }, show: { type: 'string', enum: Object.keys(PLACES), description: 'the place to open: ' + Object.entries(PLACES).map(([k, p]) => `${k} (${p.says})`).join('; ') } }, additionalProperties: false },
+  inputSchema: { type: 'object', properties: { chat: { type: 'string', enum: ['done'], description: 'the person is done discussing the proposal they pressed AGENT on' }, show: { type: 'string', enum: Object.keys(PLACES), description: 'the place to open: ' + Object.entries(PLACES).map(([k, p]) => `${k} (${p.says})`).join('; ') } }, additionalProperties: false },
   searchHint: '3rdI set-up steps, show the person a button or page in 3rdI',
   isConcurrencySafe: true as const,
 }

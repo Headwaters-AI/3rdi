@@ -108,7 +108,7 @@ test('a feed that is not connected is told so in its own name, not Google\'s', a
 test('a first read that finds nothing says what was read', async () => {
   const x = world('fs_none', { feeds: [row('gmail')] }, { hw: pulls(0) })
   await syncNow(x.$, c, 'gmail'); await settle()
-  expect([x.feed('gmail').note, x.feed('gmail').summary]).toEqual(Array(2).fill('Read your Gmail: nothing in the last 30 days bears on your plans.'))
+  expect([x.feed('gmail').note, x.feed('gmail').summary]).toEqual(Array(2).fill('I read your Gmail: nothing in the last 30 days bears on your plans.'))
   expect(x.w.spawned.length).toBe(0)
 })
 test('a feed another session is reading is not planned or sorted here', async () => {
@@ -150,7 +150,7 @@ test('a goal agent that failed is said as failed, and the next sync writes the g
     const x = world(sid, writing(sid), { hw: (a: string[], w: any) => connected('mail')(a) ?? pulls(0)(a, w), agents: [{ id: `w_${sid}`, status, description: 'Map' }] })
     await poll(x.$, c); await settle()
     const f = x.feed('mail')
-    expect([x.a().mapping, f.failed, f.status, f.note]).toEqual([false, true, 'done', 'Your agent stopped before it wrote your goals. Sync to try again.'])
+    expect([x.a().mapping, f.failed, f.status, f.note]).toEqual([false, true, 'done', 'I stopped before your goals were written. Sync to try again.'])
     expect(flat(await see(x.$)).includes('could not be read')).toBe(false)
     await syncNow(x.$, c, 'mail'); await settle(1000)
     expect(x.w.spawned.length).toBe(1)
@@ -179,7 +179,7 @@ test('a connector an agent is reading is left to it, also after a reload', async
   await syncNow(x.$, c, cal); await settle()
   const planned = () => x.w.calls.filter((y: string) => y.includes('--plan')).length
   for (let i = 0; i < 4; i++) { await poll(x.$, c); await settle() }
-  expect([planned(), x.w.spawned.length, /Your agent is reading Cal/.test(x.feed(cal).note)]).toEqual([1, 1, true])
+  expect([planned(), x.w.spawned.length, /Agent is reading Cal/.test(x.feed(cal).note)]).toEqual([1, 1, true])
   CONNECTOR_READS.clear()                                           // what a reload forgets
   await poll(x.$, c); await settle()
   expect([planned(), x.w.spawned.length, CONNECTOR_READS.has(cal)]).toEqual([1, 1, true])

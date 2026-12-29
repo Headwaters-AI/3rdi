@@ -137,16 +137,16 @@ export const skillBehind = (s: SkillAt) => !!s.have && !!s.latest && later(s.lat
 export async function runUpdate($: Api, v: Versions): Promise<{ ok: boolean; error: string }> {
   const steps: string[] = []
   // the version that was looked up and shown, not whatever is newest by then
-  if (behind(v.cli)) steps.push(`npm i -g @headwaters-ai/cli@${/^\d+\.\d+\.\d+$/.test(v.cli!.latest ?? '') ? v.cli!.latest : 'latest'} >/dev/null 2>&1 || { echo "Could not update the hwai CLI: run npm i -g @headwaters-ai/cli"; exit 1; }`)
-  if (behind(v.mod)) steps.push('claude plugin update 3rdi@3rdi >/dev/null 2>&1 || { echo "Could not update 3rdI: run claude plugin update 3rdi@3rdi"; exit 1; }')
+  if (behind(v.cli)) steps.push(`npm i -g @headwaters-ai/cli@${/^\d+\.\d+\.\d+$/.test(v.cli!.latest ?? '') ? v.cli!.latest : 'latest'} >/dev/null 2>&1 || { echo "I could not update the hwai CLI: run npm i -g @headwaters-ai/cli"; exit 1; }`)
+  if (behind(v.mod)) steps.push('claude plugin update 3rdi@3rdi >/dev/null 2>&1 || { echo "I could not update 3rdI: run claude plugin update 3rdi@3rdi"; exit 1; }')
   // the Headwaters skill: installed as a plugin when missing, updated when it lacks what 3rdI's agents read
-  if (v.skill === null) steps.push(`{ claude plugin marketplace add Headwaters-AI/skill >/dev/null 2>&1; claude plugin install ${SKILL_PLUGIN} >/dev/null 2>&1; } || { echo "Could not install the Headwaters skill: run claude plugin install ${SKILL_PLUGIN}"; exit 1; }`)
+  if (v.skill === null) steps.push(`{ claude plugin marketplace add Headwaters-AI/skill >/dev/null 2>&1; claude plugin install ${SKILL_PLUGIN} >/dev/null 2>&1; } || { echo "I could not install the Headwaters skill: run claude plugin install ${SKILL_PLUGIN}"; exit 1; }`)
   else if (v.skill && (!v.skill.ready || skillBehind(v.skill))) steps.push(v.skill.plugin
-    ? `{ claude plugin marketplace update headwaters-skill >/dev/null 2>&1; claude plugin update ${SKILL_PLUGIN} >/dev/null 2>&1; } || { echo "Could not update the Headwaters skill: run claude plugin update ${SKILL_PLUGIN}"; exit 1; }`
-    : 'npx -y skills add headwaters-ai/skill >/dev/null 2>&1 || { echo "Could not update the Headwaters skill: run npx skills add headwaters-ai/skill"; exit 1; }')
+    ? `{ claude plugin marketplace update headwaters-skill >/dev/null 2>&1; claude plugin update ${SKILL_PLUGIN} >/dev/null 2>&1; } || { echo "I could not update the Headwaters skill: run claude plugin update ${SKILL_PLUGIN}"; exit 1; }`
+    : 'npx -y skills add headwaters-ai/skill >/dev/null 2>&1 || { echo "I could not update the Headwaters skill: run npx skills add headwaters-ai/skill"; exit 1; }')
   if (!steps.length) return { ok: true, error: '' }
   const r = await sh($, steps.join('; '), 300_000).catch(() => null)
   resetHwPath()
-  if (!r) return { ok: false, error: 'The update could not be run.' }
+  if (!r) return { ok: false, error: 'I could not run the update.' }
   return r.exitCode === 0 ? { ok: true, error: '' } : { ok: false, error: r.stdout.trim() || r.stderr.trim() || 'The update failed.' }
 }
