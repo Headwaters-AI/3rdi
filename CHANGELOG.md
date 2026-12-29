@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.28.3
+
+- **What you can press stands out on a feed's page.** Its headings are plain and dark, so MANUAL, EDIT, AUTO and your accounts are the lighter ones.
+
 ## 0.28.2
 
 - **ALL and NONE beside ACCOUNTS.** With many mail accounts, press NONE and tick the few you want. CONNECT waits until at least one is ticked.

@@ -165,6 +165,11 @@ test('a few accounts stay in one column with all that is said; an account keeps 
   const w = x('w')!, under = ['w/work', 'w/ada', 'w/orders', 'w/help'].map(k => x(k)!)
   expect(under.map(u => [u.y - w.y, u.at - w.at])).toEqual([[1, 4], [2, 4], [3, 4], [4, 4]])
 })
+test('what can be pressed on a feed\'s page stands out: its options are bold and lighter, its headings plain and darker', async () => {
+  const s = stand({ feeds: [{ feed: 'mail', title: 'Apple Mail', blurb: 'mail on this Mac', status: 'new', mode: 'read', modes: ['read', 'drafts', 'full'], accounts: boxes(3) }], addPick: 'mail', addTrust: 'some' }), xs = (await s.rows(100, 50)).flat()
+  const light = (x: any) => parseInt(x.fg.slice(1, 3), 16), heads = ['APPLE MAIL', 'PERMISSIONS', 'ACCOUNTS'].map(w => xs.find(x => (x.t ?? '').trim() === w)!), options = xs.filter(x => /^(trust|acct)-/.test(x.k ?? ''))
+  expect([heads.every(x => !x.b), options.length > 5, Math.min(...options.map(light)) > Math.max(...heads.map(light))]).toEqual([true, true, true])
+})
 test('in a short window each permission is one line', async () => {
   const s = stand({ feeds: [{ feed: 'mail', title: 'Apple Mail', blurb: 'mail on this Mac', status: 'new', mode: 'read', modes: ['read', 'drafts', 'full'], accounts: boxes(30) }], addPick: 'mail', addTrust: 'some' })
   for (const cols of [60, 74, 80, 100]) {

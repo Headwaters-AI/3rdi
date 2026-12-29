@@ -4118,7 +4118,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // the accounts of a feed that holds several, a line each, ticked when it is read, and under one the addresses it
   // writes from when it has several; nothing for a feed with only one
   const accountList = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: Account) => Row[], every: Row = []): Listed | null => (xs ?? []).length < 2 ? null : {
-    id: `accts-${key}`, head: [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', key.startsWith('new-') ? K.dark : K.text, true), ...(every.length ? [...sp(2), ...every] : [])],
+    id: `accts-${key}`, head: [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', key.startsWith('new-') ? K.dark : K.text, !key.startsWith('new-')), ...(every.length ? [...sp(2), ...every] : [])],
     note: /calendar/i.test(key) ? [] : [...ptext('Tick only the ones that are just you. What they send counts as your words.', inner, K.dark), []],
     groups: w => xs!.reduce<Row[][]>((all, x) => {
       const name = clip(x.name, w - (x.in ? 9 : 5)), line: Row = [...sp(x.in ? 5 : 1),
@@ -5195,7 +5195,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const feedPage = (o: { name: Row; about: Row[]; perms: (short: boolean) => Row[]; list?: Listed | null; listFirst?: boolean; bs: Row }, inner: number, frame: number): Row[] => {
     const page = (tight: number, rows: Row[]): Row[] => {
       const gap: Row[] = tight > 2 ? [] : [[]], list = o.list ? [...gap, o.list.head, ...(tight > 2 ? [] : o.list.note), ...rows] : []
-      return [...gap, o.name, ...(tight ? [] : o.about), ...(o.listFirst ? list : []), ...gap, [...sp(1), ...g('PERMISSIONS', K.dark, true)], ...o.perms(tight > 1), ...(o.listFirst ? [] : list), ...gap, pbtns([], o.bs, inner), ...gap]
+      return [...gap, o.name, ...(tight ? [] : o.about), ...(o.listFirst ? list : []), ...gap, [...sp(1), ...g('PERMISSIONS', K.dark)], ...o.perms(tight > 1), ...(o.listFirst ? [] : list), ...gap, pbtns([], o.bs, inner), ...gap]
     }
     for (const [tight, spare] of [[0, 3], [0, 0], [1, 0], [2, 0], [3, 0]] as const) {
       const room = leftFor(page(tight, []), frame + spare)
@@ -5210,9 +5210,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const inner = panelW(C, addSize) - 2, rows: Row[] = [[]], REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
     if (gh.pick) {
       const back = () => a.busy ? Promise.resolve() : openGithub($)
-      rows.splice(0, 1, ...feedPage({ name: [...sp(1), ...g(clip(gh.pick, inner - 20), K.dark, true), ...g('   local', K.dark)],
+      rows.splice(0, 1, ...feedPage({ name: [...sp(1), ...g(clip(gh.pick, inner - 20), K.dark), ...g('   local', K.dark)],
         about: ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dark),
-        list: { id: 'goals-new-github', head: [...sp(1), ...g('FOR THE GOAL', K.dark, true)], note: [], groups: w => goalGroups('new-github', gh.goal ?? null, w, x => setGithub($, { goal: x })) }, listFirst: true,
+        list: { id: 'goals-new-github', head: [...sp(1), ...g('FOR THE GOAL', K.dark)], note: [], groups: w => goalGroups('new-github', gh.goal ?? null, w, x => setGithub($, { goal: x })) }, listFirst: true,
         perms: short => trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }, short),
         bs: a.busy ? g(`◷ ${a.busy}`, K.dim) : [...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))] }, inner, tallOf(chooseBox(COMFORT, [], undefined, GH_SAYS))))
     } else {
@@ -5246,7 +5246,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     if (need) {
       // it cannot be read yet: what it needs, and who does it with them. Once it can, this page is the next one
       const again = async () => { await set($, { addPick: null, addTrust: null }); void loadFeeds($, c) }
-      return chooseBox(title, [[], [...sp(1), ...g(need.title.toUpperCase(), K.dark, true), ...g(whose, K.dark)], [],
+      return chooseBox(title, [[], [...sp(1), ...g(need.title.toUpperCase(), K.dark), ...g(whose, K.dark)], [],
         ...ptext(con ? `${need.title} needs you to sign in first.` : `${need.title} needs setting up first.`, inner, K.text, true), ...ptext(need.about, inner, K.dim), [],
         ...ptext(con ? `SIGN IN lists your connectors in the chat: choose ${need.title} and approve it in your browser.` : 'Agent sets it up with you, one step at a time.', inner, K.text), [],
         pbtns([], [...muted('feed-back', 'Back', again), ...sp(2), ...(con ? btn('feed-signin', 'Sign in', true, async () => { await $.command.run({ command: 'mcp' }) }, 'Sign in', false, K.ink, K.wait)
@@ -5263,7 +5263,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const none = !!accts?.length && !accts.some(x => x.read)
       const every: Row = [...(left.every(x => start.includes(x)) ? offBtn('All') : muted('accts-all', 'All', () => set($, { addLeft: null }))), ...sp(1),
         ...(none ? offBtn('None') : muted('accts-none', 'None', () => leave(accts!.map(x => ({ ...x, read: false })))))]
-      const name: Row = [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.dark, true), ...g(whose, K.dark)]
+      const name: Row = [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.dark), ...g(whose, K.dark)]
       const list = accountList(`new-${id}`, accts, inner, tick, undefined, every), named = first ? COMFORT : title
       const says = `Please choose what Agent may do${list ? `, and which ${/calendar/i.test(id) ? 'calendars' : 'accounts'} I read` : ''}. Then connect.`
       return chooseBox(named, feedPage({ name, list, about: [
