@@ -86,7 +86,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AT_BOTTOM.id = null; AT_BOTTOM.paid = null; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
+export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AT_BOTTOM.id = null; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -206,27 +206,35 @@ export async function checkCard($: Api, c: Ctx) {
 export const isFree = (a: App): boolean => a.free === true || Object.keys(a.working ?? {}).length > 0
 // ~me's state; before the faces are read, the one signing in found
 const meState = (a: App) => a.faces.find(f => f.alias === 'me')?.stateId ?? a.stateId
-/** still finding their way in: until they have a feed and a goal, and on a free account until the first proposal that
- *  needs a plan has been in front of them, or they come back with a first task done. Until then nothing but the way forward is shown, and CHAT tells the agent */
+/** new to 3rdI: no feed and goal yet, or its first goal was accepted here and no agent has finished a task since. CHAT
+ *  tells the agent, and WELCOME! waits */
+export const isNew = (a: App): boolean => {
+  const sid = meState(a)
+  return !started(a) || !!sid && !!a.fresh?.includes(sid) && !a.begun?.includes(sid)
+}
+/** still finding their way in, so no update is offered: a free account until it accepted a proposal that needs a plan
+ *  and was taken to JOIN, one that has paid until it is not new */
 export const onboarding = (a: App): boolean => {
   const sid = meState(a)
-  return !started(a) || (a.free == null || isFree(a)) && !(sid && a.onboarded?.includes(sid))
+  return !started(a) || (a.free == null || isFree(a) ? !(sid && a.joined?.includes(sid)) : isNew(a))
 }
-const ONBOARDED = 'onboarded'
-// states whose first task was done before this session: whoever is back after that is not new
-const BACK = new Map<string, boolean>()
-async function keepOnboarded($: Api) {
-  const a = await read($, app), sid = meState(a)
-  if (!sid || a.onboarded?.includes(sid)) return
-  if (!BACK.has(sid)) BACK.set(sid, !!((await $.store.get(BEGUN)) as string[] | undefined)?.includes(sid))
-  const kept = ((await $.store.get(ONBOARDED)) as string[] | undefined) ?? [], seen = AT_BOTTOM.paid === sid || BACK.get(sid)!
-  if (!seen && !kept.includes(sid)) return
-  await update($, app, x => ({ ...x, onboarded: [...new Set([...(x.onboarded ?? []), sid])] }))
-  if (!kept.includes(sid)) await $.store.set(ONBOARDED, [...kept, sid])
+const JOINED = 'join.taken', FRESH = 'home.fresh'
+// a fact about a state that stays true once it was: kept in the store, and on the page while the app is open
+async function keepFact($: Api, key: string, field: 'joined' | 'fresh', sid: string, now: boolean) {
+  if ((await read($, app))[field]?.includes(sid)) return
+  const kept = ((await $.store.get(key)) as string[] | undefined) ?? []
+  if (!now && !kept.includes(sid)) return
+  await update($, app, x => ({ ...x, [field]: [...new Set([...(x[field] ?? []), sid])] }))
+  if (!kept.includes(sid)) await $.store.set(key, [...kept, sid])
+}
+async function keepJoined($: Api, now = false) {
+  const sid = meState(await read($, app))
+  if (sid) await keepFact($, JOINED, 'joined', sid, now)
 }
 const workingOf = (a: App, state: string | null | undefined): string | null | undefined => !isFree(a) ? undefined : (state ? a.working?.[state] : null) ?? null
-// opened from the account page, closing it goes back to where the account page was opened
-async function goJoin($: Api) {
+// `accepted`: brought here by a proposal that needs a plan. Opened from the account page, closing it goes back to where the account page was opened
+async function goJoin($: Api, accepted = false) {
+  if (accepted) await keepJoined($, true).catch(() => undefined)
   const a = await read($, app)
   await set($, { page: 'join', prev: a.page === 'join' || a.page === 'account' ? a.prev : a.page, join: { step: 'plans' }, error: null, topFilterOpen: false })
 }
@@ -350,6 +358,7 @@ export async function syncFailed($: Api, x: { at: At; feed: string; step: 'conne
 const HELD_NOW = /another pull is running|is tasked to feed:/i
 type Failure = Parameters<typeof syncFailed>[1]
 const DID: Record<Failure['step'], string> = { connect: 'connected', plan: 'read', sort: 'sorted', upload: 'sent to Headwaters', pull: 'read', reader: 'read', goals: 'turned into goals' }
+const LOST = 'connection'
 const toldKey = (sid: string) => `feed-told:${sid}`
 // what the person did themself, or can see they have to do, is no problem to look into
 const THEIRS = /not approved|cancell?ed|access_denied|timed out waiting for the sign-in/i
@@ -359,14 +368,18 @@ const THEIRS = /not approved|cancell?ed|access_denied|timed out waiting for the 
 async function tellOf($: Api, x: Failure) {
   if (!x.at.sid || THEIRS.test(x.error)) return
   // not delivered: the next failure tells again
-  const untold = () => { void toldOver($, x.at, x.feed, x.step).catch(() => undefined) }
+  // a lost connection is one problem, however many feeds it stops
+  const slot = x.drops ? LOST : x.feed, untold = () => { void toldOver($, x.at, slot, x.step).catch(() => undefined) }
   try {
-    const key = toldKey(x.at.sid), held = await $.store.get(key, { isVersioned: true }) as { value?: Record<string, string[]>; version: number }
-    if (held.value?.[x.feed]?.includes(x.step)) return
-    const r = await $.store.set(key, { ...held.value, [x.feed]: [...(held.value?.[x.feed] ?? []), x.step] }, { ifVersion: held.version }) as { isSet: boolean }
-    if (!r.isSet) return
+    const key = toldKey(x.at.sid)
+    for (let n = 0; ; n++) {
+      const held = await $.store.get(key, { isVersioned: true }) as { value?: Record<string, string[]>; version: number }, was = held.value?.[slot] ?? []
+      if (n > 4 || (slot === LOST ? was.length : was.includes(x.step))) return
+      const r = await $.store.set(key, { ...held.value, [slot]: [...was, x.step] }, { ifVersion: held.version }) as { isSet: boolean }
+      if (r.isSet) break   // else something else was told in the same moment: looked at again
+    }
     const a = await read($, app), title = clean(rowsFor(a, x.at.face).find(f => f.feed === x.feed)?.title ?? x.feed).replace(/\s+/g, ' ').slice(0, 80)
-    const what = `${title} could not be ${DID[x.step]}`
+    const what = slot === LOST ? 'The connection to Headwaters dropped, so feeds are not syncing' : `${title} could not be ${DID[x.step]}`
     if (!(await $.ui.panes()).some(p => p.id === '3rdi' && p.isShown)) await ring($, what, a.alerts)
     // it goes in once the chat is idle, which can be a long while: the feed does not wait for that
     void Promise.resolve($.prompt.submit({ text: `[3rdI problem] ${what}. Look into it for me.\n${JSON.stringify({ feed: x.feed, face: x.at.face, state: x.at.sid, step: x.step, tries: x.tries, at: new Date().toISOString(), error: x.error.slice(0, 600), hwai: a.upd?.cli?.have ?? null, '3rdI': a.upd?.mod?.have ?? null })}\n===\n` })).catch(untold)
@@ -415,7 +428,7 @@ export async function feedDone($: Api, feed: string, at?: At) {
   // what it brought is owed to the goals until an agent has written them
   if (at.sid && row && (row.found ?? row.hits ?? 1) > 0) await owe($, at.sid, o => ({ ...o, [feed]: { n: row.found ?? 0, at: Date.now() } }))
   if (FAILED.delete(k)) await writeKept($, failures, at).catch(() => undefined)
-  await toldOver($, at, feed).catch(() => undefined)
+  for (const x of [feed, LOST]) await toldOver($, at, x).catch(() => undefined)
   const last = !!at.sid && !mapping && !a0.mapping && !rowsFor(a0, at.face).some(x => x.feed !== feed && reading(x))
   if (last) { PREMAPPED = true; await set($, { mapping: true }) }
   await setRows($, at.face, rows => rows.map(x => (x.feed === feed ? { ...x, status: 'done' as const, phase: 3, pct: 1, due: false, at: nextAt(k, { every_seconds: x.every }), next: nextSync(nextAt(k, { every_seconds: x.every })), ...(/^Read /.test(x.note) ? { summary: x.note } : {}) } : x)))
@@ -459,7 +472,7 @@ export async function movedToSide($: Api, cwd: string): Promise<boolean> {
 export async function stayHere($: Api) { if ((await read($, app)).dock !== 'failed') await $.store.set('dock.dismissed', true); await set($, { dock: 'no' }) }
 async function fillChat($: Api, o: { text: string; act?: 'unblock' | 'discuss' | 'purpose' | 'task' | 'setup' }) {
   // the skills read this line: someone new gets a short answer that takes them on (rules.md, "Someone new")
-  const fresh = (o.act === 'discuss' || o.act === 'unblock') && onboarding(await read($, app)) ? "I'm new to 3rdI. " : ''
+  const fresh = (o.act === 'discuss' || o.act === 'unblock') && isNew(await read($, app)) ? "I'm new to 3rdI. " : ''
   return $.prompt.fill({ text: `[3rdI${o.act ? ` ${o.act}` : ''}] ${fresh}${o.text}\n===\n` })
 }
 // ---- rows of segments
@@ -1177,6 +1190,8 @@ const nextSync = (at: number | null) => {
 }
 // our own feeds whose place a connector takes: connecting it goes on from where ours had read to, and ends ours
 const TAKES_OVER: Record<string, string> = { claude_ai_Gmail: 'gmail' }
+// feeds of ours that a Claude connector reads too (Microsoft 365 has Outlook): offered no more, kept where connected
+const COVERED = new Set([...Object.values(TAKES_OVER), 'outlook'])
 export async function loadFeeds($: Api, c: Ctx, face?: string) {
   void loadConnectors($)
   const at = await atFace($, face)
@@ -1193,7 +1208,7 @@ export async function loadFeeds($: Api, c: Ctx, face?: string) {
   const gh = all.find(f => f.feed === 'github' && f.each)
   await update($, app, x => ({ ...x, github: gh ? { ...x.github, problem: gh.problem } : null }))
   const held = new Set(((s.data?.feeds as { feed: string }[] | undefined) ?? []).map(x => x.feed))
-  const list = all.filter(f => !f.each && (held.has(f.feed) || !Object.values(TAKES_OVER).includes(f.feed)))
+  const list = all.filter(f => !f.each && (held.has(f.feed) || !COVERED.has(f.feed)))
     .map(f => f.problem && /run hwai feed:connect\b/.test(f.problem) ? { ...f, problem: null } : f)
   const modes = await feedModes($)
   const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; every_seconds?: number | null; folders?: Folder[]; accounts?: { id: string; name: string; read: boolean }[]; goal?: { key: string; state: string } | null; counts?: Record<string, number> | null }[] | undefined) ?? [])
@@ -2596,6 +2611,8 @@ export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals 
   NEWEST.set(stateId, { n, v })
   void keepWorking($, stateId, got.data).catch(() => undefined)
   void keepBegun($, stateId, last?.v.goals ?? [], v.goals).catch(() => undefined)
+  // its first goal, accepted since the last read: whoever that is, is new
+  await keepFact($, FRESH, 'fresh', stateId, !!last && !hasGoal(last.v.goals) && hasGoal(v.goals)).catch(() => undefined)
   await viewRead($, stateId, items, [...v.goals.filter(x => x.goals), ...eachGoal(v.goals)])
   void loadNext($, stateId, items, v.goals).catch(() => undefined)
   return v
@@ -3680,7 +3697,7 @@ async function look($: Api, c: Ctx) {
     if (Date.now() - FREE_AT > 10 * 60_000) void loadFree($)
     if (x.page === 'join') { await checkPaid($, c); return }
     if (x.page === 'account') await checkCard($, c)
-    if (x.page === 'home') void keepOnboarded($).catch(() => undefined)
+    if (x.page === 'home') void keepJoined($).catch(() => undefined)
     if (x.page === 'home' && !x.openFace) void firstMove($).then(() => moveOver($, c)).catch(() => undefined)
   }
   // a face left open while a newer 3rdI loaded was read without its trust: read it again, once
@@ -3745,7 +3762,7 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 // whatever page was asked for: only My Account opens before the first feed is there, and JOIN waits for the first goal
 export const pageFor = (x: App): App['page'] => x.page === 'account' ? 'account' : x.stage < STAGES ? SETUP_PAGES[x.stage]! : x.page === 'join' && started(x) ? 'join' : 'home'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
-export const AT_BOTTOM: { id: string | null; paid?: string | null } = { id: null }   // paid: the state whose paid proposal was shown
+export const AT_BOTTOM: { id: string | null } = { id: null }
 const ABOUT = '⏵ ABOUT'
 /** at the top of every page, before an account and after: opens the film, and closes it */
 export function aboutLink($: Api): Row { return muted('about-film', ABOUT, () => update($, app, a => ({ ...a, film: !a.film }))) }
@@ -3869,7 +3886,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       K.line, g(' UPDATE ', K.bright, true), close))
   }
   // paid for the first time: what the plan opens, and the agent that sets it up. Until CHAT or the ✕ is pressed
-  if (a.welcome && atHome && homeView(a) === 'home' && !only) {
+  if (a.welcome && !isNew(a) && atHome && homeView(a) === 'home' && !only) {
     const inner = panelW(C, 'screen') - 2
     const bs = [...btn('welcome-chat', `${AGENT} Chat`, false, async () => { if (await askSetup($)) await welcomed($) }, 'Chat', false, K.ink, K.wait), ...sp(1), ...xBtn('welcome-close', () => welcomed($))]
     out.push([], ...panel(C, 'screen', [pbtns(g(' WELCOME!', K.wait, true), bs, inner), [],
@@ -4184,7 +4201,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const takeWord = (e: Eyebrow, ch: Change) => e === 'TASK' ? 'Spawn agent' : FACE_KIND.has(e) ? e : isTool(ch) ? 'Build' : 'Accept'
   // what needs a plan opens JOIN instead: the server would refuse it
   const costs = (e: Eyebrow, ch: Change) => needsPlan(e, ch.goal, workingOf(a, ch.state))
-  const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => { if (costs(e, ch)) return goJoin($); if (atHome) launchChange(`acc-${ch.id}`, ch, a.faces.flatMap(f => f.goals)); return changeAct($, c, ch, 'accept') }, undefined, false, l.on, l.line) }
+  const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => { if (costs(e, ch)) return goJoin($, true); if (atHome) launchChange(`acc-${ch.id}`, ch, a.faces.flatMap(f => f.goals)); return changeAct($, c, ch, 'accept') }, undefined, false, l.on, l.line) }
   const PAID: Row[] = [[], g(' Requires paid plan.', K.dark)]
   // CHAT on a proposal writes the message. Once that is sent it reads CHATTING, and END CHAT under the pointer: that accepts and rejects
   // nothing, and leaves in the message box, not sent, the line that tells the agent it is over. On a step blocked on the
@@ -4207,13 +4224,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     return [{ t: '', reveals: [{ scope, w, rows: [over] }] }, ...btn(btnKey, word, false, end, 'End chat', true, fg, bg).map(x => ({ ...x, scope, lit: { fg, bg } }))]
   }
   // a step blocked on the person: its CHAT; a goal that needs a plan opens JOIN instead
-  const stepChat = (btnKey: string, y: GoalInfo, q: GoalInfo['waits'][number]): Row => locked(y) ? btn(btnKey, `${AGENT} Chat`, false, () => goJoin($), `Chat about ${q.what}`, false, K.ink, K.wait)
+  const stepChat = (btnKey: string, y: GoalInfo, q: GoalInfo['waits'][number]): Row => locked(y) ? btn(btnKey, `${AGENT} Chat`, false, () => goJoin($, true), `Chat about ${q.what}`, false, K.ink, K.wait)
     : chatBtn(btnKey, { id: `step:${q.what}`, state: y.state, name: q.what, mark: `"${q.what}"`, text: unblockText(y, [q]), step: true })
   // what takes a proposal is quiet while it is discussed, and still works
   const quiet = (id: string, b: Row): Row => chatting(id) ? b.map(x => ({ ...x, fg: K.dim, bg: K.field })) : b
   // a goal's own steps: only the working goal's are free
   const locked = (y: GoalInfo) => needsPlan('TASK', y.key, workingOf(a, y.state))
-  const unblock = (y: GoalInfo, ws?: GoalInfo['waits']) => locked(y) ? goJoin($) : unblockDraft($, y, ws)
+  const unblock = (y: GoalInfo, ws?: GoalInfo['waits']) => locked(y) ? goJoin($, true) : unblockDraft($, y, ws)
   const talk = (key: string, text: string): Row => agentBtn(key, 'Chat', async () => {
     const f = await fillChat($, { text, act: 'discuss' })
     if (!f.isFilled) $.ui.toast('Could not reach the chat box')
@@ -4476,7 +4493,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const begun = !!sid && !!a.begun?.includes(sid)
     const firsts = held || begun || live.length && me.goals.length > 3 ? [] : all.filter(x => x.goal)
     const n1 = held ? undefined : firsts[0] ?? e
-    AT_BOTTOM.id = n1?.id ?? null; AT_BOTTOM.paid = n1?.paid ? sid : null
+    AT_BOTTOM.id = n1?.id ?? null
     const note = homeNote({ e: n1, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
       reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, mapping: FLIGHT?.goal === true || BUILDS.length > 0, looking: seeking(a), begun,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
@@ -4766,7 +4783,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...ptext('MADE FROM', inner, K.dim, true),
       ...ptext(`${texts.length.toLocaleString('en-US')} text${texts.length === 1 ? '' : 's'} from your feeds${tok ? `, ${tok.toLocaleString('en-US')} tokens` : ''}. Only your own words, never what others wrote to you.`, inner, K.text), ...(free ? PAID : [])], w, K.face)
   }
-  const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => free ? goJoin($) : awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
+  const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => free ? goJoin($, true) : awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
   // the entry at the bottom of Home, whole: what it is, what it says, and the buttons that answer it
   const entryBox = (e: Entry, w: number): Row[] => {
     if (e.id === 'own:awaken') return awakenBox(w)
@@ -4855,7 +4872,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // what to press; then, for the one chosen, how far agents may go with it
   const chooser = (): Row[] => {
     if (a.github?.open) return githubBox(a.github)
-    const w = panelW(C, addSize), inner = w - 2, first = !setupDone
+    const w = panelW(C, addSize), inner = w - 2, first = !setupDone, title = g(first ? ' CHOOSE YOUR FIRST FEED ' : ' ADD FEED ', K.bright, true)
     const shut = first ? undefined : xBtn('add-close', async () => { await set($, { addFeed: false, addFilter: '', addPick: null, addTrust: null }) })
     const con = (a.connectors ?? []).find(x => `connector:${x.server}` === a.addPick), own = con ? undefined : a.feeds.find(f => f.feed === a.addPick)
     if (con || own) {
@@ -4870,9 +4887,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       }
       return panel(C, addSize, [[], [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)],
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : []), [],
-        ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), ...accountLines(`new-${id}`, accts, inner, tick), [],
+        [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), ...accountLines(`new-${id}`, accts, inner, tick), [],
         pbtns([], [...(first ? [] : [...muted('feed-back', 'Back', back), ...sp(2)]), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
-        K.line, g(' TRUST LEVEL ', K.bright, true), shut)
+        K.line, title, shut)
     }
     const q = (a.addFilter ?? '').trim().toLowerCase(), hit = (t: string) => !q || t.toLowerCase().includes(q)
     // a row: ✓ on one already connected, the name, what it reads, and what to press at the right
@@ -4897,7 +4914,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...(theirs.length ? [] : [none(q ? 'None match.' : 'None in this session yet.')]),
       ...head('FIND MORE'), ...ptext('Add any connector or plugin to Claude Code and it shows up in the list above.', inner, K.dim), [],
       [...sp(1), ...btn('browse-connectors', 'Browse connectors', false, () => openUrl($, 'https://claude.ai/settings/connectors')), ...sp(2), ...btn('browse-plugins', 'Browse plugins', false, async () => { await $.command.run({ command: 'plugin' }) })], []],
-      K.line, g(first ? ' CHOOSE YOUR FIRST FEED ' : ' ADD FEED ', K.bright, true), shut)
+      K.line, title, shut)
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
@@ -5360,7 +5377,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           const lt = x.later.find(w => w.on === p.number)
           if (lt) for (const l of wrap(`Waiting ${waitWords(lt)}`, IW - 4)) rows.push([...sp(1), ...g(l, K.dim)])
           const task = async () => {
-            if (locked(x)) return goJoin($)
+            if (locked(x)) return goJoin($, true)
             const text = `Take premise ${p.number} "${p.key}" of the goal "${x.key}" (state ${x.state}): make it true.`
             const f = await fillChat($, { text, act: 'task' })
             if (!f.isFilled) $.ui.toast('Could not reach the chat box')
