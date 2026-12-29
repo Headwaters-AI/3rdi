@@ -4118,7 +4118,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // the accounts of a feed that holds several, a line each, ticked when it is read, and under one the addresses it
   // writes from when it has several; nothing for a feed with only one
   const accountList = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: Account) => Row[], every: Row = []): Listed | null => (xs ?? []).length < 2 ? null : {
-    id: `accts-${key}`, head: [...sp(1), ...(key.startsWith('new-') ? g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', K.dark) : g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', K.text, true)), ...(every.length ? [...sp(2), ...every] : [])],
+    id: `accts-${key}`, head: [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', K.dark), ...(every.length ? [...sp(2), ...every] : [])],
     note: /calendar/i.test(key) ? [] : [...ptext('Tick only the ones that are just you. What they send counts as your words.', inner, K.dark), []],
     groups: w => xs!.reduce<Row[][]>((all, x) => {
       const name = clip(x.name, w - (x.in ? 9 : 5)), line: Row = [...sp(x.in ? 5 : 1),
@@ -4229,11 +4229,11 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const everyNow = f.every ?? 0
     // on one line with its name where they fit, else as many as they need, lined up under the first
     const everyRows: Row[] = fo ? [] : flow(EVERY.map(n => btn(`every-${key}-${n}`, `${n === everyNow ? '●' : '○'} ${everyWord(n)}`, false, async () => { if (n !== everyNow) await setEvery($, c, f.feed, n) }, undefined, true)), inner, 12)
-      .map((r, i): Row => i ? r : [...sp(1), ...label('SYNC EVERY'), ...sp(1), ...r.slice(1)])
+      .map((r, i): Row => i ? r : [...sp(1), ...g('SYNC EVERY', K.dark), ...sp(1), ...r.slice(1)])
     // up to a dozen accounts in one column, more in columns and pages; one whose texts can be deleted needs the width
     const listRows = (l: Listed | null): Row[] => !l ? [] : [[], l.head, ...l.note, ...(f.accounts!.some(x => !x.read && x.texts) ? l.groups(inner).flat() : inCols(l, 12, inner).rows)]
     const modeRows: Row[] = a.modePick === key && !busyNow ? [[],
-      [...sp(1), ...g('PERMISSIONS', K.text, true)], ...trustRows,
+      [...sp(1), ...g('PERMISSIONS', K.dark)], ...trustRows,
       ...listRows(fo ? null : accountList(key, f.accounts, inner, (id, on) => setAccount($, c, f, id, on), x => {
         if (x.read || !x.texts) return []
         const k = `${f.feed} ${x.id}`, n = plural(x.texts, 'text'), to = async (v: string | null) => { await set($, { forget: v }) }
@@ -4242,7 +4242,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           : [[...sp(x.in ? 7 : 3), ...g(`${n} from it ${x.texts === 1 ? 'is' : 'are'} still on your face. `, K.dim), ...muted(`forget-${key}-${x.id}`, 'Delete', () => to(k))]]
       })),
       ...(everyRows.length ? [[] as Row, ...everyRows] : []),
-      ...(repo ? [[], [...sp(1), ...label('GOAL')], ...goalGroups(key, f.goal ?? null, inner, x => setRepoGoal($, c, f.feed, x)).flat()] : []),
+      ...(repo ? [[], [...sp(1), ...g('GOAL', K.dark)], ...goalGroups(key, f.goal ?? null, inner, x => setRepoGoal($, c, f.feed, x)).flat()] : []),
       [], [...sp(1), ...muted(`disc-${key}`, 'Disconnect', drop)], []] : []
     return panel(C, 'screen', [...tops, ...noteRows, ...modeRows], K.feedLine)
   }
@@ -5351,7 +5351,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const bs = [...muted('unfolder', 'Cancel', async () => { await set($, { folderPick: null, trustPick: null, addTrust: null }) }), ...sp(2),
         ...btn('connect-folder', 'Connect', true, () => connectFolder($, c))]
       out.push(...panel(C, 'screen', [pbtns(g(` ${folderName(a.folderPick)}`, K.bright, true), bs, inner), [],
-        [...sp(1), ...g('PERMISSIONS', K.text, true)],
+        [...sp(1), ...g('PERMISSIONS', K.dark)],
         ...trustLines('new-folder', a.addTrust ?? 'none', 'files', inner, async t => { await set($, { addTrust: t }) })], K.feedLine), [])
     }
     if (!paths.length && !busy) out.push(...ptext('No folders yet. I read the folders you add, and keep up with what changes in them.', C - 8, K.dark).map((r): Row => [...sp(3), ...r]))
