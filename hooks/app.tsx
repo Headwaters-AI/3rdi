@@ -1,6 +1,7 @@
 // 3rdI after checkout: set-up (about you, feeds, goals, face), then Home and the account.
 // Drawn as rows of segments, the way the design canvas is, so the two stay alike. Everything it
 // reads or writes goes through the hwai CLI, so any agent harness can do the same with hwai alone.
+import { specialityOf } from './speciality'
 import { PLACES, setupSteps, welcomeNext, type Place, type SetupStep, type Welcome } from './setup'
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
@@ -2976,6 +2977,17 @@ export async function doUpdate($: Api) {
 // which bounced an opened face back to Home
 let HOME_BUSY = false
 let HOME_AT = 0
+// the speciality of a face with a purpose follows it, whoever changed the purpose and wherever: looked at each time
+// the faces are read. A write that was refused is not tried again until the purpose reads otherwise
+const SPEC_TRIED = new Map<string, string>()
+async function followPurpose($: Api, f: FaceInfo) {
+  const p = f.goals.find(y => y.goals && !y.proposed)
+  if (!p || f.locked) return
+  const want = specialityOf(p.key, [f.name, f.name.split(' ')[0]!, f.alias])
+  if (want === f.specialty || SPEC_TRIED.get(f.alias) === want) return
+  SPEC_TRIED.set(f.alias, want)
+  if ((await hwai($, ['face:edit', f.alias, '--specialty', want])).ok) { f.specialty = want; SPEC_TRIED.delete(f.alias) }
+}
 export async function loadHome($: Api, c: Ctx) {
   if (HOME_BUSY) return
   HOME_BUSY = true
@@ -3015,6 +3027,7 @@ async function readHome($: Api, c: Ctx) {
       // a read that failed leaves the goals already shown
       const was = prev.get(f.alias)
       f.goals = g2?.goals ?? (was?.stateId === f.stateId ? was.goals : [])
+      if (g2) await followPurpose($, f)
     }
   }))
   await set($, { faces })
@@ -5308,7 +5321,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     return [[...g('Fidelity', K.dim), ...link('fidelity-info', ' i', K.dark, () => openBox('fidelity')).map(x => ({ ...x, name: 'What fidelity is' }))],
       known || n ? progress(w, (known ? f.fidelity! : n) / 100, false) : g('NOT SCORED', K.text)]
   }
-  // the purpose of a face's state, whose words are its speciality (the server writes it there)
+  // the purpose of a face's state, whose words are its speciality (followPurpose writes it)
   const purposeFor = (alias: string) => a.faces.find(f => f.alias === alias)?.goals.find(y => y.goals && !y.proposed)
   // its speciality: with a purpose, the face list's, which is read again as the purpose changes
   const specOf = (alias: string) => (purposeFor(alias) ? a.faces.find(f => f.alias === alias)?.specialty : undefined) ?? a.face?.specialty ?? ''
