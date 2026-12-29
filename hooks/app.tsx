@@ -13,7 +13,7 @@ import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
-import { UNDER_FILM, filmFailed, filmNow, isPaused, restart, sizeFor, toggle } from './film'
+import { underFilm, filmFailed, filmNow, isPaused, restart, sizeFor, toggle } from './film'
 import { isAir } from './sky'
 import { actsOf, chatOf, chatting, chatWord, closeChat, failedIn, askChat, proposedIn } from './chat'
 import { type Petal, became, GROUND, growing, leftFrom, petals, standsAt, stir, tend } from './flowers'
@@ -3835,7 +3835,7 @@ function aboutBox($: Api, C: number, paneRows: number, close: () => unknown): Ro
   const framed = (rows: Row[]) => panel(C, 'screen', rows, K.line, g(' ABOUT ', K.bright, true), xBtn('about-close', close))
   if (!fit || filmFailed()) return framed([[], ...ptext(fit ? 'The film could not be read. Update 3rdI, or install it again.' : 'This window is too small for the film. Make it bigger, or its text smaller.', inner, K.text), []])
   const w = fit[0], lead = sp((inner - w) >> 1)
-  const picture: Row[] = film ? [[...lead, { t: '', raster: film }]] : Array.from({ length: fit[1] + UNDER_FILM - 2 }, (_, y) => [...lead, ...airRow(0, y, w)])
+  const picture: Row[] = film ? [[...lead, { t: '', raster: film }]] : Array.from({ length: fit[1] + underFilm(w) - 2 }, (_, y) => [...lead, ...airRow(0, y, w)])
   const controls = film ? right([...btn('film-play', isPaused() ? 'Play' : 'Pause', false, () => toggle($)), ...sp(1), ...btn('film-restart', 'Restart', false, () => restart($))], g(film.time, K.dim), w - 2) : []
   return framed([...picture, [], [...lead, ...sp(1), ...controls]])
 }
@@ -3912,7 +3912,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           ...link(`f-${f}`, f === 'home' ? 'HOME ' : ` ${f.toUpperCase()} `, K.dim, async () => { if (f === 'home') void loadFeeds($, c); await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
             .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
         : link('top-filter', ` ∴ ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
-      [...(C >= 72 ? [...aboutBtn, ...sp(1)] : []), ...(a.page === 'account' ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...waitingNow(), ...btn('new', 'New', false, async () => { await set($, { newPick: a.newPick ? null : { kind: 'pick' }, newFace: false, page: 'home', open: null, openFace: null, error: null }) }, 'Make a face, a goal or a team', false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
+      [...(C >= 72 || a.film ? [...aboutBtn, ...sp(1)] : []), ...(a.page === 'account' || a.film && C < 72 ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...waitingNow(), ...btn('new', 'New', false, async () => { await set($, { newPick: a.newPick ? null : { kind: 'pick' }, newFace: false, page: 'home', open: null, openFace: null, error: null }) }, 'Make a face, a goal or a team', false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
   // a newer CLI or 3rdI: a banner at the top of Home with UPDATE; Later puts it away until a newer one comes
   const u = a.upd

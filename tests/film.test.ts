@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { APP0, draw, paint, rowH } from '../hooks/app'
-import { CLOCK, filmOpen, play, stop } from '../hooks/film'
+import { CLOCK, filmOpen, folded, play, sizeFor, stop } from '../hooks/film'
 
 const wait = (ms: number) => new Promise<void>(r => { (globalThis as any).setTimeout(r, ms) })
 const b64 = (b: Uint8Array) => (b as any).toBase64() as string
@@ -13,7 +13,7 @@ const film = (cols: number, rows: number, secs: number) => {
   const head = gz(new TextEncoder().encode(JSON.stringify({ cols, rows, fps: FPS, frames: secs * FPS, palette: PENS.map(p => `0000${p.toString(16).padStart(2, '0')}`), captions: [[0, secs * FPS, ['Hello', 'there']]], labels: [], parts: parts.map(p => p.length) })))
   return b64(Uint8Array.from([...head, ...parts.flatMap(p => [...p])]))
 }
-const ROWS: Record<string, number> = { 58: 16, 66: 18, 74: 20, 82: 24, 90: 26, 98: 28, 106: 30 }, SIZES = Object.fromEntries(Object.entries(ROWS).map(([c, r]) => [c, film(+c, r, 2)]))
+const ROWS: Record<string, number> = { 58: 16, 66: 18, 74: 20, 82: 24, 90: 26, 98: 28, 106: 30, 54: 30, 50: 28, 46: 26, 42: 24, 38: 22 }, SIZES = Object.fromEntries(Object.entries(ROWS).map(([c, r]) => [c, film(+c, r, 2)]))
 const goal = { key: 'the garden feeds us', number: '1', state: 'fs_h', description: '', nodes: [{ number: '1', key: 'the garden feeds us', color: '#fff', children: [] }], waits: [], proposed: false }
 const world = (page = 'home') => {
   const w: any = { a: { ...APP0, page, stage: 4, feedsLoaded: true, free: true, film: true, stateId: 'fs_h', faces: [{ alias: 'me', name: 'Ada', specialty: '', stateId: 'fs_h', shared: [], goals: [goal] }] }, version: 1, read: [], blits: [], ticks: new Set<() => unknown>(), drawn: 0 }
@@ -21,7 +21,7 @@ const world = (page = 'home') => {
     plugin: { root: '/p' },
     state: { get: async () => ({ value: w.a, version: w.version }), set: async (_: any, v: any) => { w.a = v; w.version++; return { isSet: true } } },
     store: { get: async () => undefined, set: async () => ({ isSet: true }) },
-    fs: { read: async (p: string) => { w.read.push(p); return { base64: SIZES[/film-(\d+)/.exec(p)![1]!] } } },
+    fs: { read: async (p: string) => { w.read.push(p); return { base64: SIZES[/film-(?:tall-)?(\d+)/.exec(p)![1]!] } } },
     clock: { sleep: wait, every: (_: number, f: () => unknown) => { w.ticks.add(f); return { cancel: () => w.ticks.delete(f) } } },
     process: { run: async () => ({ exitCode: 0, stdout: '{}', stderr: '' }) }, agent: { list: async () => [] },
     ui: { invalidate: () => { w.drawn++ }, blit: async (x: any) => { w.blits.push(x); return {} }, scroll: async () => ({}), toast: () => undefined },
@@ -67,7 +67,7 @@ test('it is painted as a picture of its size, and in words where there are none'
   stop()
 })
 test('a window too small says so, and reads no film', async () => {
-  for (const [cols, rows] of [[50, 48], [110, 20]] as const) { stop(); const { w, see } = world(), rs = await see(cols, rows); expect([picture(rs), w.read.length, text(rs).includes('too small for the film') || text(rs).includes('too small')]).toEqual([undefined, 0, true]) }
+  for (const [cols, rows] of [[41, 48], [58, 30], [62, 22], [110, 20]] as const) { stop(); const { w, see } = world(), rs = await see(cols, rows); expect([picture(rs), w.read.length, text(rs).includes('too small for the film') || text(rs).includes('too small')]).toEqual([undefined, 0, true]) }
 })
 test('it goes by the clock, over its end into its beginning; PAUSE holds it, RESTART plays from 0:00; another size keeps the second; closed, nothing ticks', async () => {
   stop()
@@ -91,4 +91,30 @@ test('it goes by the clock, over its end into its beginning; PAUSE holds it, RES
     // opened again, from the beginning
     await see(110, 48); play($, 'pane'); await tick(); expect(frameOf(w.blits.at(-1).cells)).toBe(0)
   } finally { CLOCK.now = real; stop() }
+})
+test('in a narrow box it is the vertical film: the widest that fits both ways, unresized, in the middle, keeping its second', async () => {
+  for (const [w, want] of [[57, 54], [54, 54], [53, 50], [48, 46], [42, 42], [38, 38]] as const) expect(sizeFor(w, 60)).toEqual([want, ROWS[want]!] as any)
+  // few rows: a narrower one, else none; and 58 columns or more never take a vertical one that would not fit
+  expect([sizeFor(57, 32), sizeFor(57, 27), sizeFor(57, 26), sizeFor(37, 60), sizeFor(58, 19), sizeFor(106, 19)]).toEqual([[50, 28], [38, 22], null, null, null, null] as any)
+  const real = CLOCK.now; let t = 0; CLOCK.now = () => t
+  try {
+    for (const free of [true, false]) {
+      stop(); const { w, $, see, tick } = world(); w.a.free = free
+      await see(110, 48); play($, 'pane'); await tick(); t += 1300
+      for (const [cols, want] of [[58, 54], [46, 42], [42, 38], [62, 58], [110, 106]] as const) {
+        const rs = await see(cols, 48), p = picture(rs)
+        expect([free, cols, p?.w, p?.h, p && frameOf(p.cells)]).toEqual([free, cols, want, ROWS[want]! + (want < 46 ? 3 : 2), 5])
+        expect(rs.reduce((n, r) => n + rowH(r), 0)).toBeLessThanOrEqual(48)
+        expect(text(rs)).toMatch(/ PAUSE   RESTART .*0:01 \/ 0:02/)
+        for (const f of w.read) expect(/film-(tall-)?(\d+)\.brl$/.exec(f)!.slice(1).map(Boolean)).toEqual([+/(\d+)\.brl/.exec(f)![1]! < 58, true])
+      }
+      t = 0
+    }
+  } finally { CLOCK.now = real; stop() }
+})
+test('a caption wider than the film folds at a space, and no word moves while it is typed', () => {
+  const line = 'and it goes through all of it as you would.', half = line.slice(0, 20).padEnd(line.length)
+  expect(folded(['short', line], ['short', line], 38)).toEqual(['short', 'and it goes through all of it as you', 'would.'])
+  expect(folded([line], [half], 38).map(x => x.trimEnd())).toEqual(['and it goes through', ''])
+  expect(folded([line], [line], 54)).toEqual([line])
 })
