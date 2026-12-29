@@ -5,7 +5,7 @@ export const MARK = '⢿⡷'
 /** something 3rdI says: its mark once, at the start (never before a label, a button or a goal's own name) */
 export const voice = (text: string): string => `${MARK} ${text}`
 
-/** a bold text in runs, so that the mark in it stays regular: in bold its dots close up and it loses its shape */
+/** a text cut at each mark, which is drawn its own way */
 export const runs = (text: string): { t: string; mark: boolean }[] => text.split(MARK).flatMap((t, i) => [...(i ? [{ t: MARK, mark: true }] : []), ...(t ? [{ t, mark: false }] : [])])
 
 /** for every agent that writes goals, steps or why it proposes them */

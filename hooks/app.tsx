@@ -554,7 +554,9 @@ export const rowH = (r: Row): number => Math.max(1, ...r.map(s => s.input ? (s.i
 const C1: Record<string, string> = { '\u0091': '‘', '\u0092': '’', '\u0093': '“', '\u0094': '”', '\u0096': '–', '\u0097': '–', '\u0085': '…' }
 export const clean = (t: string) => t.replace(/\u001b\[[0-9;?]*[ -\/]*[@-~]/g, '')
   .replace(/[\u0080-\u009f]/g, ch => C1[ch] ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
-export const g = (t: string, fg = K.text, b = false, bg?: string): Row => [{ t: clean(t), fg, b, bg }]
+// 3rdI's mark is dark grey wherever it stands, whatever the text beside it, and never bold: its dots would close up
+export const g = (t: string, fg = K.text, b = false, bg?: string): Row => t.includes(MARK)
+  ? runs(clean(t)).map(x => x.mark ? { t: x.t, fg: K.dark, b: false, bg } : { t: x.t, fg, b, bg }) : [{ t: clean(t), fg, b, bg }]
 // a run of one character, never fewer than none (a narrow pane can ask for less)
 const rp = (ch: string, n: number) => ch.repeat(Math.max(0, Math.floor(n) || 0))
 const sp = (n: number): Row => (n > 0 ? [{ t: rp(' ', n) }] : [])
@@ -3970,7 +3972,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   }
   const top: Row = only
     // before joining there is one place to be, with no FACES or TEAMS to go to: it carries 3rdI's name, and is the way back to it
-    ? right([...sp(1), ...(atHome || !setupDone ? g(` ${MARK} 3rdI`, K.bright, true) : link('back-home', ` ${MARK} 3rdI `, K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)), ...firstBack],
+    ? right([...sp(1), ...(atHome || !setupDone ? g(` ${MARK} 3rdI`, K.bright, true) : [...g(` ${MARK}`), ...link('back-home', ' 3rdI ', K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)]), ...firstBack],
       a.page === 'join' ? [...joinBtn, ...sp(1)] : [...aboutBtn, ...sp(1), ...(free && begunMap ? [...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
     // after it, the filter at the left, then home and the account
     // home and its view are one button at the far left (⢿⡷, 3rdI's mark, the view, ▽): bright on home itself, dim once a face,
@@ -3979,11 +3981,11 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         // ' ⢿⡷ ' lights with whichever of FACES and TEAMS is under the pointer (FACES takes no space of its own before it)
         // both drawn dim; the one under the pointer and the ⢿⡷ light dark on bright. The terminal inverts the button
         // under the pointer, so its lit colours are given inverted (bright on dark) to show as dark on bright
-        ? [{ t: ` ${MARK} `, fg: K.dim, follow: ['hv-home', 'hv-faces', 'hv-teams'], litBy: { 'hv-home': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright }, 'hv-teams': { fg: K.bg, bg: K.bright } } },
+        ? [{ t: ` ${MARK} `, fg: K.dark, follow: ['hv-home', 'hv-faces', 'hv-teams'], litBy: { 'hv-home': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright }, 'hv-teams': { fg: K.bg, bg: K.bright } } },
           ...(['home', 'faces', 'teams'] as const).flatMap(f => [
           ...link(`f-${f}`, f === 'home' ? 'HOME ' : ` ${f.toUpperCase()} `, K.dim, async () => { if (f === 'home') void loadFeeds($, c); await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
             .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
-        : link('top-filter', ` ${MARK} ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome))],
+        : [...g(` ${MARK}`), ...link('top-filter', ` ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome)])],
       [...(C >= 72 || a.film ? [...aboutBtn, ...sp(1)] : []), ...(a.page === 'account' || a.film && C < 72 ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...waitingNow(), ...btn('new', 'New', false, async () => { await set($, { newPick: a.newPick ? null : { kind: 'pick' }, newFace: false, page: 'home', open: null, openFace: null, error: null }) }, 'Make a face, a goal or a team', false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
   // a newer CLI or 3rdI: a banner at the top of Home with UPDATE; Later puts it away until a newer one comes
@@ -4055,7 +4057,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // an error, with a ✕ before it that clears it; long ones wrap under their first line. The one way an
   // error is shown, on the page or in a box
   const errLines = (said: string, w: number, k: string, clear: () => Promise<unknown>): Row[] => wrap(voice(said), w).map((l, i) =>
-    [...(i ? sp(2) : [...link(k, '✕', K.alert, clear, true), ...sp(1)]), ...(i ? g(l, K.alert) : [...g(MARK, K.alert, true), ...g(l.slice(MARK.length), K.alert)])])
+    [...(i ? sp(2) : [...link(k, '✕', K.alert, clear, true), ...sp(1)]), ...g(l, K.alert)])
   // what the server holds back from an account that has never paid says how to lift it: JOIN is beside it
   const errRows = (w: number, k = 'clear-error'): Row[] => a.error ? [...errLines(a.error, w, k, () => set($, { error: null })),
     ...(started(a) && /choose a plan to lift this/i.test(a.error) ? [[...sp(2), ...btn('error-join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)]] : [])] : []
@@ -7224,7 +7226,7 @@ const painted = (ui: any, rows: Row[], cols: number, ring: string | null, paneFo
       if (!run.length) return
       // a plain segment may follow hover groups too (a half cell of the map): it lights with them, recoloured
       const follows = (s: Sg) => (s.follow ?? []).reduce<unknown>((x, sc) => { const L = s.litBy?.[sc] ?? s.lit; return <Text hover={L ? { scope: sid(sc), color: L.fg, ...(L.bg ? { backgroundColor: L.bg } : {}) } : { scope: sc, inverse: true }}>{x}</Text> }, s.t)
-      kids.push(<Text key={`t${kids.length}`} wrap="truncate">{run.flatMap(s => (s.b && !s.follow && s.t.includes(MARK) ? runs(s.t).map((x): Sg => ({ ...s, t: x.t, b: !x.mark })) : [s])).map((s, j) => <Text key={`s${j}`} color={s.fg} backgroundColor={s.bg} bold={s.b}>{s.follow ? follows(s) : s.t}</Text>)}</Text>)
+      kids.push(<Text key={`t${kids.length}`} wrap="truncate">{run.map((s, j) => <Text key={`s${j}`} color={s.fg} backgroundColor={s.bg} bold={s.b}>{s.follow ? follows(s) : s.t}</Text>)}</Text>)
       run = []
     }
     for (const s of r) {
@@ -7244,10 +7246,10 @@ const painted = (ui: any, rows: Row[], cols: number, ring: string | null, paneFo
         const press = () => { void (async () => { if (leave) await leave(); await on() })().catch(() => undefined) }
         // the groups it follows wrap its letters, each lighting them the same way while that group is hot
         // `here`, innermost so it wins: the colours of this one button while the pointer is on it, in a group of its own
-        const hs = `here-${s.k}`, marked = s.b && !s.here && s.t.includes(MARK)
-        const own = s.here ? <Text hover={{ scope: sid(hs), color: s.here.fg, ...(s.here.bg ? { backgroundColor: s.here.bg } : {}) }}>{s.t}</Text> : marked ? runs(s.t).map((x, j) => (x.mark ? x.t : <Text key={`m${j}`} bold>{x.t}</Text>)) : s.t
+        const hs = `here-${s.k}`
+        const own = s.here ? <Text hover={{ scope: sid(hs), color: s.here.fg, ...(s.here.bg ? { backgroundColor: s.here.bg } : {}) }}>{s.t}</Text> : s.t
         const inner = (s.follow ?? []).reduce<unknown>((x, sc) => <Text hover={hv(sc)}>{x}</Text>, own)
-        const b0 = <Button key={s.k} label={s.name ?? s.t.trim()} plain onPress={press}><Text color={lit ? K.wait : s.fg} backgroundColor={lit ? K.ink : s.bg} bold={marked ? false : s.b} hover={tx}>{inner}</Text></Button>
+        const b0 = <Button key={s.k} label={s.name ?? s.t.trim()} plain onPress={press}><Text color={lit ? K.wait : s.fg} backgroundColor={lit ? K.ink : s.bg} bold={s.b} hover={tx}>{inner}</Text></Button>
         const b = s.here ? <Box key={`o${s.k}`} hover={{ scope: sid(hs) }}>{b0}</Box> : b0
         kids.push(s.scope ? <Box key={`h${s.k}`} hover={{ scope: sid(s.scope) }}>{b}</Box> : b)
       } else if (s.input) {

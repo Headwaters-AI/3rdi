@@ -11,13 +11,13 @@ const page = async (o: any) => {
 test('what did not work on a feed is an error in orange, and its cross clears it', async () => {
   const { all, now } = await page({ note: 'I could not change the mode: no code to scan.', failed: true })
   const label = all.find(x => x.t === '⢿⡷'), cross = all.find(x => x.k === 'clear-signal')
-  expect([label.fg, cross.t]).toEqual([cross.fg, '✕'])
-  expect(all.find(x => x.t.includes('I could not change')).fg).toBe(label.fg)
+  expect([label.fg, cross.t]).toEqual(['#60676a', '✕'])       // 3rdI's mark is dark grey even here
+  expect(all.find(x => x.t.includes('I could not change')).fg).toBe(cross.fg)
   await cross.on()
   expect([now().note, now().failed]).toEqual(['', false])
 })
 test('an ordinary note is no error', async () => {
   const { all } = await page({})
-  expect(all.some(x => x.t === '⢿⡷')).toBe(false)
+  expect(all.some(x => x.k === 'clear-signal')).toBe(false)
   expect(all.some(x => x.t.includes('I read 3 conversations'))).toBe(true)
 })

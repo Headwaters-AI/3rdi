@@ -699,9 +699,9 @@ test('a face opened from the map on Home is in FACES, and closing it stays there
   const run = { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) }, clock: { sleep: async () => undefined }, ui: { invalidate: () => undefined, scroll: async () => ({}) } }
   const { w, $ } = world(at({ filter: 'home' })); Object.assign($, run)
   const see = async () => spans(await draw($, {} as any, 108, 'ada', 0, 48)), menu = async () => (await see()).find(x => x.k === 'top-filter')!.t.trim()
-  expect(await menu()).toBe('⢿⡷ HOME ▽')
+  expect(await menu()).toBe('HOME ▽')
   await (await see()).find(x => x.k?.startsWith('hm-') && x.on)!.on()
-  expect([w.a.openFace, w.a.filter, await menu()]).toEqual(['me', 'faces', '⢿⡷ FACES ▽'])
+  expect([w.a.openFace, w.a.filter, await menu()]).toEqual(['me', 'faces', 'FACES ▽'])
   await openFaceAt($ as any, {} as any, null)
   expect([w.a.openFace, w.a.filter]).toEqual([null, 'faces'])
   const t = world(at({ filter: 'teams' })); Object.assign(t.$, run)

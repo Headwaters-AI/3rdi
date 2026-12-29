@@ -302,7 +302,7 @@ export const register: Register = on => {
       : ready ? <Text color={AK.dim}>Nothing is blocked</Text> : null
     return (
       <Box gap={3}>
-        <Button key="band-open" label="Open 3rdI" plain onPress={show}><Text color={first || proposals ? AK.wait : AK.dim} >{MARK} <Text bold>3rdI</Text></Text></Button>
+        <Button key="band-open" label="Open 3rdI" plain onPress={show}><Text color={first || proposals ? AK.wait : AK.dim} ><Text color={AK.dark}>{MARK}</Text> <Text bold>3rdI</Text></Text></Button>
         {what}
       </Box>
     )
@@ -351,7 +351,7 @@ export const register: Register = on => {
     const { Box, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="column" paddingX={1}>
-        <Text color={AK.bright}>{MARK} <Text bold>3rdI</Text></Text>
+        <Text color={AK.bright}><Text color={AK.dark}>{MARK}</Text> <Text bold>3rdI</Text></Text>
         <Text color={AK.dim}>Your goals, worked by Agent. The line above the chat says what is blocked on you.</Text>
       </Box>
     )
