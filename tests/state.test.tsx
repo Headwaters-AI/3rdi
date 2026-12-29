@@ -35,4 +35,7 @@ test("Home's one line follows what happened, and is quiet once the map has grown
   expect(homeNote({ ...n, live: 3 })).toBe('An agent is identifying what it can do for you.')
   expect(homeNote({ ...n, live: 3, looking: false })).toBe(null)
   expect(homeNote({ ...n, live: 9, working: undefined, e: e('TASK'), begun: true })).toBe(null)
+  // before AWAKEN ~ME, a finished task is only said when one was finished
+  expect(homeNote({ ...n, live: 1, begun: true, finished: true, e: e('AWAKEN ~ME') })).toContain('made its move')
+  expect(homeNote({ ...n, live: 1, begun: true, e: e('AWAKEN ~ME') })).toBe('Next: an AI that chooses, decides and writes the way you do.')
 })

@@ -2649,7 +2649,7 @@ async function keepBegun($: Api, sid: string, was: readonly GoalInfo[], now: rea
   const made = eachGoal(was).some(y => y.active.some(t => { const n = y.nodes.find(z => z.number === t.on); return !!n && done.has(n.key) }))
   const over = a.moved === 1 && sid === meState(a) && !!a.changes?.[sid] && !changesFor(a, sid).some(x => x.task) && now.some(y => !y.proposed) && !now.some(y => y.proposed) && !eachGoal(now).some(y => y.tasks)
   if (!made && !over && !kept.includes(sid)) return
-  await update($, app, x => ({ ...x, begun: [...new Set([...(x.begun ?? []), sid])] }))
+  await update($, app, x => ({ ...x, begun: [...new Set([...(x.begun ?? []), sid])], ...(made ? { finished: true } : {}) }))
   if (made || over) await $.store.set(BEGUN, [...new Set([...kept, sid])])
 }
 /** A state's goals, or null when they could not be read: the caller keeps what it shows. */
@@ -4304,7 +4304,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // a proposed change: what kind, the goal it is in, what it says, why, where it was read; ✓ writes it, ✕ drops it
   // how a proposal looks, by its kind: a task in the color it will have on the map, what is about faces in the
   // app's brown, the rest yellow. `ink` is the kind's own word, `on` the text on its button
-  const lookOf = (e: Eyebrow, ch?: Change) => e === 'CREATE TEAM' ? { line: K.line, ink: K.bright, on: K.ink } : FACE_KIND.has(e) ? { line: K.face, ink: K.faceText, on: K.faceText }
+  const lookOf = (e: Eyebrow, ch?: Change) => e === 'CREATE TEAM' ? { line: K.line, ink: K.bright, on: K.ink } : FACE_KIND.has(e) ? { line: K.face, ink: K.bloom, on: K.faceText }
     : e === 'TASK' && ch ? { line: nextTaskColor(ch.state), ink: nextTaskColor(ch.state), on: K.ink } : { line: K.wait, ink: K.wait, on: K.ink }
   // what taking it is called
   const takeWord = (e: Eyebrow, ch: Change) => e === 'TASK' ? 'Spawn agent' : FACE_KIND.has(e) ? e : isTool(ch) ? 'Build' : 'Accept'
@@ -4649,7 +4649,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     AT_BOTTOM.id = n1?.id ?? null
     if (n1) AT_BOTTOM.paid = n1.paid
     const note = homeNote({ e: n1, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
-      reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, mapping: FLIGHT?.goal === true || BUILDS.length > 0, looking: seeking(a), begun,
+      reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, mapping: FLIGHT?.goal === true || BUILDS.length > 0, looking: seeking(a), begun, finished: a.finished,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(note, C) : []
     const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
@@ -4942,7 +4942,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const no = async () => { await $.store.set(AWAKEN, true); await set($, { awakenNo: true }) }
     const talk = async () => { const f = await fillChat($, { text: 'I want to know what compiling my ~me face would give me, and what it would be made from, before I decide.', act: 'discuss' }); if (!f.isFilled) $.ui.toast('Could not reach the chat box') }
     const can = (t: string, about: string): Row[] => [[...g(` ${t.padEnd(9)}`, K.bright), ...g(clip(about, inner - 11), K.text)]]
-    return box([pbtns(g(' AWAKEN ~ME', K.faceText, true), [...muted('awaken-no', 'Reject', no), ...sp(1), ...agentBtn('awaken-chat', 'Chat', talk), ...sp(1), ...awakenBtn()], inner), [],
+    return box([pbtns(g(' AWAKEN ~ME', K.bloom, true), [...muted('awaken-no', 'Reject', no), ...sp(1), ...agentBtn('awaken-chat', 'Chat', talk), ...sp(1), ...awakenBtn()], inner), [],
       ...ptext('MAKE YOUR AI STAND-IN', inner, K.bright, true), [],
       ...ptext('Every AI model gives everyone the same kind of answer. Your ~me face makes any of them answer more like you.', inner, K.text), [],
       ...ptext('WHAT YOUR ~ME CAN DO', inner, K.dim, true), ...can('Choose', 'find the options you would consider'), ...can('Decide', 'pick between them the way you would'), ...can('Chat', 'talk and write in your voice'), [],
