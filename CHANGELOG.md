@@ -2,6 +2,13 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.27.0
+
+- **A new film: The third I.** It plays while your first feed is read, with your own @name~me in it. When your goals are ready it says so and plays on: press SEE MY GOALS, or watch to the end. SKIP goes back to the map.
+- **ABOUT plays the same film,** upright at every width from 38 to 94 columns. RESTART shows while it is paused.
+- **Before CONNECT, a feed says what it reads and keeps:** the last 30 days, then what is new.
+- **A first run says "Installing hwai…"** while it installs the CLI, and gives npm's own reason if that fails.
+
 ## 0.26.2
 
 - **Shared mail addresses start unticked.** When you connect Apple Mail and an account writes from several addresses, only its main one is ticked. The page says what a tick means: "Tick only the ones that are just you. What they send counts as your words." A second address of your own is one press away. Feeds already connected keep their choice.

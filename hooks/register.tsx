@@ -65,7 +65,7 @@ const loadMe = async ($: Api) => {
   try { const r = await hwai($, ['account:whoami']); const u = r.data?.username; if (typeof u === 'string') { setMeName(u); await update($, me, () => u) } }
   finally { askingMe = false }
 }
-// what the CLI is doing now ('login', 'create'), and what it said went wrong, in its words
+// what the CLI is doing now ('login', 'create', 'install': hwai itself is being installed), and what it said went wrong, in its words
 const busy = atom({ plugin: '3rdi', key: 'busy' } as const, null as string | null)
 const serverError = atom({ plugin: '3rdi', key: 'serverError' } as const, null as string | null)
 // the link that approves a login, while one waits; the command that waits for the answer ends with BACK
@@ -449,8 +449,9 @@ export const register: Register = on => {
       const fail = async (why: string) => { await update($, busy, () => null); await update($, serverError, () => why); await update($, screen, () => 'login') }
       await update($, busy, () => 'login')
       // a first run with no CLI: 3rdI installs it, then signs in
-      const noCli = await ensureCli($)
+      const noCli = await ensureCli($, () => update($, busy, () => 'install'))
       if (noCli) return fail(noCli)
+      await update($, busy, () => 'login')
       if ((await hwai($, ['account:show'])).ok) { void enter(); return }
       // the approval can take minutes: the press answers now and the login runs on. No browser opens by itself:
       // the person picks the one, and so the account, to approve it with
@@ -488,7 +489,7 @@ export const register: Register = on => {
     const now = Date.now()
     if (where === 'login') return drawn('page-welcome', await withFilm($, welcomePage(aboutLink($), cols, rows, await read($, anim),
       link ? loginButtons(cancelSignIn, () => copyUrl($, link), () => openUrl($, link))
-        : [...wide('login', doing === 'login' ? 'Loading…' : 'Login', false, signIn), ...g('       '), ...btn('signup', '  Sign up  ', true, go('signup'), 'Sign up')],
+        : [...wide('login', doing === 'install' ? 'Installing hwai…' : doing === 'login' ? 'Loading…' : 'Login', false, signIn), ...g('       '), ...btn('signup', '  Sign up  ', true, go('signup'), 'Sign up')],
       said, opening(now), now, async () => { replay(); await update($, fast, n => n + 1) }, link), cols, rows))
 
     if (where === 'signup') {
@@ -544,7 +545,8 @@ export const register: Register = on => {
         // the account is made now, so a taken username or email shows here, on the form
         await update($, serverError, () => null)
         await update($, busy, () => 'create')
-        const noCli = await ensureCli($)
+        const noCli = await ensureCli($, () => update($, busy, () => 'install'))
+        await update($, busy, () => 'create')
         const res = noCli ? { ok: false, error: noCli } : await hwai($, ['account:register', '--username', typed.username, '--email', typed.email, '--password', typed.password])
         if (!res.ok) { await update($, busy, () => null); await update($, serverError, () => res.error); return }
         const name = typed.username.replace(/^@/, '')
@@ -552,15 +554,15 @@ export const register: Register = on => {
         void enter().then(() => { typed = { username: '', email: '', password: '' } })
       }
       // dim, and does nothing, until all three are right
-      const go1: Row = formReady(f) && doing !== 'create' ? wide('create', 'Create account', true, create)
-        : btn('create', `  ${doing === 'create' ? 'Creating…' : 'Create account'}  `, false, () => undefined, 'Create account (fill in all three first)', false, AK.dark, AK.field)
+      const go1: Row = formReady(f) && !doing ? wide('create', 'Create account', true, create)
+        : btn('create', `  ${doing === 'install' ? 'Installing hwai…' : doing === 'create' ? 'Creating…' : 'Create account'}  `, false, () => undefined, 'Create account (fill in all three first)', false, AK.dark, AK.field)
       const line = (r: Row) => pad(r, 11 + FW)
       return drawn('page-signup', await withFilm($, askPage(aboutLink($), '3rdI reads the feeds you already have, maps what matters to you, and spawns specialized agents to move it forward.', [
         line(field('username', 'Username', 'my_handle')), [], line(field('email', 'Email', 'you@example.com')), [], line(field('password', 'Password', '\u2022'.repeat(8))), [],
         ...(err ? wrap(err, 50).map(t => g(t, AK.alert)) : [[]]), [], go1, [], [],
-        [...g('Have an account? ', AK.dim), ...btn('to-login', doing === 'login' ? 'Loading…' : 'Login', false, signIn)],
+        [...g('Have an account? ', AK.dim), ...btn('to-login', doing === 'install' ? 'Installing hwai…' : doing === 'login' ? 'Loading…' : 'Login', false, signIn)],
         // back to the first screen, what was typed dropped; not while the account is being made
-      ], cols, rows, doing === 'create' ? [] : xBtn('close-signup', go('login'), AK.ink, AK.wait)), cols, rows))
+      ], cols, rows, doing === 'create' || doing === 'install' ? [] : xBtn('close-signup', go('login'), AK.ink, AK.wait)), cols, rows))
     }
 
     // the app: about you, the first feed, then Home and all the rest
