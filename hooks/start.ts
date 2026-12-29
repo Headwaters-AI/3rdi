@@ -386,7 +386,7 @@ export const sidePage = (cols: number, rows: number, at: { narrow: boolean; dock
   const box = askBox(voice('I work best beside your chat.'), [...lines(says), [], mid(buttons, w - 2)], w), x = Math.floor((cols - w) / 2)
   return [...Array.from({ length: Math.max(0, Math.floor((rows - box.length) / 2)) }, (): Row => []), ...box.map((b): Row => [...sp(x), ...b])]
 }
-export const TAGLINE = ['Align your agent to your own', 'reason, taste, and judgment.']
+export const TAGLINE = ['3rdI aligns your agent to your own', 'reason, taste, and judgment.']
 /** the lines under the first screen's map: the tagline, a message, the buttons, and the space around them */
 const FOOT = TAGLINE.length + 4
 /** a set-up box in the middle of the grown map, whose goals stay where the first screen has them */

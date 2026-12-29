@@ -15,7 +15,7 @@ test('the first screen shows a grown map, the tagline and two buttons', async ($
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    for (const t of [/Align your agent to your own/, /reason, taste, and judgment\./, /LOGIN/, /SIGN UP/])
+    for (const t of [/3rdI aligns your agent to your own/, /reason, taste, and judgment\./, /LOGIN/, /SIGN UP/])
       expect(await ui.find({ type: 'Text', text: t })).toBeTruthy()
   }
 })
@@ -173,7 +173,7 @@ test('sign up: the form asks for a username, an email and a password, and back r
   expect(await ui.find({ type: 'Text', text: /signs you out of Headwaters/ })).toBeFalsy()
   await ui.press({ key: 'logout' })
   await ui.press({ key: 'lo-go' })
-  expect(await ui.find({ type: 'Text', text: /Align your agent to your own/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /3rdI aligns your agent to your own/ })).toBeTruthy()
   await ui.press({ key: 'signup' })
   expect(await ui.find({ type: 'Text', text: /Have an account\?/ })).toBeTruthy()
 })
