@@ -13,7 +13,7 @@ import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
-import { underFilm, filmFailed, filmNow, isPaused, restart, sizeFor, toggle } from './film'
+import { UNDER as FILM_UNDER, filmFailed, filmNow, filmPlayed, isPaused, restart, sizeFor, toggle } from './film'
 import { isAir } from './sky'
 import { actsOf, chatOf, chatting, chatWord, closeChat, failedIn, askChat, proposedIn } from './chat'
 import { type Petal, became, GROUND, growing, leftFrom, petals, standsAt, stir, tend } from './flowers'
@@ -86,7 +86,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; AT_BOTTOM.id = null; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
+export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; AT_BOTTOM.id = null; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -1571,9 +1571,11 @@ async function useConnector($: Api, c: Ctx, server: string) {
 // the first sync is one stretch, from CONNECT until its goals are there: between its steps (the feed being added, a
 // reader that ended, the goal agent not yet started) nothing is marked as running, and Home is still waiting
 export const FIRST_SYNC = { on: false }
+/** the film, while the first goals are looked for: `on` once it played there, `over` once it gave the page back */
+export const PREMIERE = { on: false, over: false }
 async function toHome($: Api, f: Partial<App> = {}) {
   const first = (await read($, app)).stage < STAGES
-  if (first) FIRST_SYNC.on = true
+  if (first) { FIRST_SYNC.on = true; PREMIERE.on = PREMIERE.over = false }
   await set($, { ...f, ...(first ? { page: 'home', filter: 'home', stage: STAGES } : {}) })
 }
 /** the first feed could not be connected: back to choosing one, saying why */
@@ -3833,23 +3835,28 @@ export const AT_BOTTOM: { id: string | null } = { id: null }
 const ABOUT = '⏵ ABOUT'
 /** at the top of every page, before an account and after: opens the film, and closes it */
 export function aboutLink($: Api): Row { return muted('about-film', ABOUT, () => update($, app, a => ({ ...a, film: !a.film }))) }
-/** ABOUT: a film of what 3rdI does, in the middle of its box; clouds while it is read */
-function aboutBox($: Api, C: number, paneRows: number, close: () => unknown): Row[] {
-  const inner = panelW(C, 'screen') - 2, fit = sizeFor(inner, paneRows - 4), film = fit && !filmFailed() ? filmNow($, fit, K.bg) : null
+/** the film in the middle of `inner` columns, its controls under it; clouds while it is read. It names the person's own face */
+function filmRows($: Api, fit: readonly [number, number], inner: number, who: string | null, more: Row = []): Row[] {
+  const film = filmNow($, fit, K.bg, who ? `@${who}~me` : '~me'), w = fit[0], lead = sp((inner - w) >> 1)
+  const picture: Row[] = film ? [[...lead, { t: '', raster: film }]] : Array.from({ length: fit[1] + FILM_UNDER - 2 }, (_, y) => [...lead, ...airRow(0, y, w)])
+  // RESTART only while it is paused: playing, there is one button to find
+  const buttons = !film ? [] : [...btn('film-play', isPaused() ? 'Play' : 'Pause', false, () => toggle($)), ...(isPaused() ? [...sp(1), ...btn('film-restart', 'Restart', false, () => restart($))] : []), ...(more.length ? [...sp(1), ...more] : [])]
+  return [...picture, [], [...lead, ...sp(1), ...(film ? right(buttons, g(film.time, K.dim), w - 2) : [])]]
+}
+/** ABOUT: the film in its box */
+function aboutBox($: Api, C: number, paneRows: number, who: string | null, close: () => unknown): Row[] {
+  const inner = panelW(C, 'screen') - 2, fit = sizeFor(inner, paneRows - 4)
   const framed = (rows: Row[]) => panel(C, 'screen', rows, K.line, g(' ABOUT ', K.bright, true), xBtn('about-close', close))
   if (!fit || filmFailed()) return framed([[], ...ptext(fit ? 'The film could not be read. Update 3rdI, or install it again.' : 'This window is too small for the film. Make it bigger, or its text smaller.', inner, K.text), []])
-  const w = fit[0], lead = sp((inner - w) >> 1)
-  const picture: Row[] = film ? [[...lead, { t: '', raster: film }]] : Array.from({ length: fit[1] + underFilm(w) - 2 }, (_, y) => [...lead, ...airRow(0, y, w)])
-  const controls = film ? right([...btn('film-play', isPaused() ? 'Play' : 'Pause', false, () => toggle($)), ...sp(1), ...btn('film-restart', 'Restart', false, () => restart($))], g(film.time, K.dim), w - 2) : []
-  return framed([...picture, [], [...lead, ...sp(1), ...controls]])
+  return framed(filmRows($, fit, inner, who))
 }
 /** a page, whole. ABOUT's film takes the place of all but its top row, in the middle of the pane */
 export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now(), layRows = paneRows): Promise<Row[]> {
-  return withFilm($, await drawPage($, c, cols, who, tick, paneRows, now, layRows), cols, paneRows)
+  return withFilm($, await drawPage($, c, cols, who, tick, paneRows, now, layRows), cols, paneRows, who)
 }
-export async function withFilm($: Api, rows: Row[], cols: number, paneRows: number): Promise<Row[]> {
+export async function withFilm($: Api, rows: Row[], cols: number, paneRows: number, who: string | null = null): Promise<Row[]> {
   if (!(await read($, app)).film || !rows.some(r => r.some(x => x.k === 'about-film'))) return rows
-  const box = aboutBox($, Math.min(cols, 110), paneRows, () => set($, { film: false }))
+  const box = aboutBox($, Math.min(cols, 110), paneRows, who, () => set($, { film: false }))
   return [rows[0]!, ...Array.from({ length: Math.max(1, ((paneRows - box.reduce((n, r) => n + rowH(r), 0)) >> 1) - 1) }, (): Row => []), ...box]
 }
 async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows: number, now: number, layRows: number): Promise<Row[]> {
@@ -4590,7 +4597,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       own: sid && a.begun?.includes(sid) && !a.awakenNo && toAwaken(a) ? [{ id: 'own:awaken', eyebrow: 'AWAKEN ~ME', line: 'Give AI your taste and judgment', paid: free }] : [] })
     const e = all[0]
     // the first goals show once the agent is done with them, not while it still words them
-    const held = first && making, own = !e && first && !making && a.feedsLoaded && goalsRead(sid), toSee = me.goals.length - live.length
+    // while they are looked for, the film: it is never cut short by them, and gives the page back once it has been seen
+    // to its end, or when it is asked to. Something to answer (a feed that failed, a late agent) comes before it
+    const looking = making || !goalsRead(sid), fit = sizeFor(C - 2, paneRows - over0 - 2), goOn = () => async () => { PREMIERE.over = true; await set($, {}) }
+    if (filmFailed() || PREMIERE.on && (!first || broke || late || !looking && (!fit || filmPlayed()))) PREMIERE.over = true
+    const show = first && !broke && !late && a.feedsLoaded && !!fit && !filmFailed() && !PREMIERE.over && (making || PREMIERE.on)
+    if (show) PREMIERE.on = true
+    const held = first && making || show, own = !e && first && !making && !show && a.feedsLoaded && goalsRead(sid), toSee = me.goals.length - live.length
     // the first goals: every one the agent found, whole, one above the other, until each is answered
     const begun = !!sid && !!a.begun?.includes(sid)
     const firsts = held || begun || live.length && me.goals.length > 3 ? [] : all.filter(x => x.goal)
@@ -4617,7 +4630,14 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...btn('goals-wait', 'Keep waiting', false, async () => { await set($, { mapFor: { ...writer!, ask: Date.now() + LONG_MS } }) }, 'Keep waiting for your goals'), ...sp(2),
       ...btn('goals-watch', 'Watch', false, async () => { const id = (await read($, app)).mappingId; if (id) await $.ui.view({ agentId: id }) }, 'See what your agent is doing'), ...sp(2),
       ...btn('goals-stop', 'Stop', false, () => stopWriter($), 'Stop writing your goals')], C)]
-    const slot: Row[] = slow.length ? slow : said.length || !live.length ? said : ill.length ? sick : key0
+    // what the sync has found, from the first find until the goals made from it are there
+    const src = making ? reading.find(f => f.bears) ?? on.find(f => f.bears) : undefined, hits = making && !reading.length ? cur?.found ?? cur?.hits ?? 0 : 0
+    const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
+      : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
+    const finding = !making ? '' : `${found}${took ? `${/[.…]$/.test(found) ? '' : '.'} Writing your goals: ${took} min so far.` : ''}`
+    const under1: Row[] = !show ? [] : looking ? evenly(finding || 'Loading your goals…', C - 6).slice(0, 2).map(l => mid(g(l, K.bright), C))
+      : [mid(g(all.length ? 'Your goals are ready.' : 'Your agent has read your feed.', K.bright, true), C), mid(btn('film-goals', all.length ? 'See my goals' : 'Go on', true, goOn()), C)]
+    const slot: Row[] = show ? under1 : slow.length ? slow : said.length || !live.length ? said : ill.length ? sick : key0
     // the proposals still being read: said under it, and seen where their flowers will stand
     const awaits = !!sid && live.length > 0 && goalsRead(sid) && READING.has(sid)
     const head: Row[] = awaits ? [slot[0] ?? [], mid(g('Loading proposals…', K.wait), C)] : slot.length ? inTwo(slot) : box1.length ? [[]] : []
@@ -4638,7 +4658,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // a flower for each proposal, in the colour of its box; the one in the box is in bloom. None for a step blocked on
     // the person: its diamond is on the map. None for the moment after an ACCEPT
     let tasksOn = 0
-    const waits = all.filter(x => !x.help), blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
+    const waits = show ? [] : all.filter(x => !x.help), blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
     tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : l.line === K.line ? K.text : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
     // a press brings its proposal into the box; with the first goals every one of them is there already
     // pressed again, what was in the box before comes back (or, answered since, what is first in the hopper)
@@ -4660,13 +4680,14 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, Math.max(1, H), z0)
     let mapTop = out.length
     if (!goals.length) {
-      // what the sync has found, from the first find until the goals made from it are there
-      const src = making ? reading.find(f => f.bears) ?? on.find(f => f.bears) : undefined, hits = making && !reading.length ? cur?.found ?? cur?.hits ?? 0 : 0
-      const found = src ? src.bears!.replace(/^Found /, 'Found so far: ').replace(/\.$/, '')
-        : hits ? `Found so far: ${plural(hits, 'thing')} that bear${hits === 1 ? 's' : ''} on your plans` : 'Looking for your plans, promises and deadlines…'
-      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : making ? `${found}${took ? `${/[.…]$/.test(found) ? '' : '.'} Writing your goals: ${took} min so far.` : ''}` : ''
+      const say = sid && !goalsRead(sid) ? 'Loading your goals…' : finding
+      if (show) {
+        const film = filmRows($, fit!, W, who, looking ? muted('film-skip', 'Skip', goOn()) : []), room = shown + GROUND + 2, h = film.reduce((n, r) => n + rowH(r), 0), above = Math.max(0, (room - h) >> 1)
+        out.push(...Array.from({ length: above }, (): Row => []), ...film, ...Array.from({ length: Math.max(0, room - h - above) }, (): Row => []))
+      } else {
       const wet = wetCells(now, W, tall + GROUND + 2, 0, 0)
       out.push(...emptySky(W, tall + GROUND + 2, say, y => wetAir(wet, 0, y, W, 0, 0).map(z => ({ t: z.text, fg: z.color }))).slice(0, shown + GROUND + 2))
+      }
     } else {
       const biggest = map.places.reduce((b, p, i) => p.w * p.h > map.places[b]!.w * map.places[b]!.h ? i : b, 0)
       // a flight whose step is out of sight moves the map to its goal first; the map stays there until it is moved

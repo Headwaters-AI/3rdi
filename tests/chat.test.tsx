@@ -34,7 +34,7 @@ const page = async (a: any, cols?: number, h?: number) => flat(await rowsOf(a, c
 const stage = async (o: any, says: (args: string[]) => any = () => ({})) => {
   clearWeather(); clearGarden(); closeChat()
   const { w, $ } = world(at(o)), ran: string[] = [], box = { text: '' }
-  Object.assign($, { store: { set: async () => {}, get: async () => null }, ui: { toast: () => {} }, clock: { sleep: async () => {} },
+  Object.assign($, { store: { set: async () => {}, get: async () => null }, ui: { invalidate: () => undefined, toast: () => {} }, clock: { sleep: async () => {} },
     prompt: { fill: async (p: any) => { box.text = p.text; return { isFilled: true } }, read: async () => ({ text: box.text }) },
     process: { run: async (a: string[]) => { if (a[0] === 'sh') return { exitCode: 0, stdout: '/bin/hwai', stderr: '' }; ran.push(a.slice(1).join(' ')); return { exitCode: 0, stdout: JSON.stringify(says(a.slice(1))), stderr: '' } } } })
   const see = (now = Date.now(), tick = 0) => draw($, {} as any, 108, 'ada', tick, 48, now)

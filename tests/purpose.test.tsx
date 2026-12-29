@@ -121,7 +121,7 @@ test('a goal pressed on FACES opens inside its face, opened', async () => {
 })
 test("the pen on a face's speciality opens how its purpose is changed, and CHAT hands it to the agent", async () => {
   let v: any = home({ openFace: 'me', face: { specialty: 'A baker of good bread', description: '', attributes: {} } }), said = ''
-  const $ = { state: { get: async () => ({ value: v, version: 1 }), set: async (_: any, x: any) => { v = x; return { isSet: true } } }, prompt: { fill: async (o: any) => { said = o.text; return { isFilled: true } } }, ui: { toast: () => {} } } as any
+  const $ = { state: { get: async () => ({ value: v, version: 1 }), set: async (_: any, x: any) => { v = x; return { isSet: true } } }, prompt: { fill: async (o: any) => { said = o.text; return { isFilled: true } } }, ui: { invalidate: () => undefined, toast: () => {} } } as any
   const press = async (k: string) => { await spansOf(await draw($, {} as any, 96, 'ada', 0)).find(x => x.k === k).on() }
   await press('ed-pen-speciality')
   expect([v.faceBox, v.editing ?? null]).toEqual(['purpose', null])

@@ -20,7 +20,7 @@ const world = (a: any, fails: string[] = []) => {
     if (v[0] === 'group:list') return out(w.made ? [{ id: 'tm1', name: 'Market Stall', kind: 'team', members: [] }] : [])
     return out({ data: [], proposals: [] })
   }
-  const $: any = { plugin: { root: '/p' }, fs: { read: () => new Promise(() => undefined) }, clock: { sleep: async () => undefined }, ui: { toast: () => undefined }, process: { run },
+  const $: any = { plugin: { root: '/p' }, fs: { read: () => new Promise(() => undefined) }, clock: { sleep: async () => undefined }, ui: { invalidate: () => undefined, toast: () => undefined }, process: { run },
     env: { get: async () => undefined }, state: { get: async () => ({ value: w.a, version: w.n }), set: async (_: any, v: any, o: any) => { if (o?.ifVersion !== undefined && o.ifVersion !== w.n) return { isSet: false }; w.a = v; w.n++; return { isSet: true } } },
     store: { get: async (k: string, o?: any) => o?.isVersioned ? { value: w.kept[k], version: 0 } : w.kept[k], set: async (k: string, v: any) => { w.kept[k] = v; return { isSet: true } } } }
   const see = async () => spans(await draw($, { focus: async () => undefined } as any, 108, 'ada', 0, 48))

@@ -412,7 +412,7 @@ export const register: Register = on => {
       for (let i = rs.reduce((n, r) => n + rowH(r), 0); i < rows; i++) all.push(<Box key={`f${i}`} width={cols} height={1}><Text> </Text></Box>)
       // what held the focus is gone (a field that was saved): it goes to rest, unless something new takes it first
       KEYS = keysIn(rs)
-      if (KEYS.has('about-close')) playFilm($, PANE); else stopFilm()
+      if (KEYS.has('about-close') || KEYS.has('film-play')) playFilm($, PANE); else stopFilm()
       if (ring && ring !== REST && !KEYS.has(ring) && e.props.isFocused !== false) void $.clock.sleep(60).then(async () => {
         const at = await read($, ringOn)
         if (at === ring && !KEYS.has(at)) await $.ui.focus({ requestId: PANE, key: REST })

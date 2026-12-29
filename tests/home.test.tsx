@@ -1,7 +1,7 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
 import { clearGarden } from '../hooks/flowers'
-import { evenly, NEWEST, READING, wrap, heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, FIRST_SYNC, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
+import { evenly, NEWEST, READING, wrap, heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, FIRST_SYNC, PREMIERE, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -98,7 +98,7 @@ test('a feed opens ~me on FEEDS with its N NEW closed and its own settings open'
   for (const [k, add] of [['home-feed-gmail', false]] as const) {
     const { w, $ } = world(at())
     const scrolled: string[] = []
-    Object.assign($, { clock: { sleep: async () => undefined }, ui: { scroll: async (x: any) => { scrolled.push(x.to.key); return {} } }, process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, store: { get: async () => undefined, set: async () => ({}) } })
+    Object.assign($, { clock: { sleep: async () => undefined }, ui: { invalidate: () => undefined, scroll: async (x: any) => { scrolled.push(x.to.key); return {} } }, process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, store: { get: async () => undefined, set: async () => ({}) } })
     await spans(await draw($, {} as any, 80, 'ada', 0, 48)).find(x => x.k === k)!.on()
     expect([w.a.openFace, w.a.faceTab, w.a.addFeed, w.a.propsOpen]).toEqual(['me', 'feeds', add, ['shut:feeds:me']])
     expect(scrolled).toEqual(['feed-set-gmail'])
@@ -137,7 +137,7 @@ test('from CONNECT until the goals are there Home waits: a goal of your own is a
   const none = { next: {}, changes: {}, faces: [{ ...face([]), stateId: null }], free: true }, ask = 'What do you want to be true?'
   const gm = (o: any) => [{ ...feed('Gmail'), ...o }], has = async (o: any) => { const t = await page(at({ ...none, ...o })); return [t.includes(ask), t] as const }
   try {
-    FIRST_SYNC.on = true
+    FIRST_SYNC.on = true; PREMIERE.over = true          // (the film was skipped: film.test.ts has it playing)
     // the feed is being connected; it is connected and not read yet; it was read and the goal agent is not started yet
     for (const o of [{ feeds: [], busy: 'Connecting…' }, { feeds: [] }, { feeds: gm({ status: 'done' }) }]) {
       const [asked, t] = await has(o)
@@ -287,7 +287,7 @@ test('what a sync does is said at the right, after every feed; the figure beside
 })
 test('back on Home, by any way, ADD FEED and ... are closed again', async () => {
   const names = ['Gmail', 'Signal', 'Calendar', 'Notion', 'Stripe', 'Slack', 'Figma', 'Outlook', 'Messages', 'Notes', 'Linear', 'Drive']
-  const run = { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) }, clock: { sleep: async () => undefined }, ui: { scroll: async () => ({}) } }
+  const run = { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) }, clock: { sleep: async () => undefined }, ui: { invalidate: () => undefined, scroll: async () => ({}) } }
   const base = at({ feeds: names.map(t => feed(t)) }), shut = [false, false]
   for (const left of [{ page: 'account' }, { openFace: 'me' }, { filter: 'faces' }]) {
     const { w, $ } = world({ ...base, homeFeeds: true, addFeed: true, ...left }); Object.assign($, run)
@@ -522,7 +522,7 @@ test('ACCEPT and REJECT answer at the press; what was not saved comes back with 
   for (const [k, ok] of [['acc-prp_1', false], ['acc-prp_1', true]] as const) {
     clearWeather()
     const { w, $ } = world(at(onlyChange({ id: 'prp_1' }))); let done: (v: any) => void = () => undefined; const ran: string[][] = []
-    Object.assign($, { process: { run: (args: string[]) => { ran.push(args); return args.includes('--accept') ? new Promise(r => { done = r }) : Promise.resolve({ exitCode: 1, stdout: '{"error":"no"}', stderr: '' }) } }, ui: { toast: () => undefined }, clock: { sleep: async () => undefined }, store: { get: async () => undefined, set: async () => undefined } })
+    Object.assign($, { process: { run: (args: string[]) => { ran.push(args); return args.includes('--accept') ? new Promise(r => { done = r }) : Promise.resolve({ exitCode: 1, stdout: '{"error":"no"}', stderr: '' }) } }, ui: { invalidate: () => undefined, toast: () => undefined }, clock: { sleep: async () => undefined }, store: { get: async () => undefined, set: async () => undefined } })
     const b = spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === k)!
     void Promise.resolve(b.on()).catch(() => undefined)
     const tick = async () => { for (let i = 0; i < 60; i++) await Promise.resolve() }
@@ -539,7 +539,7 @@ test('a step found done: COMPLETE STEP and why, in one sentence; CHAT gives the 
   const a = at(onlyChange({ kind: 'changed_step', what: 'the knee is looked at', says })), rs = await rowsOf(a), p = flat(rs)
   expect(['COMPLETE STEP ', 'goal: I am strong and rested', 'the knee is looked at', 'because the doctor saw it and sent the report'].every(t => p.includes(t))).toBe(true)
   expect(['UPDATE GOAL', '~me', '· done', 'mark it done', 'no longer waits', 'new detail', '→'].some(t => p.slice(p.indexOf('COMPLETE STEP')).includes(t))).toBe(false)
-  let sent = ''; const { $ } = world(a); Object.assign($, { ui: { toast: () => undefined }, prompt: new Proxy({}, { get: () => async (x: any) => { sent = JSON.stringify(x); return { isFilled: true } } }) })
+  let sent = ''; const { $ } = world(a); Object.assign($, { ui: { invalidate: () => undefined, toast: () => undefined }, prompt: new Proxy({}, { get: () => async (x: any) => { sent = JSON.stringify(x); return { isFilled: true } } }) })
   await Promise.resolve(spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === 'chat-prp_1')!.on()).catch(() => undefined)
   if (sent) expect(['mark it done', 'it no longer waits on anyone', 'seen on 3 May'].every(t => sent.includes(t))).toBe(true)
   else throw new Error('CHAT wrote nothing')
@@ -679,7 +679,7 @@ test('what stands above the map starts and ends where the boxes do; FILTER stand
 const spansAt = (rs: any[]): any[][] => rs.map(r => r.filter((x: any) => !x.block && !x.reveals && !x.input))
 
 test('a face opened from the map on Home is in FACES, and closing it stays there; one opened from TEAMS stays in TEAMS', async () => {
-  const run = { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) }, clock: { sleep: async () => undefined }, ui: { scroll: async () => ({}) } }
+  const run = { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) }, clock: { sleep: async () => undefined }, ui: { invalidate: () => undefined, scroll: async () => ({}) } }
   const { w, $ } = world(at({ filter: 'home' })); Object.assign($, run)
   const see = async () => spans(await draw($, {} as any, 108, 'ada', 0, 48)), menu = async () => (await see()).find(x => x.k === 'top-filter')!.t.trim()
   expect(await menu()).toBe('∴ HOME ▽')

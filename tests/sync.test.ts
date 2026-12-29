@@ -8,7 +8,7 @@ const world = (kept: Record<string, unknown> = {}) => {
   const says = (a: string[]) => a[0] === 'feed:list' ? { feeds: ['notes', 'files'].map(f => ({ feed: f, title: f, problem: null })) }
     : a[0] === 'feed:status' ? { feeds: ['notes', 'files'].map(f => ({ feed: f, status: 'verified', last_pull: OLD, every_seconds: HOUR })) } : {}
   const $: any = { state: { get: async () => ({ value: w.a, version: w.version }), set: async (_: any, v: any) => { w.a = v; w.version++; return { isSet: true } } },
-    store: { get: async (k: string, o?: any) => o?.isVersioned ? { value: store[k], version: 1 } : store[k], set: async (k: string, v: any) => { store[k] = JSON.parse(JSON.stringify(v)); return { isSet: true } }, delete: async (k: string) => { delete store[k] } }, ui: { toast: () => {}, status: () => {}, panes: async () => [] }, clock: { sleep: async () => {} },
+    store: { get: async (k: string, o?: any) => o?.isVersioned ? { value: store[k], version: 1 } : store[k], set: async (k: string, v: any) => { store[k] = JSON.parse(JSON.stringify(v)); return { isSet: true } }, delete: async (k: string) => { delete store[k] } }, ui: { invalidate: () => undefined, toast: () => {}, status: () => {}, panes: async () => [] }, clock: { sleep: async () => {} },
     agent: { list: async () => [], spawn: async (x: unknown) => { spawned.push(x); return { agentId: 'a1' } } }, fs: { read: async () => { throw new Error('no') } },
     process: { run: async (a: string[]) => { if (a[0] === 'sh') return { exitCode: 0, stdout: '/bin/hwai', stderr: '' }; ran.push(a.slice(1).join(' ')); return { exitCode: 0, stdout: JSON.stringify(says(a.slice(1))), stderr: '' } } } }
   return { w, $, ran, spawned, store, row: (f: string) => w.a.feeds.find((x: any) => x.feed === f) }
