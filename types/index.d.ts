@@ -24,7 +24,7 @@ export type FeedRow = {
   /** what agents may do with it on this machine (read, drafts, full), and what it can be */
   mode?: string; modes?: string[]
   /** the accounts it holds on this computer, for a feed with several, and whether it reads each (hwai feed:accounts) */
-  accounts?: { id: string; name: string; read: boolean; texts?: number }[]   // texts: what one left out had brought in, still on the face
+  accounts?: { id: string; name: string; read: boolean; texts?: number; in?: string }[]   // texts: what one left out had brought in, still on the face; in: an address of that account
   /** what agents may do to the goals with what it shows: ask, settle or edit (hwai feed:goals) */
   goals?: string
   /** how often it is synced, in seconds (its premise's TTL; hwai feed:every) */
@@ -123,7 +123,7 @@ export type App = {
   /** the account has never paid (absent until the account says) */
   free?: boolean | null
   /** JOIN: the plans, the payment page of the one chosen, then linking ChatGPT */
-  join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null; /** the plan the account is on once paid, whichever was chosen here */ got?: string } | null
+  join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null; /** the plan the account is on once paid, whichever was chosen here */ got?: string; /** what they pressed that a plan opens, when that brought them here */ tried?: string } | null
   /** proposed goals rejected in this session; states where an agent has finished a task; ~me's own offer turned down */
   rejected?: number; begun?: string[]; awakenNo?: boolean
   /** states whose person accepted a proposal that needs a plan and was taken to JOIN; whose first goal was accepted in 3rdI */

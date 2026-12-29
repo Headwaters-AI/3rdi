@@ -10,7 +10,7 @@ import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending a
 import { viewAnswer, viewBack, watched } from './view'
 import { chatOf, heard } from './chat'
 import { filmOpen, play as playFilm, stop as stopFilm } from './film'
-import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
+import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, setUpNow, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, movedToSide, moveToSide, stayHere, type Ctx, type Row } from './app'
 import { askPage, loginButtons, opening, playing, replay, sidePage, welcomePage, wide } from './start'
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
@@ -243,6 +243,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     await viewAnswer($, e).catch(() => undefined)
     void endTask($, ctxOf(), e.agentId).catch(() => undefined)
+    if (!e.agentId) void setUpNow($, ctxOf()).catch(() => undefined)
     return next(e)
   })
 

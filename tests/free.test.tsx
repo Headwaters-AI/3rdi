@@ -162,6 +162,16 @@ test('with nothing to say, the line under Home\'s map is the map\'s legend; a no
   NEWEST.delete('fs_h')
 })
 
+test('JOIN says what was pressed when a proposal that needs a plan opened it, and nothing when JOIN itself did', async () => {
+  const text = (rs: any[]) => rs.map(r => r.map((x: any) => x.t ?? '').join('')).join('\n')
+  const team = { state: 'fs_h', id: 'prp_t', kind: 'create_team', offer: 'a team for the bakery', note: null, author: null, goal: 'The bakery is thriving', what: '', refs: [], applies: true, whyNot: null, says: [] }
+  const x = world(at({ changes: { fs_h: [team] } })), d = async () => await draw(x.$, {} as any, 108, 'ada', 0, 48)
+  await spans(await d()).find(y => y.k === 'acc-prp_t')!.on()
+  expect([x.w.a.page, text(await d()).includes('Creating a team needs a plan.')]).toEqual(['join', true])
+  const y = world(at()), e = async () => await draw(y.$, {} as any, 108, 'ada', 0, 48)
+  await spans(await e()).find(q => q.k === 'join')!.on()
+  expect([y.w.a.page, text(await e()).includes('needs a plan.')]).toEqual(['join', false])
+})
 test('ABOUT stands left of JOIN; its film takes the place of the page under the top row, in the middle, and closes', async () => {
   const text = (rs: any[]) => rs.map(r => r.map((x: any) => x.t ?? '').join(''))
   for (const cols of [62, 80, 108]) {

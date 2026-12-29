@@ -9,10 +9,11 @@ const page = async (o: any = {}, cols = 72) => {
   return { t: rows.flatMap(text).join('\n'), j: JSON.stringify(rows) }
 }
 const repos = [{ repo: 'acme/oven', private: true }, { repo: 'acme/shop', private: false }]
-test('ADD FEED lists GITHUB with the built-in feeds, or SET UP when gh is missing', async () => {
+test('ADD FEED lists GITHUB with the built-in feeds, and says what it needs when gh is missing', async () => {
   const ok = await page({ addFeed: true, github: { problem: null } })
   expect(ok.t.includes('BUILT BY HEADWATERS') && ok.j.includes('"pick-github"') && !ok.t.includes('ON THIS MAC')).toBe(true)
-  expect((await page({ addFeed: true, github: { problem: 'Sign in' } })).j.includes('"setup-github"')).toBe(true)
+  const need = await page({ addFeed: true, addPick: 'github', github: { problem: 'Sign in' } })
+  expect([need.t.includes('GitHub needs setting up first.'), need.j.includes('"feed-setup"')]).toEqual([true, true])
   expect((await page({ addFeed: true, github: null })).t.includes('GITHUB')).toBe(false)
 })
 test('the picker: a repository already connected is not offered, and any owner/repo can be typed', async () => {
