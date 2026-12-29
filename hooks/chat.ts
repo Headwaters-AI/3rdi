@@ -51,6 +51,20 @@ export function commandsIn(line: string): string[][] {
   end()
   return out.filter(w => w.length)
 }
+// what only the person does, from the command's name on: send a draft, choose what agents may do
+const PERSONS = /\bfeed:release\b|\bfeed:mode\b[^\n|;&]*\b(read|drafts|full)\b|\bfeed:connect\b[^\n|;&]*--(mode|trust)\b|\bfeed:goals\b[^\n|;&]*\b(ask|settle|edit)\b|\b(feed|face):trust\b[^\n|;&]*\b(none|some|full)\b/
+// programs that run what they are given as text, and those that only show, search or store it
+const RUNS = /^(sh|bash|zsh|dash|fish|eval|source|\.|python[\d.]*|node|bun|deno|perl|ruby|osascript|ssh|expect)$/, TEXT = /^(echo|printf|cat|tee|grep|rg|ugrep|git|gh|sed|awk|less|head|tail|ls|find|wc|diff)$/
+/** does this shell line do what only the person may? A command that names one in its text (a search, a commit message, a file
+ *  being written) does not, nor does asking for its help; text handed to a program that runs it is taken as run */
+export function personOnly(line: string): boolean {
+  const cmds = commandsIn(line).map(w => w.slice(Math.max(0, w.findIndex(x => !/^\w+=/.test(x))))), prog = (w: string[]) => (w[0] ?? '').replace(/^.*\//, '')
+  if (PERSONS.test(line) && cmds.some(w => RUNS.test(prog(w)) && !w.some(x => /^feed:|^face:/.test(x)) || w.some(x => /^(xargs|-exec|-execdir)$/.test(x)))) return true
+  return cmds.some(w => {
+    const at = w.findIndex(x => /^(feed|face):\w+$/.test(x))
+    return at > 0 && !TEXT.test(prog(w)) && !w.includes('--help') && PERSONS.test(w.slice(at).join(' '))
+  })
+}
 const SWITCH = new Set(['--json', '--toon', '--complete', '--release'])   // these take no value
 export function actsOf(line: string): Act[] {
   return commandsIn(line).flatMap((all): Act[] => {

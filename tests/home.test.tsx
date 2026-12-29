@@ -690,3 +690,18 @@ test('a face opened from the map on Home is in FACES, and closing it stays there
   const t = world(at({ filter: 'teams' })); Object.assign(t.$, run)
   await openFaceAt(t.$ as any, {} as any, 'me'); expect(t.w.a.filter).toBe('teams')
 })
+
+test('a message an agent drafted for a step is read and sent from the box at the bottom of Home', async () => {
+  const p = await page(at({ changes: { fs_h: [] }, next: { fs_h: { picks: [PICK], order: [PICK] } } }))
+  expect([p.includes(' SEND '), p.includes('DRAFT  ')]).toEqual([false, false])
+  const goals = at({}).faces[0].goals.map((y: any) => ({ ...y, nodes: y.nodes.map((n: any) => y.waits.some((q: any) => q.on === n.number && q.what === PICK.key) ? { ...n, draft: 'outbox://mac/1' } : n) }))
+  const withDraft = await page(at({ faces: [{ ...at({}).faces[0], goals }], changes: { fs_h: [] }, next: { fs_h: { picks: [PICK], order: [PICK] } } }))
+  expect([withDraft.includes(' SEND '), withDraft.includes('DRAFT'), withDraft.includes(' CLEAR ')]).toEqual([true, true, true])
+})
+
+test('a drafted message that serves no goal is shown until it is sent', () => {
+  const loose = (truth: string) => ({ type: 'premise', key: 'the note to Ada is sent', role: 'condition', number: '9', truth, await: 'authority', value: { draft: 'outbox://mac/1' }, children: [] })
+  const plain = { type: 'premise', key: 'a loose thought', role: 'condition', number: '8', truth: 'open', value: 'x', children: [] }
+  expect(goalsOf('fs_z', [loose('open'), plain] as any).map(y => [y.key, y.waiting, y.nodes[0]!.draft])).toEqual([['the note to Ada is sent', 1, 'outbox://mac/1']])
+  expect(goalsOf('fs_z', [loose('proved')] as any)).toEqual([])
+})

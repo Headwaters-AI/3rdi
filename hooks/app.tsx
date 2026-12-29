@@ -926,7 +926,11 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
   // 3rdI's own bookkeeping goals and what is under them are never shown, nor counted in the purpose that holds them
   const every = items.filter(x => x.type === 'premise'), ours = every.filter(x => x.key === FEEDS_GOAL || x.key === SETUP_GOAL)
   const ps = every.filter(x => !ours.some(o => x === o || (o.number != null && x.number != null && x.number.startsWith(`${o.number}.`))))
-  const tops = ps.filter(x => x.role === 'goal' && !x.parent)
+  // a premise whose value points at a draft (hwai feed:send) holds a message waiting to be sent
+  const draftOf = (v: unknown) => v && typeof v === 'object' && typeof (v as { draft?: unknown }).draft === 'string'
+    ? { draft: (v as { draft: string }).draft } : {}
+  // one that serves no goal is shown as one until it is sent, so no message waits unseen
+  const tops = ps.filter(x => !x.parent && (x.role === 'goal' || x.number != null && x.truth !== 'proved' && 'draft' in draftOf(x.value)))
   const slots = taskSlots(stateId, ps.filter(x => x.tasked_to && x.truth !== 'proved').map(x => x.key))
   const infoOf = (top: Item): GoalInfo => {
     // a proposed goal has no number (it is not in the proof): it is its own one node
@@ -938,9 +942,6 @@ export const goalsOf = (stateId: string, items: Item[]): GoalInfo[] => {
     const tasked = under.filter(x => x.tasked_to && x.truth !== 'proved')
     const colorOf = new Map<string, string>()
     tasked.forEach(x => { for (const y of under) if (y.number === x.number || y.number.startsWith(`${x.number}.`)) colorOf.set(y.number, taskColor(slots.get(x.key) ?? 0)) })
-    // a premise whose value points at a draft (hwai feed:send) holds a message waiting to be sent
-    const draftOf = (v: unknown) => v && typeof v === 'object' && typeof (v as { draft?: unknown }).draft === 'string'
-      ? { draft: (v as { draft: string }).draft } : {}
     // what a step holds: an answer, what an agent gave back, a date it waits for. A draft has its own place, and
     // "not yet" says nothing its color does not
     const held = (v: unknown) => {
@@ -1519,9 +1520,9 @@ export async function connectorCall($: Api, server: string, tool: string, args: 
 }
 // a feed's sorting plan. A connector's comes in rounds: hwai says which calls it needs, 3rdI makes them, until
 // it has what it needs
-export async function planOfFeed($: Api, feed: string, flag: { stop: boolean }, face?: string): Promise<{ p: Awaited<ReturnType<typeof hwai>>; given?: Given[] }> {
+export async function planOfFeed($: Api, feed: string, flag: { stop: boolean }, face?: string, part?: number): Promise<{ p: Awaited<ReturnType<typeof hwai>>; given?: Given[] }> {
   // the longest the engine lets a command run: a first read of years of mail is slow
-  return withConnector($, feed, ['feed:pull', feed, '--face', face ?? await who($), '--plan'], flag, 600_000)
+  return withConnector($, feed, ['feed:pull', feed, '--face', face ?? await who($), '--plan', ...(part ? ['--limit', String(part)] : [])], flag, 600_000)
 }
 // hwai about one feed. A connector's answers come from here: hwai says which calls to make, until it has them all
 async function withConnector($: Api, feed: string, args: string[], flag: { stop: boolean }, ms: number): Promise<{ p: Awaited<ReturnType<typeof hwai>>; given?: Given[] }> {
@@ -1705,13 +1706,13 @@ export async function setMode($: Api, c: Ctx, feed: string, mode: string) {
   }
 }
 // a drafted message: what it says, read on this machine (from the outbox, or the channel's own drafts); never stored
-const DRAFTS = new Map<string, { to: string; subject: string; body: string } | { error: string } | 'loading'>()
+const DRAFTS = new Map<string, { to: string; from?: string; subject: string; body: string } | { error: string } | 'loading'>()
 // a draft in a connector's own drafts: connector:<server>-draft:<id>
 const viaConnector = (ref: string) => {
   const m = /^connector:(\S+?)-draft:(\S+)$/.exec(ref)
   return m ? { server: m[1]!, id: m[2]! } : null
 }
-async function readDraft($: Api, ref: string): Promise<{ to: string; subject: string; body: string } | { error: string }> {
+async function readDraft($: Api, ref: string): Promise<{ to: string; from?: string; subject: string; body: string } | { error: string }> {
   const via = viaConnector(ref)
   if (via) try {
     const d = await connectorCall($, via.server, 'get_draft', { draftId: via.id }) as Record<string, unknown>
@@ -1719,7 +1720,7 @@ async function readDraft($: Api, ref: string): Promise<{ to: string; subject: st
     return { to: (x.toRecipients ?? []).join(', '), subject: x.subject ?? '', body: x.plaintextBody ?? '' }
   } catch (e) { return { error: String((e as Error).message ?? e) } }
   const r = await hwai($, ['feed:outbox', ref])
-  return r.ok ? { to: String(r.data?.to ?? r.data?.thread ?? ''), subject: String(r.data?.subject ?? ''), body: String(r.data?.body ?? '') } : { error: r.error }
+  return r.ok ? { to: String(r.data?.to ?? r.data?.thread ?? ''), ...(r.data?.from ? { from: String(r.data.from) } : {}), subject: String(r.data?.subject ?? ''), body: String(r.data?.body ?? '') } : { error: r.error }
 }
 export function draftText($: Api, ref: string) {
   const d = DRAFTS.get(ref)
@@ -1731,6 +1732,17 @@ export function draftText($: Api, ref: string) {
   })
   return 'loading' as const
 }
+/** a message an agent drafted: who it goes to and from, and what it says (read on this machine), its first `most` lines */
+function draftRows($: Api, ref: string, w: number, most: number): Row[] {
+  const d = draftText($, ref), held = /^outbox:\/\/([^/]+)\//.exec(ref)?.[1]
+  const head = typeof d === 'object' && 'to' in d && d.to ? `to ${d.to}${d.from ? `, from ${d.from}` : ''}${d.subject ? `, "${d.subject}"` : ''}` : ''
+  const body = d === 'loading' ? 'Reading the draft…' : 'error' in d ? (held ? `Held on ${held}: its text is read there.` : d.error) : d.body
+  const ls = body.split('\n').flatMap(l => wrap(l, w - 5))
+  return [[...sp(1), ...g('DRAFT', K.wait, true), ...g(head ? `  ${clip(head, w - 9)}` : '', K.dim)],
+    ...ls.slice(0, most).map((l, i): Row => [...sp(3), ...g(i === most - 1 && ls.length > most ? `${l}…` : l, K.text)])]
+}
+/** SEND: only the person's press sends a draft */
+function sendBtn($: Api, c: Ctx, sid: string, key: string, ref: string): Row { return btn('send-draft', 'Send', false, () => sendDraft($, c, sid, key, ref), undefined, false, K.ink, K.wait) }
 const NO_ANSWER = /took longer than|time[d-]? ?out|no answer in time|could not reach|being sent already/i
 // SEND: the person presses it, and the draft goes now. A draft held on another machine is sent from that
 // machine: nothing in a goal can make any machine send it (a field an agent could write would be a send
@@ -1819,12 +1831,20 @@ const MODEL_MS = 5 * 60_000, MODEL_PAUSES = [2000, 8000, 30_000]
 const NEEDS_CONNECT = /sign-in|signing in again|not connected|feed:connect/i
 // answers not yet taken: kept in memory only, never on disk, to be sent again as they are after a dropped connection
 const UPLOADS = new Map<string, string>()
+// a feed read in parts: how many items at a time, until a part comes back short
+const PART = new Map<string, number>(), PLANNED = new Map<string, string>(), TOO_BIG = /too large to read/
 type Sorted = 'ok' | 'failed' | 'unsupported'
 type Feeding = { at: At; feed: string; flag: { stop: boolean }; first: boolean }
 /** the feed read and sorted: the answers to upload, or how it ended without any */
 async function answersOf($: Api, { at, feed, flag, first }: Feeding): Promise<{ body: string } | Sorted> {
   await setFeed($, at, feed, { status: 'running', phase: 0, pct: 0, note: 'Reading on this computer.' })
-  const { p, given } = await planOfFeed($, feed, flag, at.face)
+  const k = keyOf(at.face, feed)
+  let { p, given } = await planOfFeed($, feed, flag, at.face, PART.get(k))
+  // more than one answer can carry: it is read in parts, oldest first, each sent before the next is read
+  for (let n = 4000; !p.ok && TOO_BIG.test(p.error) && n >= 60 && !flag.stop; n = Math.floor(n / 4)) {
+    PART.set(k, n)
+    ;({ p, given } = await planOfFeed($, feed, flag, at.face, n))
+  }
   if (flag.stop) return 'failed'
   if (!p.ok) {
     if (/read by your agent/i.test(p.error)) return 'unsupported'
@@ -1835,7 +1855,12 @@ async function answersOf($: Api, { at, feed, flag, first }: Feeding): Promise<{ 
     } else await readStopped($, at, feed, 'plan', p)
     return 'failed'
   }
+  // switched off somewhere else: nothing is read, and its box says so, with ENABLE
+  if (p.data?.skipped === 'disabled') { await setFeed($, at, feed, { status: 'disabled', phase: 0, pct: 0, note: DISABLED_NOTE, due: false }); return 'failed' }
   const plan = p.data as unknown as Plan
+  // a short part is the last one, and so is one that reads the same again: the feed got no further
+  if (Number(p.data?.items ?? 0) < (PART.get(k) ?? Infinity) || PLANNED.get(k) === plan.plan) PART.delete(k)
+  PLANNED.set(k, String(plan.plan))
   if (!plan.batches?.length) {
     // nothing to sort: applying no answers still records the read, or the feed stays due and is read again at every check
     const e = await hwai($, ['feed:pull', feed, '--face', at.face, '--apply', '-', '--stage'], 120_000, JSON.stringify({ plan: plan.plan, batches: [], given }))
@@ -1970,7 +1995,8 @@ async function pull($: Api, c: Ctx, feed: string, at?: At) {
       else if (m && !m.startsWith('{')) await setFeed($, at, feed, { note: m.replace(/(\d{4}-\d\d-\d\d)T(\d\d:\d\d)[0-9:.]*Z/g, '$1 $2').replace(/[^.…]$/, c => `${c}.`) })
     }
     // sorted here first, by this session's own model on the person's own plan; a CLI without --plan sorts itself
-    const here = await sortHere($, c, { at, feed, flag, first })
+    let here = await sortHere($, c, { at, feed, flag, first })
+    while (here === 'ok' && PART.has(k) && !flag.stop) here = await sortHere($, c, { at, feed, flag, first })
     if (here !== 'unsupported') {
       // what was sent is there, PAUSE pressed meanwhile or not: it goes on to the goals
       if (here === 'ok') await feedDone($, feed, at)
@@ -2021,6 +2047,8 @@ async function connect($: Api, c: Ctx, feed: string, again = false) {
   if (r.ok) await set($, { addLeft: null })
   if (!r.ok && !/already connected/i.test(r.error)) { await syncFailed($, { at, feed, step: 'connect', error: r.error, tries: 1 }); return notHome($, first, r.error) }
   if (!keep) await hwai($, ['feed:goals', feed, ['ask', 'settle', 'edit'][i]!])
+  // it reads, but writing through it could not be set up (Signal's link to the phone)
+  if (r.data?.read_only) await set($, { error: `${String(r.data.read_only).replace(/\s*Then: hwai.*$/s, '')} To try again, choose its trust level under ⚙︎.` })
   void pull($, c, feed, at)
 }
 async function disconnect($: Api, c: Ctx, feed: string) {
@@ -3840,7 +3868,7 @@ function aboutBox($: Api, C: number, paneRows: number, close: () => unknown): Ro
   if (!fit || filmFailed()) return framed([[], ...ptext(fit ? 'The film could not be read. Update 3rdI, or install it again.' : 'This window is too small for the film. Make it bigger, or its text smaller.', inner, K.text), []])
   const w = fit[0], lead = sp((inner - w) >> 1)
   const picture: Row[] = film ? [[...lead, { t: '', raster: film }]] : Array.from({ length: fit[1] + underFilm(w) - 2 }, (_, y) => [...lead, ...airRow(0, y, w)])
-  const controls = film ? right([...btn('film-play', isPaused() ? 'Play' : 'Pause', false, () => toggle($)), ...sp(1), ...btn('film-restart', 'Restart', false, () => restart($))], g(film.time, K.dim), w - 2) : []
+  const controls = film ? right([...btn('film-play', isPaused() ? 'Play' : 'Pause', false, () => toggle($)), ...(isPaused() ? [...sp(1), ...btn('film-restart', 'Restart', false, () => restart($))] : [])], g(film.time, K.dim), w - 2) : []
   return framed([...picture, [], [...lead, ...sp(1), ...controls]])
 }
 /** a page, whole. ABOUT's film takes the place of all but its top row, in the middle of the pane */
@@ -4895,11 +4923,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     if (e.goal) return proposalBox(e.goal, w, '', false)
     if (e.change) return changeBox(e.change, w)
     const { line, ink } = lookOf(e.eyebrow, e.change), inner = w - 2, h = e.help!, wt = waitAt(h.key)
+    // a message an agent drafted for this step is read and sent right here
+    const node = wt?.y.nodes.find(n => n.number === wt.q.on), draft = node && node.truth !== 'proved' ? node.draft : undefined
     const small = [h.cost ?? '', h.needs ? `needs ${h.needs}` : ''].filter(Boolean).join(' · ')
-    const bs: Row = wt ? [...muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)), ...sp(1), ...stepChat('home-unblock', wt.y, wt.q)] : []
+    const bs: Row = wt ? [...muted('home-clear', 'Clear', () => clearStep($, wt.y.state, wt.q)), ...sp(1), ...stepChat('home-unblock', wt.y, wt.q), ...(draft ? [...sp(1), ...sendBtn($, c, wt.y.state, node!.key, draft)] : [])] : []
     const room = inner - width(bs) - e.eyebrow.length - 6
     return box([pbtns([...g(` ${e.eyebrow}`, ink, true), ...(small && room > 8 ? g(`  ${clip(small, room)}`, K.dark) : [])], bs, inner), [],
-      ...ptext(h.do, inner, K.bright, true), ...ptext(h.frees, inner, K.text), ...(wt && locked(wt.y) ? PAID : [])], w, line)
+      ...ptext(h.do, inner, K.bright, true), ...(draft ? [[], ...draftRows($, draft, inner, 6)] : ptext(h.frees, inner, K.text)), ...(wt && locked(wt.y) ? PAID : [])], w, line)
   }
   const goalAdder = (owner: string, gk: string) => async () => {
     const v = (DRAFT.get(gk) ?? '').trim(); if (!v) return false
@@ -5474,13 +5504,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         const discuss = () => unblock(x, x.waits.filter(w => w.on === p.number))
         // a message an agent drafted for it: who it goes to, what it says (read on this machine), and SEND
         if (p.draft && p.truth !== 'proved') {
-          const d = draftText($, p.draft)
-          const held = /^outbox:\/\/([^/]+)\//.exec(p.draft)?.[1]
-          rows.push([...sp(1), ...g('DRAFT', K.wait, true), ...g(typeof d === 'object' && 'to' in d && d.to ? `  to ${d.to}${d.subject ? `, "${d.subject}"` : ''}` : '', K.dim)])
-          const body = d === 'loading' ? 'Reading the draft…' : 'error' in d ? (held ? `Held on ${held}: its text is read there.` : d.error) : d.body
-          for (const l of body.split('\n').flatMap(l => wrap(l, IW - 4)).slice(0, 12)) rows.push([...sp(3), ...g(l, K.text)])
-          rows.push([])
-          rows.push(right([], [...g('Ready for you  ', K.wait), ...btn('send-draft', 'Send', false, () => sendDraft($, c, x.state, p.key, p.draft!), undefined, false, K.ink, K.wait), ...sp(2), ...agentBtn('discuss-draft', 'Chat', discuss), ...sp(1)], VW - 4))
+          rows.push(...draftRows($, p.draft, IW, 12), [])
+          rows.push(right([], [...g('Ready for you  ', K.wait), ...sendBtn($, c, x.state, p.key, p.draft), ...sp(2), ...agentBtn('discuss-draft', 'Chat', discuss), ...sp(1)], VW - 4))
         }
         else if (waits) {
           rows.push(right([], [...g(`Blocked on ${kind}  `, K.wait), ...unblockBtn('unblock-premise', discuss), ...sp(1)], VW - 4))  // the box's full inside: the button ends one cell from its line

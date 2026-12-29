@@ -49,11 +49,11 @@ test('it is the widest film its box and window can hold, never resized, in the m
     // no black behind it: its caption's cells leave the pane's ground as it is
     expect(cell0(p.cells).at(-1)).toBe(0x01000000)
     expect(rs.reduce((n, r) => n + rowH(r), 0)).toBeLessThanOrEqual(rows)
-    expect(text(rs)).toMatch(/ PAUSE   RESTART .*0:00 \/ 0:02/)
+    expect(text(rs)).toMatch(/ PAUSE .*0:00 \/ 0:02/)
     // an empty row between the picture and its controls, and nothing to scrub with
     const at = rs.findIndex((r: any[]) => r.some(x => x.raster))
     expect([rs[at + 1]!.map((x: any) => x.t).join('').replace(/[║ ]/g, ''), rs[at + 2]!.some((x: any) => x.k === 'film-play')]).toEqual(['', true])
-    expect(all(rs).filter(x => x.k?.startsWith('film-')).map(x => x.k)).toEqual(['film-play', 'film-restart'])
+    expect(all(rs).filter(x => x.k?.startsWith('film-')).map(x => x.k)).toEqual(['film-play'])
   }
   stop()
 })
@@ -82,7 +82,7 @@ test('it goes by the clock, over its end into its beginning; PAUSE holds it, RES
     // between two seconds the page is not redrawn; the same frame is not sent twice
     const d = w.drawn, n = w.blits.length; t += 10; await tick(); expect([w.drawn, w.blits.length]).toEqual([d, n])
     await press(rs, 'film-play'); t += 9000; await tick()
-    const held = await see(110, 48); expect([frameOf(picture(held).cells), text(held).includes(' PLAY '), text(held).includes('0:01 / 0:02')]).toEqual([5, true, true])
+    const held = await see(110, 48); expect([frameOf(picture(held).cells), text(held).includes(' PLAY   RESTART '), text(held).includes('0:01 / 0:02')]).toEqual([5, true, true])
     expect(frameOf(picture(await see(62, 48)).cells)).toBe(5)
     await press(held, 'film-play'); t += 1000; await see(110, 48); await tick(); expect(frameOf(w.blits.at(-1).cells)).toBe(1)          // 2.31 s: past the end
     await press(await see(110, 48), 'film-play'); await press(held, 'film-restart'); const again = await see(110, 48)
@@ -105,7 +105,7 @@ test('in a narrow box it is the vertical film: the widest that fits both ways, u
         const rs = await see(cols, 48), p = picture(rs)
         expect([free, cols, p?.w, p?.h, p && frameOf(p.cells)]).toEqual([free, cols, want, ROWS[want]! + (want < 46 ? 3 : 2), 5])
         expect(rs.reduce((n, r) => n + rowH(r), 0)).toBeLessThanOrEqual(48)
-        expect(text(rs)).toMatch(/ PAUSE   RESTART .*0:01 \/ 0:02/)
+        expect(text(rs)).toMatch(/ PAUSE .*0:01 \/ 0:02/)
         for (const f of w.read) expect(/film-(tall-)?(\d+)\.brl$/.exec(f)!.slice(1).map(Boolean)).toEqual([+/(\d+)\.brl/.exec(f)![1]! < 58, true])
       }
       t = 0

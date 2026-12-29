@@ -2,6 +2,18 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.26.3
+
+- **Send a drafted message from Home.** When a step waits on you to send something an agent wrote, its box shows who it goes to, the address it leaves from and the text, with SEND beside CHAT. A draft that serves no goal shows too.
+- **Large feeds finish.** A feed with more than one read can carry is read in parts, oldest first, each kept before the next begins.
+- **Signal connects even when writing cannot be set up.** It is then read only, and says why.
+- **SYNC on a feed that is switched off says so,** and offers ENABLE.
+- **LOG OUT says when a key in your shell keeps you signed in,** and which one.
+- **The guard on sending and trust stops only a command that would do it,** not text that mentions one, nor its help.
+- **ABOUT:** RESTART shows only while the film is paused.
+- Sign-up no longer guesses which names are taken: Headwaters says so when you create the account.
+- Needs hwai 0.3.42.
+
 ## 0.26.2
 
 - **Shared mail addresses start unticked.** When you connect Apple Mail and an account writes from several addresses, only its main one is ticked. The page says what a tick means: "Tick only the ones that are just you. What they send counts as your words." A second address of your own is one press away. Feeds already connected keep their choice.

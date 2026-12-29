@@ -197,3 +197,26 @@ test('a connector reader that failed, was killed or recorded nothing is a failed
     CONNECTOR_READS.clear()
   }
 })
+test('a feed with more than one answer can carry is read in parts, each sent before the next, until one comes back short', async () => {
+  let sent = 0
+  const x = world('fs_big', { feeds: [row('big')] }, { hw: (a: string[]) => {
+    if (a[0] !== 'feed:pull') return undefined
+    if (!a.includes('--plan')) { sent++; return done(1) }
+    const n = Number(a[a.indexOf('--limit') + 1])
+    if (!a.includes('--limit') || n > 1000) return 'The answer was too large to read (over 4 MB).'
+    return { ...plan(1), plan: `p${sent}`, items: sent < 2 ? n : 7 }
+  } })
+  await syncNow(x.$, c, 'big'); await settle(1500)
+  expect(x.w.calls.filter((y: string) => y.includes('--plan')).map((y: string) => /--limit (\d+)/.exec(y)?.[1] ?? 'all')).toEqual(['all', '4000', '1000', '1000', '1000'])
+  expect([uploads(x.w).length, x.feed('big').status]).toEqual([3, 'done'])
+})
+test('a feed in parts that gets no further stops, and does not read the same part for ever', async () => {
+  const x = world('fs_stuck', { feeds: [row('stuck')] }, { hw: (a: string[]) => a[0] !== 'feed:pull' ? undefined : !a.includes('--plan') ? done(1) : a.includes('--limit') ? { ...plan(1), items: 4000 } : 'The answer was too large to read (over 4 MB).' })
+  await syncNow(x.$, c, 'stuck'); await settle(1500)
+  expect(uploads(x.w).length).toBe(2)
+})
+test('a feed switched off elsewhere says so when SYNC is pressed, and nothing is sent', async () => {
+  const x = world('fs_off', { feeds: [row('cal')] }, { hw: (a: string[]) => a[0] === 'feed:status' ? { feeds: [{ feed: 'cal', last_pull: '2026-01-01T00:00:00Z', disabled: true }] } : a[0] === 'feed:pull' ? { feed: 'cal', ok: true, skipped: 'disabled' } : undefined })
+  await syncNow(x.$, c, 'cal'); await settle()
+  expect([x.feed('cal').status, !!x.feed('cal').failed, uploads(x.w).length]).toEqual(['disabled', false, 0])
+})
