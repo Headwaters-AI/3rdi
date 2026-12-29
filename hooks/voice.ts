@@ -2,7 +2,8 @@
 
 /** 3rdI's mark: its logo, and what stands before anything it says */
 export const MARK = '⢿⡷'
-/** something 3rdI says: its mark once, at the start (never before a label, a button or a goal's own name) */
+/** something 3rdI says among other things (under the map, in a box): its mark once, at the start. Never before a label, a
+ *  button or a goal's own name, nor a page's own heading: the logo over it already says who speaks */
 export const voice = (text: string): string => `${MARK} ${text}`
 
 /** a text cut at each mark, which is drawn its own way */

@@ -5189,7 +5189,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // on the way in there is no box: what is chosen from hangs at the top of the pane like a cloud, and it rains from it
   const COMFORT = 'Your comfort level matters to me.'
   const chooseBox = (title: string, rows: Row[], shut?: Row, ask = "Please choose one connection and we'll get started together."): Row[] => setupDone ? panel(C, addSize, rows, K.line, g(` ${title} `, K.bright, true), shut)
-    : [[], ...[g(voice(title), K.white, true), ...wrap(ask, panelW(C, addSize) - 3).map(l => g(l, K.text))].map((r): Row => [...sp(panelIn(addSize) + 2), ...r]), [], ...rows.map((r): Row => [...sp(panelIn(addSize) + 1), ...r])]
+    : [[], ...[g(title, K.white, true), ...wrap(ask, panelW(C, addSize) - 3).map(l => g(l, K.text))].map((r): Row => [...sp(panelIn(addSize) + 2), ...r]), [], ...rows.map((r): Row => [...sp(panelIn(addSize) + 1), ...r])]
   // a feed's page: its name, what it says, what there is to choose, and BACK and CONNECT under it all, always in the window.
   // Where they would be cut, what explains goes first: the feed's text, then the permissions' second lines, then the rest
   const feedPage = (o: { name: Row; about: Row[]; perms: (short: boolean) => Row[]; list?: Listed | null; listFirst?: boolean; bs: Row }, inner: number, frame: number): Row[] => {
