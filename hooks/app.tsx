@@ -231,23 +231,27 @@ async function keepJoined($: Api, now = false) {
   const sid = meState(await read($, app))
   if (sid) await keepFact($, JOINED, 'joined', sid, now)
 }
+/** what a plan opens, as JOIN names it to someone who just pressed it on a free account */
+const SECOND = 'Working on more than one goal'
+const FEATURE: Partial<Record<Eyebrow, string>> = { 'AWAKEN ~ME': 'Compiling ~me', 'UPDATE FACE': 'Updating a face', 'CREATE FACE': 'Creating a face', 'CREATE TEAM': 'Creating a team', 'EXPAND GOAL': 'Expanding a goal', 'DEFINE PURPOSE': 'Defining your purpose' }
 const workingOf = (a: App, state: string | null | undefined): string | null | undefined => !isFree(a) ? undefined : (state ? a.working?.[state] : null) ?? null
-// `accepted`: brought here by a proposal that needs a plan. Opened from the account page, closing it goes back to where the account page was opened
-async function goJoin($: Api, accepted = false) {
-  if (accepted) await keepJoined($, true).catch(() => undefined)
+// `tried`: brought here by a proposal that needs a plan, and what it was: the page says so. Opened from the account page, closing it goes back to where the account page was opened
+async function goJoin($: Api, tried?: string) {
+  if (tried) await keepJoined($, true).catch(() => undefined)
   const a = await read($, app)
-  await set($, { page: 'join', prev: a.page === 'join' || a.page === 'account' ? a.prev : a.page, join: { step: 'plans' }, error: null, topFilterOpen: false })
+  await set($, { page: 'join', prev: a.page === 'join' || a.page === 'account' ? a.prev : a.page, join: { step: 'plans', tried }, error: null, topFilterOpen: false })
 }
 /** a plan chosen: its payment page, then the poll watches for the payment */
 async function startPay($: Api, plan: PlanId) {
-  await set($, { join: { step: 'pay', plan, url: null }, error: null })
+  const tried = (await read($, app)).join?.tried
+  await set($, { join: { step: 'pay', plan, url: null, tried }, error: null })
   const r = await hwai($, ['account:activate', '--plan', plan], 60_000)
   if ((await read($, app)).join?.plan !== plan) return   // gone BACK meanwhile
   if (!r.ok) {
-    await set($, { join: { step: 'plans' }, error: r.error })
+    await set($, { join: { step: 'plans', tried }, error: r.error })
     return
   }
-  await set($, { join: { step: 'pay', plan, url: typeof r.data?.checkout_url === 'string' ? r.data.checkout_url : null } })
+  await set($, { join: { step: 'pay', plan, url: typeof r.data?.checkout_url === 'string' ? r.data.checkout_url : null, tried } })
 }
 /** the plan paid for is the one that counts. TEAM stands for either; another than the one chosen here is said so */
 export async function checkPaid($: Api, c: Ctx) {
@@ -4232,7 +4236,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const takeWord = (e: Eyebrow, ch: Change) => e === 'TASK' ? 'Spawn agent' : FACE_KIND.has(e) ? e : isTool(ch) ? 'Build' : 'Accept'
   // what needs a plan opens JOIN instead: the server would refuse it
   const costs = (e: Eyebrow, ch: Change) => needsPlan(e, ch.goal, workingOf(a, ch.state))
-  const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => { if (costs(e, ch)) return goJoin($, true); if (atHome) launchChange(`acc-${ch.id}`, ch, a.faces.flatMap(f => f.goals)); return changeAct($, c, ch, 'accept') }, undefined, false, l.on, l.line) }
+  const takeBtn = (key: string, e: Eyebrow, ch: Change): Row => { const l = lookOf(e, ch); return btn(key, takeWord(e, ch), false, () => { if (costs(e, ch)) return goJoin($, FEATURE[e] ?? SECOND); if (atHome) launchChange(`acc-${ch.id}`, ch, a.faces.flatMap(f => f.goals)); return changeAct($, c, ch, 'accept') }, undefined, false, l.on, l.line) }
   const PAID: Row[] = [[], g(' Requires paid plan.', K.dark)]
   // CHAT on a proposal writes the message. Once that is sent it reads CHATTING, and END CHAT under the pointer: that accepts and rejects
   // nothing, and leaves in the message box, not sent, the line that tells the agent it is over. On a step blocked on the
@@ -4255,13 +4259,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     return [{ t: '', reveals: [{ scope, w, rows: [over] }] }, ...btn(btnKey, word, false, end, 'End chat', true, fg, bg).map(x => ({ ...x, scope, lit: { fg, bg } }))]
   }
   // a step blocked on the person: its CHAT; a goal that needs a plan opens JOIN instead
-  const stepChat = (btnKey: string, y: GoalInfo, q: GoalInfo['waits'][number]): Row => locked(y) ? btn(btnKey, `${AGENT} Chat`, false, () => goJoin($, true), `Chat about ${q.what}`, false, K.ink, K.wait)
+  const stepChat = (btnKey: string, y: GoalInfo, q: GoalInfo['waits'][number]): Row => locked(y) ? btn(btnKey, `${AGENT} Chat`, false, () => goJoin($, SECOND), `Chat about ${q.what}`, false, K.ink, K.wait)
     : chatBtn(btnKey, { id: `step:${q.what}`, state: y.state, name: q.what, mark: `"${q.what}"`, text: unblockText(y, [q]), step: true })
   // what takes a proposal is quiet while it is discussed, and still works
   const quiet = (id: string, b: Row): Row => chatting(id) ? b.map(x => ({ ...x, fg: K.dim, bg: K.field })) : b
   // a goal's own steps: only the working goal's are free
   const locked = (y: GoalInfo) => needsPlan('TASK', y.key, workingOf(a, y.state))
-  const unblock = (y: GoalInfo, ws?: GoalInfo['waits']) => locked(y) ? goJoin($, true) : unblockDraft($, y, ws)
+  const unblock = (y: GoalInfo, ws?: GoalInfo['waits']) => locked(y) ? goJoin($, SECOND) : unblockDraft($, y, ws)
   const talk = (key: string, text: string): Row => agentBtn(key, 'Chat', async () => {
     const f = await fillChat($, { text, act: 'discuss' })
     if (!f.isFilled) $.ui.toast('Could not reach the chat box')
@@ -4814,7 +4818,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...ptext('MADE FROM', inner, K.dim, true),
       ...ptext(`${texts.length.toLocaleString('en-US')} text${texts.length === 1 ? '' : 's'} from your feeds${tok ? `, ${tok.toLocaleString('en-US')} tokens` : ''}. Only your own words, never what others wrote to you.`, inner, K.text), ...(free ? PAID : [])], w, K.face)
   }
-  const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => free ? goJoin($, true) : awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
+  const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => free ? goJoin($, FEATURE['AWAKEN ~ME']) : awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
   // the entry at the bottom of Home, whole: what it is, what it says, and the buttons that answer it
   const entryBox = (e: Entry, w: number): Row[] => {
     if (e.id === 'own:awaken') return awakenBox(w)
@@ -5418,7 +5422,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           const lt = x.later.find(w => w.on === p.number)
           if (lt) for (const l of wrap(`Waiting ${waitWords(lt)}`, IW - 4)) rows.push([...sp(1), ...g(l, K.dim)])
           const task = async () => {
-            if (locked(x)) return goJoin($, true)
+            if (locked(x)) return goJoin($, SECOND)
             const text = `Take premise ${p.number} "${p.key}" of the goal "${x.key}" (state ${x.state}): make it true.`
             const f = await fillChat($, { text, act: 'task' })
             if (!f.isFilled) $.ui.toast('Could not reach the chat box')
@@ -6012,7 +6016,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }
     if (j.step === 'pay' && p) return centered(mid(box([[], pbtns(g(` ${p.id.toUpperCase()}`, K.bright, true), g(`${p.price} ${p.per}`, K.dim), inner), [],
       ...ptext('Check out with Stripe, in your browser:', inner, K.text), ...(j.url ? whole(j.url) : [g(' Opening a payment page…', K.dim)]), [], g(' ◷ Waiting for your payment…', K.dim), [],
-      pbtns([], [...muted('pay-back', 'Back', async () => { await set($, { join: { step: 'plans' }, error: null }) }), ...(j.url ? [...sp(2), ...muted('pay-copy', 'Copy link', () => copyUrl($, j.url!)), ...sp(2), ...btn('pay-open', 'Open browser', true, () => openUrl($, j.url!), 'Open browser', false, K.ink, K.wait)] : [])], inner), []], bw, K.wait)),
+      pbtns([], [...muted('pay-back', 'Back', async () => { await set($, { join: { step: 'plans', tried: j.tried }, error: null }) }), ...(j.url ? [...sp(2), ...muted('pay-copy', 'Copy link', () => copyUrl($, j.url!)), ...sp(2), ...btn('pay-open', 'Open browser', true, () => openUrl($, j.url!), 'Open browser', false, K.ink, K.wait)] : [])], inner), []], bw, K.wait)),
       'Pay in your browser, and this page continues by itself.')
     if (j.step === 'link') {
       const link = (a.account as { chatLink?: ChatLink } | null)?.chatLink
@@ -6022,6 +6026,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         pbtns([], [...muted('link-skip', 'Skip', () => leaveJoin($, c)), ...sp(2), ...(link?.error ? btn('link-again', 'Try again', true, () => { void linkChatGPT($, c) }) : link?.url ? btn('link-open', 'Open browser', true, () => openUrl($, link.url), 'Open browser', false, K.ink, K.wait) : [])], inner), []], bw, K.wait)),
         'Bring your ChatGPT plan along, or link it later from your account.')
     }
+    // sent here by something they pressed: said first, so it is clear why they are not where they were
+    if (j.tried) out.push([], ...panel(C, 'screen', [[], ...ptext(`${j.tried} needs a plan.`, C - 6, K.bright, true), ...ptext('Choose one below, and it will be waiting for you on your map.', C - 6, K.text), []], K.wait))
     out.push([], [], [...sp(3), ...g('JOIN HEADWATERS', K.bright, true), ...sp(2), ...aboutBtn], [])
     for (const l of wrap('Your map, your feeds and one working goal are free, and stay free. Joining gives you:', C - 6)) out.push([...sp(3), ...g(l, K.text)])
     for (const [t, about] of GIVES) wrap(about, Math.max(20, C - 34)).forEach((l, i) => out.push(...(i ? [] : [[] as Row]), [...sp(5), ...g((i ? '' : t).padEnd(28), K.bright, true), ...g(l, K.dim)]))

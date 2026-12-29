@@ -123,7 +123,7 @@ export type App = {
   /** the account has never paid (absent until the account says) */
   free?: boolean | null
   /** JOIN: the plans, the payment page of the one chosen, then linking ChatGPT */
-  join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null; /** the plan the account is on once paid, whichever was chosen here */ got?: string } | null
+  join?: { step: 'plans' | 'pay' | 'link'; plan?: PlanId; url?: string | null; /** the plan the account is on once paid, whichever was chosen here */ got?: string; /** what they pressed that a plan opens, when that brought them here */ tried?: string } | null
   /** proposed goals rejected in this session; states where an agent has finished a task; ~me's own offer turned down */
   rejected?: number; begun?: string[]; awakenNo?: boolean
   /** states whose person accepted a proposal that needs a plan and was taken to JOIN; whose first goal was accepted in 3rdI */

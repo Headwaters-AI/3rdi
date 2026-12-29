@@ -8,6 +8,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - A mail account with one address shows it beside its name.
 - ADD FEED: press a feed's name to choose it. The buttons at the right are gone.
 - A feed that needs something first, like Telegram, says what on a page of its own, and CHAT has your agent set it up with you. A connector you are not signed in to has SIGN IN there. Once it is ready, the page goes on to the trust level.
+- Accepting something that needs a plan opens JOIN with a line that says so, and what it was.
 
 ## 0.25.2
 
