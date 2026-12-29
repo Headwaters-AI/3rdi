@@ -4,6 +4,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 ## 0.28.2
 
+- **ALL and NONE beside ACCOUNTS.** With many mail accounts, press NONE and tick the few you want. CONNECT waits until at least one is ticked.
 - **CONNECT is white,** like every other main button. Yellow is for what waits on you.
 
 ## 0.28.1
