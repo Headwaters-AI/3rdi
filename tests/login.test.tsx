@@ -142,7 +142,7 @@ test('sign up: the form asks for a username, an email and a password, and back r
   expect([await has('add-close'), await has('first-back')]).toEqual([false, true])
   await ui.press({ key: 'use-imessage' })
   expect(await ui.find({ type: 'Text', text: /Your comfort level matters/ })).toBeTruthy()
-  expect([await has('add-close'), await has('feed-back')]).toEqual([false, false])
+  expect([await has('add-close'), await has('feed-back')]).toEqual([false, true])          // and beside CONNECT, where it is seen
   await ui.press({ key: 'first-back' })
   expect(await ui.find({ type: 'Text', text: /BUILT BY HEADWATERS/ })).toBeTruthy()
   await ui.press({ key: 'first-back' })

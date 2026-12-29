@@ -5,7 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.27.0
 
 - **A film while your first feed is read: The third I,** with your own @name~me in it. When your goals are ready it says so and plays on: press SEE MY GOALS, or watch to the end. SKIP goes back to the map.
-- **Before CONNECT, a feed says what it reads and keeps:** the last 30 days, then what is new. Its description, which the list may cut, is there whole.
+- **Before CONNECT, a feed says what it reads and keeps:** the last 30 days, then what is new. Its description, which the list may cut, is there whole, and BACK stands beside CONNECT.
 - **On My Mac,** among your mail accounts, says what it is: mail saved only on this Mac.
 - **A first run says "Installing hwai…"** while it installs the CLI, and gives npm's own reason if that fails.
 

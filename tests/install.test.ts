@@ -41,6 +41,13 @@ test("a feed's description, cut in the list, is whole on the page after it", asy
   expect((await page(null)).includes('on this machine')).toBe(false)
   expect((await page('sessions')).includes('What you typed to Claude Code and Codex on this machine.')).toBe(true)
 })
+test('BACK stands beside CONNECT on the first feed too, and goes back to the list', async () => {
+  let a: any = { ...APP0, page: 'feeds', stage: 1, feedsLoaded: true, feeds: [{ feed: 'sessions', title: 'Agent sessions', blurb: 'x', status: 'new', mode: 'read', modes: ['read'] }], addPick: 'sessions', addTrust: 'some' }
+  const $: any = { state: { get: async () => ({ value: a, version: 1 }), set: async (_: any, v: any) => { a = v; return { isSet: true } } }, ui: { invalidate: () => undefined }, store: { get: async () => undefined, set: async () => ({}) } }
+  const row = ((await draw($, {} as any, 62, 'ada', 0, 48)) as any[][]).find(r => r.some(x => x.k === 'feed-connect'))!
+  expect(row.filter(x => x.k).map(x => x.k)).toEqual(['feed-back', 'feed-connect'])
+  await row.find(x => x.k === 'feed-back')!.on(); expect([a.addPick, a.page]).toEqual([null, 'feeds'])
+})
 test('On My Mac says what it is, and no other account does; it fits a narrow box', async () => {
   const mail = { feed: 'mail', title: 'Apple Mail', status: 'new', mode: 'read', modes: ['read'], accounts: [{ id: 'a@home.example', name: 'Home a@home.example', read: true }, { id: 'On My Mac', name: 'On My Mac', read: true }] }
   const a: any = { ...APP0, page: 'feeds', stage: 1, feedsLoaded: true, feeds: [mail], addPick: 'mail', addTrust: 'some' }

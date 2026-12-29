@@ -5022,13 +5022,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       return panel(C, addSize, [[], [...sp(1), ...g(need.title.toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)], [],
         ...ptext(con ? `${need.title} needs you to sign in first.` : `${need.title} needs setting up first.`, inner, K.text, true), ...ptext(need.about, inner, K.dim), [],
         ...ptext(con ? `SIGN IN lists your connectors in the chat: choose ${need.title} and approve it in your browser.` : 'Your agent sets it up with you, one step at a time.', inner, K.text), [],
-        pbtns([], [...(first ? [] : [...muted('feed-back', 'Back', again), ...sp(2)]), ...(con ? btn('feed-signin', 'Sign in', true, async () => { await $.command.run({ command: 'mcp' }) }, 'Sign in', false, K.ink, K.wait)
+        pbtns([], [...muted('feed-back', 'Back', again), ...sp(2), ...(con ? btn('feed-signin', 'Sign in', true, async () => { await $.command.run({ command: 'mcp' }) }, 'Sign in', false, K.ink, K.wait)
           : agentBtn('feed-setup', 'Chat', () => fillChat($, { text: `Help me set up the ${need.title} feed on this machine. hwai says: ${need.problem} Follow the Headwaters skill's references/feeds.md (Setting a feed up).` })))], inner), []],
         K.line, title, shut)
     }
     if (con || own) {
       const id = a.addPick!, ours = con && a.feeds.find(f => f.feed === TAKES_OVER[con.server] && f.status !== 'new' && f.status !== 'skipped')
-      const back = async () => { await set($, { addPick: null, addTrust: null }) }
+      const back = async () => { if (!a.busy) await set($, { addPick: null, addTrust: null }) }
       const kind = con ? (MAIL.test(id) ? 'send' : 'read') : (own!.modes ?? []).length > 1 ? 'send' : 'read'
       // one stays: nothing is read before CONNECT
       const left = leftOut(a, own), accts = own?.accounts?.map(x => ({ ...x, read: !left.includes(x.id) }))
@@ -5041,7 +5041,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         ...(own?.blurb ? ptext(whole(own.blurb), inner, K.dim) : []),
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : [[], ...ptext(readsWhat(id), inner, K.text)]), [],
         [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), ...accountLines(`new-${id}`, accts, inner, tick), [],
-        pbtns([], [...(first ? [] : [...muted('feed-back', 'Back', back), ...sp(2)]), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
+        pbtns([], [...muted('feed-back', 'Back', back), ...sp(2), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
         K.line, title, shut)
     }
     const q = (a.addFilter ?? '').trim().toLowerCase(), hit = (t: string) => !q || t.toLowerCase().includes(q)
