@@ -28,8 +28,6 @@ const BREATH = [3.4, 4.9]; // it breathes, once every 1.5 while it stays
 const SUNK = 7.8; // its upper edge starts to be the ground
 const WORDS = 6; // how long each of the longer words stays
 const FADE = 0.5; // words come, and go
-export const BUTTON = 0.9; // after "Deploy me", the button
-const DRYING = 4; // the rain thins out, once ready
 const DART = 1.7; // a colour in the ground
 const SWAY = 5.5; // there and back
 
@@ -46,8 +44,6 @@ const LONGER = [
   "I am understanding you better",
   "I am preparing more specialized intelligence for you",
 ];
-const DEPLOY = "Deploy me when you are ready.";
-export const READY = "  I AM READY  ";
 
 // ---- What the sync says, which is 3rdI's to give ----
 
@@ -249,8 +245,6 @@ export interface Frame {
   inks: Uint32Array;
   grounds: Uint32Array;
   bold: Uint8Array;
-  /** Where the button is, once it can be pressed. */
-  button: { row: number; col: number; cols: number } | null;
 }
 
 export function draw(now: number, cols: number, rows: number, sync: Sync = PREVIEW): Frame {
@@ -258,7 +252,6 @@ export function draw(now: number, cols: number, rows: number, sync: Sync = PREVI
   const w = cols * 2, h = rows * 4, mid = w / 2;
   // The garden at its tallest leaves room above it for the words and the feed.
   const S = Math.min(Math.min(cols / 94, rows / 50) ** 0.85, Math.max(0.2, (h * 0.87 - 32) / 124));
-  const ready = Math.max(AT.wait, sync.done - HOLD);
 
   // The sky first. It drifts a dot at a time, each column at its own moment.
   const known = keep(cols, rows, S);
@@ -329,7 +322,7 @@ export function draw(now: number, cols: number, rows: number, sync: Sync = PREVI
   // ---- The rain, and the colours it sends through the ground ----
 
   /** How hard it rains: drops in the air for each column. */
-  const hard = (at: number) => along(at, [[5.6, 0], [7, 0.35], [9, 1], [10.5, 1.5], [15, 1.4], [21, 1.1], [34, 0.9]]) * (1 - ease(at, ready, ready + DRYING));
+  const hard = (at: number) => along(at, [[5.6, 0], [7, 0.35], [9, 1], [10.5, 1.5], [15, 1.4], [21, 1.1], [34, 0.9]]);
   const darts: { x: number; y: number; long: number; tilt: number; ink: number; age: number }[] = [];
   const most = Math.ceil(cols * 1.5);
   for (let i = 0; i < most; i++) {
@@ -485,15 +478,13 @@ export function draw(now: number, cols: number, rows: number, sync: Sync = PREVI
   // ---- Where the ground speaks ----
 
   let since = -1, until = t + 60, text = "";
-  if (t >= ready) (since = ready), (text = DEPLOY);
-  else if (t >= AT.wait) {
+  if (t >= AT.wait) {
     const n = Math.floor((t - AT.wait) / WORDS);
     since = AT.wait + n * WORDS;
-    until = Math.min(ready, since + WORDS);
+    until = since + WORDS;
     text = LONGER[n % LONGER.length];
   } else SAID.forEach(([at, words], i) => t >= at && ((since = at), (until = SAID[i + 1]?.[0] ?? AT.wait), (text = words)));
   const shown = text ? ease(t, since + 0.15, since + 0.15 + FADE) * (1 - ease(t, until - FADE, until - 0.05)) : 0;
-  const pressed = t >= ready ? ease(t, ready + BUTTON, ready + BUTTON + FADE) : 0;
   const lines = [""];
   for (const word of text.split(" ")) {
     const last = lines[lines.length - 1];
@@ -501,7 +492,7 @@ export function draw(now: number, cols: number, rows: number, sync: Sync = PREVI
     else lines[lines.length - 1] = last ? `${last} ${word}` : word;
   }
   // In the middle of the ground, as low as it is when these words go: they stay where they are.
-  const tall = lines.length + (t >= ready ? 2 : 0), first = Math.ceil(groundTop(Math.min(until, AT.wait)) / 4) + 1;
+  const tall = lines.length, first = Math.ceil(groundTop(Math.min(until, AT.wait)) / 4) + 1;
   const row = Math.min(rows - tall - 1, Math.max(first, Math.round((first + rows - tall) / 2)));
   /** The ground parts round a line of words, and closes after it. */
   const part = (at: number, long: number, open: number) => {
@@ -514,11 +505,10 @@ export function draw(now: number, cols: number, rows: number, sync: Sync = PREVI
     }
   };
   if (shown > 0.02) lines.forEach((line, i) => part(row + i, line.length, shown));
-  if (pressed > 0.02) part(row + lines.length + 1, READY.length, pressed);
 
   // ---- To cells ----
 
-  const frame: Frame = { cols, rows, chars: known.chars.slice(), inks: known.inks.slice(), grounds: new Uint32Array(cols * rows).fill(BG), bold: new Uint8Array(cols * rows), button: null };
+  const frame: Frame = { cols, rows, chars: known.chars.slice(), inks: known.inks.slice(), grounds: new Uint32Array(cols * rows).fill(BG), bold: new Uint8Array(cols * rows) };
   for (let row = 0, at = 0; row < rows; row++) for (let col = 0; col < cols; col++, at++) if (touched[at]) cell(on, ink, layer, w, row, col, frame.chars, frame.inks, at);
 
   // ---- The words ----
@@ -544,10 +534,6 @@ export function draw(now: number, cols: number, rows: number, sync: Sync = PREVI
     if (seen > 0.02) say(NAME, Math.min(rows - 2, Math.ceil((rest + 0.6 * 1.13 * small) / 4) + 1), blend(BG, WHITE, seen));
   }
   if (shown > 0.02) lines.forEach((line, i) => say(line, row + i, blend(BG, WHITE, shown)));
-  if (pressed > 0.02) {
-    const col = say(READY, row + lines.length + 1, BG, blend(BG, LIME, pressed));
-    frame.button = { row: row + lines.length + 1, col, cols: READY.length };
-  }
 
   // ---- The feed's own line ----
 

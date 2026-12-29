@@ -6,6 +6,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 - **Any number of mail accounts fits the window.** They stand in columns when one is not enough, then in pages, and an account keeps its addresses under it. The same in a feed's settings.
 - **BACK and CONNECT come last,** under everything there is to choose, for every feed. In a short window the explanations are shortened first, so both are always in sight.
+- **The first sync goes straight to your goals.** The moment it is done the scene turns into the clouds behind your map, and the goals are there: nothing to press, nothing to sit through.
 
 ## 0.27.9
 

@@ -177,7 +177,7 @@ test('the first goals: all of them at once, each whole, under one line, until ea
   const NAMES = ['The bakery on Elm Street is thriving', 'I am strong and rested', 'The garden feeds us']
   const first = (accepted: number, stateId: string | null = null) => at({ next: {}, changes: {}, feeds: [feed('Gmail')], faces: [{ ...face([]), stateId, goals: goalsOf('fs_h', NAMES.map((k, i) =>
     P(i < accepted ? `${i + 1}` : null, k, { role: 'goal', status: i < accepted ? 'stated' : 'proposed', description: `Why ${i}.` })) as any) }] })
-  const say = ['I found three goals in Gmail. Edit to align or ✕ to dismiss.', 'Address the remaining goals to advance to the next step.', 'Address the remaining goal to advance to the next step.']
+  const say = ['I found three goals in Gmail. Edit to align them or ✕ to dismiss.', 'Address the remaining goals to advance to the next step.', 'Address the remaining goal to advance to the next step.']
   const boxes = (p: string) => p.split('CREATE GOAL').length - 1
   for (const [accepted, left] of [[0, 3], [1, 2], [2, 1]] as const) {
     const p = await page(first(accepted)), ks = spans(await rowsOf(first(accepted))).map(x => x.k)
