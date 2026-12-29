@@ -5214,7 +5214,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         about: ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dark),
         list: { id: 'goals-new-github', head: [...sp(1), ...g('FOR THE GOAL', K.dark, true)], note: [], groups: w => goalGroups('new-github', gh.goal ?? null, w, x => setGithub($, { goal: x })) }, listFirst: true,
         perms: short => trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }, short),
-        bs: a.busy ? g(`◷ ${a.busy}`, K.dim) : [...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c), 'Connect', false, K.ink, K.wait)] }, inner, tallOf(chooseBox(COMFORT, [], undefined, GH_SAYS))))
+        bs: a.busy ? g(`◷ ${a.busy}`, K.dim) : [...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))] }, inner, tallOf(chooseBox(COMFORT, [], undefined, GH_SAYS))))
     } else {
       const q = (a.addFilter ?? '').trim(), on = new Set(a.feeds.filter(f => f.status !== 'new').map(f => f.feed.toLowerCase()))
       const found = (gh.repos ?? []).filter(r => !on.has(`github:${r.repo}`.toLowerCase()) && r.repo.toLowerCase().includes(q.toLowerCase()))
@@ -5270,7 +5270,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         ...(own?.blurb ? ptext(whole(own.blurb), inner, K.dark) : []),
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : [[], ...ptext(readsWhat(id), inner, K.dark)])],
         perms: short => trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }, short),
-        bs: [...muted('feed-back', 'Back', back), ...sp(2), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)] }, inner, tallOf(chooseBox(named, [], shut, says))), shut, says)
+        bs: [...muted('feed-back', 'Back', back), ...sp(2), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id))] }, inner, tallOf(chooseBox(named, [], shut, says))), shut, says)
     }
     const q = (a.addFilter ?? '').trim().toLowerCase(), hit = (t: string) => !q || t.toLowerCase().includes(q)
     // a row: the name, which is the button, and what it reads; one connected has a ✓ and nothing to press
