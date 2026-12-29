@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.27.10
+
+- **Any number of mail accounts fits the window.** They stand in columns when one is not enough, then in pages, and an account keeps its addresses under it. The same in a feed's settings.
+- **BACK and CONNECT come last,** under everything there is to choose, for every feed. In a short window the explanations are shortened first, so both are always in sight.
+
 ## 0.27.9
 
 - **3rdI keeps a face's speciality the same as its purpose.** The server no longer does it, so outside 3rdI a speciality is yours to set. "You are a baker" and "Ada is a baker" both read "A baker" on the card.

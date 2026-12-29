@@ -138,3 +138,37 @@ test('the search field comes before every button on the page, placed on its own 
     expect(out.slice(0, field + 400)).toContain(`"top":${y}`)
   }
 })
+
+const boxes = (n: number) => [...Array.from({ length: n }, (_, i) => ({ id: `a${i}`, name: `box${i}@bakery${i % 7}.example`, read: true })),
+  { id: 'w', name: 'work@elm.example', read: true }, ...['work', 'ada', 'orders', 'help'].map((x, i) => ({ id: `w/${x}`, name: `${x}@elm.example`, in: 'w', read: true, main: !i })), { id: 'mac', name: 'On My Mac', read: true }]
+test('however many accounts a feed has, they fit the window in columns, then pages, each on exactly one; BACK and CONNECT come after them', async () => {
+  const mail = { feed: 'mail', title: 'Apple Mail', blurb: 'mail on this Mac', status: 'new', mode: 'read', modes: ['read', 'drafts', 'full'] }
+  for (const n of [2, 14, 34, 90]) for (const [cols, tall] of [[60, 24], [74, 41], [100, 50], [140, 60]] as const) {
+    const accounts = boxes(n), s = stand({ feeds: [{ ...mail, accounts }], addPick: 'mail', addTrust: 'some' }), seen: string[] = [], heights = new Set<number>()
+    for (let k = 0; k < 60; k++) {
+      const rows = await s.rows(cols, tall), go = rows.findIndex(r => r.some(x => x.k === 'feed-connect')), at = rows.map((r, y) => r.some(x => /^acct-/.test(x.k ?? '')) ? y : -1)
+      expect([n, cols, tall, go > Math.max(...at), go < tall, rows[go]!.some(x => x.k === 'feed-back'), rows.length <= tall]).toEqual([n, cols, tall, true, true, true, true])
+      expect(Math.max(...rows.map(r => [...s.text(r)].length))).toBeLessThanOrEqual(cols)
+      heights.add(go); seen.push(...rows.flat().map(x => x.k ?? '').filter(x => x.startsWith('acct-')))
+      if (!rows.flat().some(x => x.k === 'accts-new-mail-next-end')) break
+      await s.press('accts-new-mail-next-end', cols, tall)
+    }
+    // each once, and CONNECT stays where it is from page to page
+    expect([n, cols, tall, seen.length, new Set(seen).size, heights.size]).toEqual([n, cols, tall, accounts.length, accounts.length, 1])
+  }
+})
+test('a few accounts stay in one column with all that is said; an account keeps its addresses under it', async () => {
+  const mail = { feed: 'mail', title: 'Apple Mail', blurb: 'mail on this Mac', status: 'new', mode: 'read', modes: ['read', 'drafts', 'full'] }
+  const few = stand({ feeds: [{ ...mail, accounts: boxes(1) }], addPick: 'mail', addTrust: 'some' }), rows = await few.rows(100, 50)
+  expect([rows.every(r => r.filter(x => /^acct-/.test(x.k ?? '')).length < 2), rows.map(few.text).join('').includes('30 days')]).toEqual([true, true])
+  const many = stand({ feeds: [{ ...mail, accounts: boxes(20) }], addPick: 'mail', addTrust: 'some' }), l = await many.rows(100, 44), x = (k: string) => { for (const [y, r] of l.entries()) { let at = 0; for (const z of r) { if (z.k === `acct-new-mail-${k}`) return { y, at }; at += [...(z.t ?? '')].length } } return null }
+  const w = x('w')!, under = ['w/work', 'w/ada', 'w/orders', 'w/help'].map(k => x(k)!)
+  expect(under.map(u => [u.y - w.y, u.at - w.at])).toEqual([[1, 4], [2, 4], [3, 4], [4, 4]])
+})
+test('in a short window each permission is one line', async () => {
+  const s = stand({ feeds: [{ feed: 'mail', title: 'Apple Mail', blurb: 'mail on this Mac', status: 'new', mode: 'read', modes: ['read', 'drafts', 'full'], accounts: boxes(30) }], addPick: 'mail', addTrust: 'some' })
+  for (const cols of [60, 74, 80, 100]) {
+    const rows = await s.rows(cols, 24), y = ['none', 'some', 'full'].map(t => rows.findIndex(r => r.some(x => x.k === `trust-new-mail-${t}`)))
+    expect([cols, y[1]! - y[0]!, y[2]! - y[1]!, s.text(rows[y[2]! + 1]!).trim()]).toEqual([cols, 1, 1, 'ACCOUNTS'])
+  }
+})
