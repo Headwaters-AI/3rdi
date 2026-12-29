@@ -8,6 +8,8 @@ export const GROUND = 3                                // the rows they stand on
 const MOST = 19, STEP_MS = 380
 export const GROWN_MS = 2 * STEP_MS, GONE_MS = 1900   // from a sprout to a bud, and from its answer until it is gone
 const FADED = '#60676a'
+/** a colour as bright as it can stand out from the ground, still itself */
+export const vivid = (c: string): string => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), k = 250 / Math.max(...v, 1); return k <= 1 ? c : mix(c, `#${v.map(x => Math.round(x * k).toString(16).padStart(2, '0')).join('')}`, 0.75) }
 /** a proposal that waits: its lasting id, its box's colour, and what accepting it sets off, shown in the bloom */
 export type Plant = { id: string; color: string; mark: string }
 export type Bed = Plant & { look?: string; slot: number; born: number; open: boolean; left?: number }
@@ -44,6 +46,7 @@ export const KINDS = [
 const none = (n: number) => Array.from({ length: n }, () => '......')
 const both = (dots: readonly string[]) => [art(dots), art(dots, true)] as const
 const BUDS = KINDS.map((k, i) => both([...k.bud, ...STEMS[i]!])), BLOOMS = KINDS.map(k => both(k.bloom))
+const STALKS = STEMS.map(s => [both(s.slice(0, 4)), both(s.slice(2, 6))] as const)
 const SPROUT = both([...none(8), '.#..#.', '.##.#.', '..##..', '...#..'])
 const STALK = both([...none(4), '..##..', '..##..', '...#..', '...#..', '.#.#..', '.###..', '...#..', '...#..'])
 const DROOP = both([...none(2), '...#..', '..#.#.', '..#..#', '..#.##', '..#.##', '.##...', '..#...', '..#...', '..#...', '..#...'])
@@ -120,8 +123,14 @@ export function stir(now: number, w: number, color: string): { row: number; x: n
   }
   return out
 }
+/** the cells right beside a flower's own: no cloud is drawn there, so it stands out */
+export const cleared = (ps: readonly Petal[]): { row: number; x: number }[] => {
+  const own = new Set(ps.map(p => `${p.row}:${p.x}`))
+  return ps.flatMap(p => [p.x - 1, p.x + 1].map(x => ({ row: p.row, x }))).filter(q => !own.has(`${q.row}:${q.x}`))
+}
 /** the cells of one flower that stands at x, as it is now */
-export const cellsOf = (b: Bed, x: number, now: number): Petal[] => {
+export const cellsOf = (bed: Bed, x: number, now: number): Petal[] => {
+  const b = { ...bed, color: vivid(bed.color) }
   const { kind, flip } = kindOf(b.look ?? b.id), there = b.left === undefined
   const draw = (a: readonly [Art, Art], wide: number, color: string): Petal[] => [...a[flip]!].map(([at, ch]) => { const [row, col] = at.split(',').map(Number); return { row: row!, x: x - (wide >> 1) + col!, ch, color, id: b.id, there } })
   if (!there) {
@@ -131,4 +140,13 @@ export const cellsOf = (b: Bed, x: number, now: number): Petal[] => {
   if (b.open) return [...draw(BLOOMS[kind]!, 5, b.color), { row: 1, x, ch: b.mark, color: '#eef1f2', bold: true, id: b.id, there }]
   const age = now - b.born
   return age < 0 ? [] : draw(age < STEP_MS ? SPROUT : age < 2 * STEP_MS ? STALK : BUDS[kind]!, 3, b.color)
+}
+/** the same flower on a longer stem, `up` rows more of it: it is that tall once grown, and falls to the ground as any other */
+export const tallCells = (bed: Bed, x: number, now: number, up: number): Petal[] => {
+  const ps = cellsOf(bed, x, now), age = now - bed.born, t = bed.left === undefined ? 0 : (now - bed.left) / GONE_MS
+  const by = !ps.length || age < STEP_MS || t >= 0.66 ? 0 : age < GROWN_MS ? Math.min(1, up) : up
+  if (!by) return ps
+  const { kind, flip } = kindOf(bed.look ?? bed.id), color = bed.left === undefined || t < 0.42 ? vivid(bed.color) : mix(vivid(bed.color), FADED, 0.8)
+  const stem = Array.from({ length: by }, (_, i) => [...STALKS[kind]![i % 2]![flip]!].map(([at, ch]): Petal => ({ row: GROUND - by + i, x: x - 1 + Number(at.split(',')[1]), ch, color, id: bed.id, there: bed.left === undefined })))
+  return [...ps.map(p => ({ ...p, row: p.row - by })), ...stem.flat()]
 }

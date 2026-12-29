@@ -8,14 +8,14 @@ const PANE = {
   props: { title: '3rdi', isFocused: true, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
 } as const
 
-test('the first screen shows a grown map, the three lines and two buttons', async ($, on) => {
+test('the first screen shows a grown map, the tagline and two buttons', async ($, on) => {
   on('command.register', () => ({ value: { command: '3rdi' } }))
   on('ui.toast', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    for (const t of [/Give your agents/, /causal reasoning, taste, judgment\./, /You set the goals\./, /LOGIN/, /SIGN UP/])
+    for (const t of [/Align your agent to your own/, /reason, taste, and judgment\./, /LOGIN/, /SIGN UP/])
       expect(await ui.find({ type: 'Text', text: t })).toBeTruthy()
   }
 })
@@ -90,10 +90,10 @@ test('sign up: the form asks for a username, an email and a password, and back r
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'signup' })
-  expect(await ui.find({ type: 'Text', text: /3rdI reads the feeds/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Have an account\?/ })).toBeTruthy()
   // pressing the dim button does nothing; a wrong field, once entered, says why
   await ui.press({ key: 'create' })
-  expect(await ui.find({ type: 'Text', text: /3rdI reads the feeds/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Have an account\?/ })).toBeTruthy()
   await ui.input({ key: 'username', text: 'ab' })
   expect(await ui.find({ type: 'Text', text: /^3-32 of a-z/ })).toBeTruthy()
   await ui.input({ key: 'username.1', text: 'ada' })
@@ -113,10 +113,10 @@ test('sign up: the form asks for a username, an email and a password, and back r
   // (the account is slow to say which page is next: the box waits, saying so)
   await made
   for (let i = 0; i < 20; i++) await Promise.resolve()
-  expect(await ui.find({ type: 'Text', text: /3rdI reads the feeds/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Have an account\?/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /Loading|HOME/ })).toBeFalsy()
   answer()
-  expect(await until(/Tell them who/)).toBeTruthy()
+  expect(await until(/Your name/)).toBeTruthy()
   expect(calls.some(c => c[1] === 'account:activate')).toBe(false)
   // NEXT is dim and cannot be pressed until every answer is in
   expect(await ui.find({ type: 'Button', key: 'about-continue' } as never)).toBeFalsy()
@@ -130,12 +130,12 @@ test('sign up: the form asks for a username, an email and a password, and back r
   await ui.input({ key: await keyOf('age'), text: '34' })
   await ui.input({ key: await keyOf('gender'), text: 'Woman' })
   const lit = async () => (await ui.findAll({ type: 'Text', text: / NEXT / } as never)).some(x => (x.props as { color?: string }).color === '#c8ff37')
-  for (let i = 0; i < 20 && !await lit(); i++) await ui.find({ type: 'Text', text: /Tell them who/ })
+  for (let i = 0; i < 20 && !await lit(); i++) await ui.find({ type: 'Text', text: /Your name/ })
   expect(await lit()).toBe(true)
   await ui.press({ key: 'about-continue' })
   expect(calls.some(c => c[1] === 'face:edit' && c[2] === 'me' && c.includes('Ada Ruiz') && c.includes('age=34'))).toBe(true)
   // one feed to start with; one this machine cannot read offers to be set up
-  expect(await until(/BUILT BY HEADWATERS/)).toBeTruthy()
+  expect(await until(/Custom local feeds/)).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'use-imessage' } as never)).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'use-sessions' } as never)).toBeTruthy()
   // no ✕: BACK, beside HOME, goes from a feed to the list, and from the list to who you are
@@ -145,19 +145,19 @@ test('sign up: the form asks for a username, an email and a password, and back r
   expect(await ui.find({ type: 'Text', text: /Your comfort level matters/ })).toBeTruthy()
   expect([await has('add-close'), await has('feed-back')]).toEqual([false, true])          // and beside CONNECT, where it is seen
   await ui.press({ key: 'first-back' })
-  expect(await ui.find({ type: 'Text', text: /BUILT BY HEADWATERS/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Custom local feeds/ })).toBeTruthy()
   await ui.press({ key: 'first-back' })
-  expect(await ui.find({ type: 'Text', text: /Tell them who/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Your name/ })).toBeTruthy()
   expect(await ui.find({ type: 'Input', key: await keyOf('name'), text: 'Ada Ruiz' } as never)).toBeTruthy()
   await ui.press({ key: 'about-continue' })
-  expect(await until(/BUILT BY HEADWATERS/)).toBeTruthy()
+  expect(await until(/Custom local feeds/)).toBeTruthy()
   // no JOIN before the first goal is on the map
   expect(await has('join')).toBe(false)
   // My Account opens, to log out or see to a card; nothing on it leads past the first feed and the first goal
   await ui.press({ key: 'account' })
   expect([await has('logout'), await has('change-plan'), await has('setup-chat')]).toEqual([true, false, false])
   await ui.press({ key: 'close-account' })
-  expect(await ui.find({ type: 'Text', text: /BUILT BY HEADWATERS/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Custom local feeds/ })).toBeTruthy()
   // a feed chosen: its trust, then Home, where it is read
   await ui.press({ key: 'use-imessage' })
   expect(await ui.find({ type: 'Text', text: /Your comfort level matters/ })).toBeTruthy()
@@ -173,9 +173,9 @@ test('sign up: the form asks for a username, an email and a password, and back r
   expect(await ui.find({ type: 'Text', text: /signs you out of Headwaters/ })).toBeFalsy()
   await ui.press({ key: 'logout' })
   await ui.press({ key: 'lo-go' })
-  expect(await ui.find({ type: 'Text', text: /Give your agents/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Align your agent to your own/ })).toBeTruthy()
   await ui.press({ key: 'signup' })
-  expect(await ui.find({ type: 'Text', text: /3rdI reads the feeds/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Have an account\?/ })).toBeTruthy()
 })
 
 test('the field checks', () => {
@@ -213,9 +213,9 @@ test('a wrong field keeps its text, and Enter on an emptied submit never erases 
   expect(await ui.find({ type: 'Text', text: /email does not look right/ })).toBeFalsy()
   // the ✕ leaves for the first screen, and what was typed goes
   await ui.press({ key: 'close-signup' })
-  expect(await ui.find({ type: 'Text', text: /3rdI reads the feeds/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /Have an account\?/ })).toBeFalsy()
   await ui.press({ key: 'signup' })
-  expect(await ui.find({ type: 'Text', text: /3rdI reads the feeds/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Have an account\?/ })).toBeTruthy()
   expect(await ui.find({ type: 'Input', text: 'ada@example.com' } as never)).toBeFalsy()
 })
 

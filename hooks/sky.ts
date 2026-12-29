@@ -50,5 +50,30 @@ export const air = (x: number, y: number, n: number, quiet = false): Air[] => {
   }
   return out
 }
+// how many of its dots the sky keeps in each of a map's lowest rows, where the flowers stand: it thins out to the ground
+const KEEPS = [0.55, 0.28, 0.1]
+/** sky at column x of row y, as it is `down` rows into the ground (0, the first of them); above the ground, all of it */
+export const thin = (text: string, x: number, y: number, down: number): string => down < 0 ? text : [...text].map((ch, i) => {
+  const was = ch.codePointAt(0)! - 0x2800, keep = KEEPS[Math.min(down, KEEPS.length - 1)]!
+  if (was <= 0 || was > 255) return ch
+  let bits = 0
+  for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 2; dx++) if (was & BIT[dy]![dx]! && hash((x + i) * 2 + dx, y * 4 + dy, 9) < keep) bits |= BIT[dy]![dx]!
+  return bits ? String.fromCodePoint(0x2800 + bits) : ' '
+}).join('')
+const UNDER = ['#8a9ba3', '#71828a', '#5a6a72']
+/** the underside of a cloud `w` wide: three rows, thick at the top, hanging lower here than there */
+export const underside = (w: number): Air[][] => Array.from({ length: 3 }, (_, r) => {
+  const out: Air[] = []
+  for (let c = 0; c < w; c++) {
+    let bits = 0
+    for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 2; dx++) {
+      const x = c * 2 + dx, y = r * 4 + dy, low = 1 + 12 * Math.max(0, Math.min(1, (0.7 * noise(x / 15, 3, 7) + 0.3 * noise(x / 5, 5, 8) - 0.2) / 0.55))
+      if (y < low && hash(x, y, 11) < 1 - 0.6 * (y / low) ** 2) bits |= BIT[dy]![dx]!
+    }
+    const color = UNDER[r]!, ch = bits ? String.fromCodePoint(0x2800 + bits) : ' ', last = out[out.length - 1]
+    if (last) last.text += ch; else out.push({ text: ch, color })
+  }
+  return out
+})
 /** is a cell of a drawing open sky? Not when it is inside a goal, however empty it looks */
 export const isAir = (z: { text: string; bg?: string; void?: boolean; sprite?: unknown }): boolean => !z.void && !z.bg && !z.sprite && z.text.trim() === ''

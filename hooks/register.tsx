@@ -165,8 +165,8 @@ export async function connectorGuard($: Api, e: unknown): Promise<{ deny: string
   const all = await $.agent.list().catch(() => null)
   if (all && all.find(x => x.id === by)?.spawnedBy !== '3rdi') return null
   return { deny: trust === 'none'
-    ? `The person trusts agents only to read ${m[1]} (TRUST NONE): propose what you would do, as a premise blocked on them.`
-    : `The person trusts agents with ${m[1]} for drafts only (TRUST SOME): write a draft and leave it for them to send.` }
+    ? `The person trusts agents only to read ${m[1]} (PERMISSIONS: MANUAL): propose what you would do, as a premise blocked on them.`
+    : `The person trusts agents with ${m[1]} for drafts only (PERMISSIONS: EDIT): write a draft and leave it for them to send.` }
 }
 // the tool of the 3rdi-setup skill: what is left to set up, and a place in 3rdI opened for the person. Only for the
 // agent they are talking to: one at work elsewhere never moves their page
@@ -256,8 +256,8 @@ export const register: Register = on => {
     if (!e.agentId && !('deny' in r && r.deny) && /\bhwai\b/.test(cmd)) void doneInChat($, ctxOf(), cmd, r).catch(() => undefined)
     return r
   })
-  // a connector used as a feed (#2578): its trust bounds what an agent may do through it. NONE: only read;
-  // SOME: also write drafts; FULL: also send and change. The connector's own permissions stay the hard limit;
+  // a connector used as a feed (#2578): its trust bounds what an agent may do through it. MANUAL: only read;
+  // EDIT: also write drafts; AUTO: also send and change. The connector's own permissions stay the hard limit;
   // a connector not used as a feed is the person's own business, never held here
   on('prompt.submit', async ($, e, next) => { noteActive(); if (heard(e.text)) void update($, fast, n => n + 1).catch(() => undefined); return (/^\/3rdi(\s|$)/.test(e.text) ? next({ ...e, text: e.text.replace(/^\/3rdi/, '/3rdI') }) : next(e)) })
 
@@ -548,7 +548,7 @@ export const register: Register = on => {
       const go1: Row = formReady(f) && !doing ? wide('create', 'Create account', true, create)
         : btn('create', `  ${doing === 'install' ? 'Installing hwai…' : doing === 'create' ? 'Creating…' : 'Create account'}  `, false, () => undefined, 'Create account (fill in all three first)', false, AK.dark, AK.field)
       const line = (r: Row) => pad(r, 11 + FW)
-      return drawn('page-signup', await withFilm($, askPage(aboutLink($), '3rdI reads the feeds you already have, maps what matters to you, and spawns specialized agents to move it forward.', [
+      return drawn('page-signup', await withFilm($, askPage(aboutLink($), '', [
         line(field('username', 'Username', 'my_handle')), [], line(field('email', 'Email', 'you@example.com')), [], line(field('password', 'Password', '8+ characters')), [],
         ...(err ? wrap(err, 50).map(t => g(t, AK.alert)) : [[]]), [], go1, [], [],
         [...g('Have an account? ', AK.dim), ...btn('to-login', doing === 'install' ? 'Installing hwai…' : doing === 'login' ? 'Loading…' : 'Login', false, signIn)],

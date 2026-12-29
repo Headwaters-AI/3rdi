@@ -2,7 +2,7 @@ import { test, expect } from 'claude-code/testing'
 import { APP0, chooseNext, draw, LEARNED, lastNight, learnDue, learnNightly } from '../hooks/app'
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 2, d, h, m).getTime()
-test('a night is due after 3am on this clock, once, and only at SOME or FULL', () => {
+test('a night is due after 3am on this clock, once, and only at EDIT or AUTO', () => {
   expect(lastNight(at(5, 2, 59))).toBe(at(4, 3))
   expect(lastNight(at(5, 3))).toBe(at(5, 3))
   const read = (t: number) => new Date(t).toISOString()
@@ -41,7 +41,7 @@ test('it starts one agent for the night, and not a second on the same computer',
   expect(await learnNightly(w.$, now + 2 * 3600_000)).toBe(false)
   expect(w.spawned.length).toBe(1)
 })
-test('it does not start at NONE, without the page, when the state cannot be read, or when the night was read', async () => {
+test('it does not start at MANUAL, without the page, when the state cannot be read, or when the night was read', async () => {
   for (const o of [{ trust: 'none', page: true }, { page: false }, { page: true, items: false }]) {
     const w = world(o)
     expect(await learnNightly(w.$, next())).toBe(false)
@@ -65,7 +65,7 @@ test('another trusted face learns too, from its own goals, one face at a time', 
   expect(await learnNightly(w.$, now + 2 * 3600_000, ['me', 'ada'])).toBe(false)
   expect(w.spawned.length).toBe(2)
 })
-test('what helps most is chosen again once the goals have changed, at SOME or FULL, at most once an hour', async () => {
+test('what helps most is chosen again once the goals have changed, at EDIT or AUTO, at most once an hour', async () => {
   const P = (number: string, key: string, o: object = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', await: null, tasked_to: null, children: [], updated_at: '2026-03-01T00:00:00Z', ...o })
   const data = (base?: string, wait: string | null = 'authority') => [P('1', 'the oven is hot', { role: 'goal', children: ['it is chosen'] }), P('1.1', 'it is chosen', { parent: 'the oven is hot', await: wait }),
     P('2', 'what helps most now', { value: JSON.stringify({ base, picks: [] }) })]

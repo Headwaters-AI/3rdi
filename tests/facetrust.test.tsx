@@ -40,7 +40,7 @@ test('before a hundred tests the bar counts them; before the first it says NOT S
 test('each box opens under the card, above the tabs, and says whose face it is', async () => {
   const t = await page(face({ trust: 'full', fidelity: null, tests: 0 }, 'trust'))
   expect(at(t, '♥ LIVE FACE') > at(t, 'Ada Lovelace') && at(t, '♥ LIVE FACE') < at(t, ' STATE ')).toBe(true)
-  expect(/  ○ NONE:[\s\S]*  ◐ SOME:[\s\S]*✓ ● FULL:/.test(t)).toBe(true)
+  expect(/  ○ MANUAL:[\s\S]*  ◐ EDIT:[\s\S]*✓ ● AUTO:/.test(t)).toBe(true)
   const mine = await page(face({ trust: 'some', fidelity: 72.6, tests: 100 }, 'fidelity'))
   const other = await page(face({ trust: 'some', fidelity: 72.6, tests: 100 }, 'fidelity', 'ada'))
   expect(mine.includes('chooses what you would')).toBe(true)
@@ -97,8 +97,8 @@ test("a feed's trust is a cog and how much, never the face's heart; its box tick
   const p = await page(a, 100), row = p.split('\n').find(l => l.includes('GMAIL'))!
   expect(/GMAIL\s+⚙︎ [○◐●] /.test(row) && !row.includes('♥') && !p.includes('CONNECTOR')).toBe(true)
   const open = await page({ ...a, modePick: feed.feed }, 100)
-  expect(/GMAIL\s+⚙︎ ✕ /.test(open) && !open.includes('⚙︎ TRUST LEVEL') && open.split(/✓ [○◐●] (?:NONE|SOME|FULL):/).length === 2).toBe(true)
+  expect(/GMAIL\s+⚙︎ ✕ /.test(open) && !open.includes('⚙︎ PERMISSIONS') && open.split(/✓ [○◐●] (?:MANUAL|EDIT|AUTO):/).length === 2).toBe(true)
   // what a level lets agents do lines up under itself as it wraps
-  const ls = open.split('\n'), i = ls.findIndex(l => l.includes('SOME:'))
+  const ls = open.split('\n'), i = ls.findIndex(l => l.includes('EDIT:'))
   expect(ls[i]!.indexOf('Agents')).toBe(ls[i + 1]!.search(/[a-z]/))
 })

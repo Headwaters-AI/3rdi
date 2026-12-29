@@ -89,8 +89,8 @@ hwai face:thread:make <id> --no-wait         # one listed under threads
 It runs on while you go to the next step.
 
 **live.** Up to four messages, and stop as soon as they have pressed. What it is: "Your face can keep learning every night, by itself. We call that LIVE."
-Then show `live` and say what SOME does, in one sentence, from the words `show` gave you: never make up what a
-level does. Then what FULL adds. Then which you would pick, and that only they can press it.
+Then show `live` and say what EDIT does, in one sentence, from the words `show` gave you: never make up what a
+level does. Then what AUTO adds. Then which you would pick, and that only they can press it.
 Say "when new mail or messages come in", never "sync".
 
 **chatgpt.** Only when the tool lists it. "Link your ChatGPT, and the OpenAI models your plan covers run on it."

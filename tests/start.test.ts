@@ -1,7 +1,8 @@
 import { test, expect } from 'claude-code/testing'
+import { SHADES } from '../hooks/sky'
 import { WALK_TICKS } from '../hooks/blocks'
 import { TASKS } from '../hooks/app'
-import { GONE_MS, GROUND, GROWN_MS } from '../hooks/flowers'
+import { GONE_MS, GROUND, GROWN_MS, vivid } from '../hooks/flowers'
 import { SAID_MS, STAGES, askPage, exampleLine, formAt, grownMap, landOf, LAST, opening, planOf, playing, replay, welcomePage } from '../hooks/start'
 const AB = [{ t: ' ⏵ ABOUT ', k: 'about-film' }] as any
 
@@ -12,8 +13,8 @@ test('the goals stay where they are as the first screen gives way to a box', asy
     expect([first.length, then.length]).toEqual([h, h])
     const box = then.map(l => /[╔║╚]/.test(l))
     // the clouds, one empty row, the tagline, one for a message, the buttons, one empty row
-    expect([/[\u2801-\u28ff]/.test(first[h - 8]!), first[h - 7]!.trim(), first[h - 2]!.includes('SIGN UP'), first[h - 1]!.trim()]).toEqual([true, '', true, ''])
-    first.slice(0, h - 7).forEach((l, i) => { if (!box[i]) expect(then[i]).toBe(l) })
+    expect([/[\u2801-\u28ff]/.test(first[h - 7]!), first[h - 6]!.trim(), first[h - 2]!.includes('SIGN UP'), first[h - 1]!.trim()]).toEqual([true, '', true, ''])
+    first.slice(0, h - 6).forEach((l, i) => { if (!box[i]) expect(then[i]).toBe(l) })
     expect(box.filter(b => !b).length > 10).toBe(true)
   }
 })
@@ -31,7 +32,7 @@ const L: any = [{ t: ' LOGIN ' }], HUES = new Set(TASKS)
 const blocks = (ls: string[]) => ls.join('').match(/[█▀▄◆■]/g)?.length ?? 0
 // one moment of it: its blocks, those in an agent's colour, those that are true, and the ghosts by colour
 const shot = (t0: number, ms: number) => {
-  const rs: any[] = welcomePage(AB, 80, 40, 0, L, null, opening(t0 + ms), t0 + ms), ls = text(rs), map = rs.slice(1, -7).flat()
+  const rs: any[] = welcomePage(AB, 80, 40, 0, L, null, opening(t0 + ms), t0 + ms), ls = text(rs), map = rs.slice(1, -6).flat()
   const sum = (f: (s: any) => boolean) => map.filter((s: any) => f(s) && /[█▀▄■]/.test(s.t)).reduce((m: number, s: any) => m + s.t.length, 0)
   // (the white ones are still in their flowers)
   const ghosts = map.filter((s: any) => /[ᗣᗧ]/.test(s.t) && s.fg !== '#eef1f2').map((s: any) => s.fg as string)
@@ -121,23 +122,23 @@ test('the first screen and its boxes start on the top row, and fill the pane', (
   for (const [w, h] of [[110, 50], [80, 40], [62, 30]] as const) for (const p of [text(welcomePage(AB, w, h, 0, L, null)), text(askPage(AB, 'Who', [[]], w, h))]) expect([p.length, p[0]!.includes('∴ 3rdI'), /[\u2801-\u28ff█▀▄]/.test(p[1]!)]).toEqual([h, true, true])
 })
 
-test('the middle of the goal says what is happening: its name first, then seven things in turn, round after round, each long enough to be read', () => {
+test('the middle of the goal says what is happening: six things in turn, round after round, each long enough to be read', () => {
   for (const [w, h] of [[110, 42], [81, 33], [60, 16]] as const) {
     const plan = planOf(w, h, Infinity), at = plan.says, words = at.map(x => x.text.join(' '))
     const all = STAGES.map(x => x.join(' '))
-    expect(words.slice(0, 15)).toEqual(['Your goal here', ...all, ...all])
-    expect([at[0]!.at, words[words.length - 1], at.length]).toEqual([0, 'Relentless execution', 1 + 7 * LAST + 6])
+    expect(words.slice(0, 12)).toEqual([...all, ...all])
+    expect([at[0]!.at, words[words.length - 1], at.length]).toEqual([0, 'I AM 3rdI', 6 * (LAST + 1)])
     const least = Math.min(...at.slice(1).map((x, i) => x.at - at[i]!.at))
     expect([w, least >= 999 ? true : least]).toEqual([w, true])
     // it keeps up with the ghosts
     expect(at.filter(x => x.text === STAGES[0]).slice(1).map(x => x.at)).toEqual(plan.rounds.slice(1).map(q => q.from))
     // whole, in the same rows whatever is said, and over nothing of the goal
-    const y0 = Math.round((landOf(h) - 3) / 2), x0 = Math.round((w - 11) / 2) - 1
-    for (const x of at.slice(0, 15)) {
+    const y0 = Math.round((landOf(h) - 3) / 2), x0 = Math.round((w - 13) / 2) - 1
+    for (const x of at.slice(0, 12)) {
       const rows = text(grownMap(w, h, 0, h, x.at + 1))
       expect([rows.length, x.text.every(l => rows.slice(y0, y0 + 3).some(r => r.includes(l)))]).toEqual([h, true])
     }
-    for (let r = 0; r <= LAST; r++) for (const p of ['open', 'work', 'done'] as const) expect([w, r, [...formAt(w, landOf(h), r, p)].filter(([k, z]) => { const x = k % w, y = Math.floor(k / w); return y >= y0 && y < y0 + 3 && x >= x0 && x < x0 + 13 && z.text.trim() }).length]).toEqual([w, r, 0])
+    for (let r = 0; r <= LAST; r++) for (const p of ['open', 'work', 'done'] as const) expect([w, r, [...formAt(w, landOf(h), r, p)].filter(([k, z]) => { const x = k % w, y = Math.floor(k / w); return y >= y0 && y < y0 + 3 && x >= x0 && x < x0 + 15 && z.text.trim() }).length]).toEqual([w, r, 0])
   }
 })
 
@@ -151,14 +152,22 @@ for (const [w, h] of [[140, 60], [110, 42], [81, 33], [60, 24]] as const) test(`
   expect([w, Math.min(...flowers.filter(f => f.born > -Infinity).map(f => f.goes - f.born)) > GROWN_MS]).toEqual([w, true])
   expect([w, flowers.flatMap((f, i) => flowers.slice(i + 1).filter(q => q.slot === f.slot && q.born < f.goes + GONE_MS && f.born < q.goes + GONE_MS)).length]).toEqual([w, 0])
 })
+const PETALS = new Set(TASKS.map(vivid))
 test('the flowers are on the first screen: one opens and lets its ghost go at once, buds wait beside it, and a few stay at the end', () => {
   replay()
-  const t0 = Date.now() + 9e8, page = (ms: number) => { const rs: any[] = welcomePage(AB, 110, 50, 0, L, null, opening(t0 + ms), t0 + ms), foot = rs.slice(-7 - GROUND, -7).flat(); return new Set(foot.filter((s: any) => s.fg === '#c8ff37' || HUES.has(s.fg)).map((s: any) => s.fg)) }
+  const t0 = Date.now() + 9e8, page = (ms: number) => { const rs: any[] = welcomePage(AB, 110, 50, 0, L, null, opening(t0 + ms), t0 + ms), foot = rs.slice(-6 - GROUND, -6).flat(); return new Set(foot.filter((s: any) => s.fg === '#c8ff37' || PETALS.has(s.fg)).map((s: any) => s.fg)) }
   const at0 = page(0)
   expect([at0.has('#c8ff37'), at0.size >= 3]).toEqual([true, true])
   // the buds that stay are up before it ends, and are there too for whoever never saw it
-  const feet = (at: number) => grownMap(110, 42, 0, 42, at, Date.now()).slice(-GROUND).map(r => r.map((s: any) => s.fg === '#c8ff37' || HUES.has(s.fg) ? s.t : ' '.repeat([...s.t].length)).join('')), { end, stay } = planOf(110, 42, Infinity)
+  const feet = (at: number) => grownMap(110, 42, 0, 42, at, Date.now()).slice(-GROUND).map(r => r.map((s: any) => s.fg === '#c8ff37' || PETALS.has(s.fg) ? s.t : ' '.repeat([...s.t].length)).join('')), { end, stay } = planOf(110, 42, Infinity)
   expect([stay.length, stay.every(f => f.born + GROWN_MS < end), feet(end - 1), feet(end + 1)]).toEqual([4, true, feet(Infinity), feet(Infinity)])
   expect(feet(Infinity)[0]!.trim().split(/ +/).length).toBeGreaterThan(3)
   replay()
+})
+test('the clouds thin out where the flowers stand: each of the lowest rows has fewer dots than the one above it', () => {
+  const dots = (r: any[]) => [...r.filter(z => SHADES.includes(z.fg)).map(z => z.t).join('')].reduce((n, c) => { let b = c.codePointAt(0)! - 0x2800, k = 0; for (; b > 0 && b < 256; b >>= 1) k += b & 1; return n + k }, 0)
+  for (const [w, h] of [[110, 42], [80, 36], [60, 30]] as const) {
+    const rs = grownMap(w, h).slice(-GROUND - 3).map(dots), above = rs.slice(0, 3).reduce((n, k) => n + k, 0) / 3
+    expect([w, h, rs[3]! < above * 0.75, rs[4]! < rs[3]! * 0.8, rs[5]! < rs[4]! * 0.7, rs[5]! > 0]).toEqual([w, h, true, true, true, true])
+  }
 })

@@ -2,10 +2,10 @@
 // account, with our name and some example feeds on the line above it. The goal is made up; the drawing is the
 // app's own (blocks.ts). Pure rows, as the app draws them.
 import { draw, type BlockNode, type Seg } from './blocks'
-import { cellsOf, freeSlot, GONE_MS, GROUND, GROWN_MS, roomFor, xOf, type Bed } from './flowers'
+import { cellsOf, tallCells, cleared, freeSlot, GONE_MS, GROUND, GROWN_MS, roomFor, xOf, type Bed } from './flowers'
 import type { Entry } from './hopper'
-import { air, isAir } from './sky'
-import { BITE_MS, breath, flightMs, mix, rainFrom, raining, stepsOf, typed, wayTo, WET, wetAir, wetCells, type Bite, type Spot } from './weather'
+import { air, isAir, thin, underside } from './sky'
+import { BITE_MS, breath, flightMs, mix, rainFrom, raining, stepsOf, shower, typed, wayTo, WET, wetAir, wetCells, type Bite, type Spot } from './weather'
 import { AGENT, atWork, btn, evenly, g, K, muted, pad, TASKS, taskColor, width, wrap, type Row, type Sg } from './app'
 
 const sp = (n: number): Row => (n > 0 ? [{ t: ' '.repeat(n) }] : [])
@@ -14,9 +14,8 @@ export const mid = (r: Row, n: number): Row => { const l = Math.max(0, Math.floo
 // one goal, and how it goes, round after round: a ghost puts premises in, agents come and make some of them true, and
 // the next round begins. Each premise is written as the round it comes in and what becomes of it: a digit is the round
 // an agent makes it true, with its parts; d is true already, o open, b blocked, w waiting. Its parts are in brackets
-/** what the goal is called, and then what is happening to it, said in its middle: each as that begins, once a round */
-const HERE = ['Your goal', 'here']
-export const STAGES = [['Reading', 'your feeds'], ['Mapping', 'your goal'], ['Applying', 'your taste'], ['Deploying', 'specialized', 'agents'], ['Employing', 'causal', 'reasoning'], ['Relentless', 'execution'], ['Task', 'completed']]
+/** what 3rdI does while the goal grows, said in its middle: each as that begins, once a round. The last stays at the end */
+export const STAGES = [['Ingesting', 'your feeds'], ['Mapping', 'your', 'information'], ['Understanding', 'you'], ['Learning', 'your goals'], ['I see you'], ['I AM 3rdI']]
 export const SAID_MS = 1500
 // the hole in the goal's middle has room for the longest, so its shape stays as the words change
 const ROOM = { w: Math.max(...STAGES.flat().map(l => l.length)), h: Math.max(...STAGES.map(l => l.length)) }
@@ -75,6 +74,8 @@ export const formAt = (w: number, h: number, round: number, phase: Phase, tick?:
 }
 /** `n` cells of the clouds behind a map, from (x, y) on it */
 export const airRow = (x: number, y: number, n: number, quiet = false): Row => air(x, y, n, quiet).map(z => ({ t: z.text, fg: z.color }))
+/** a row of clouds from (x, y) on it, `down` rows into the ground: the lower, the fewer its dots */
+export const thinRow = (r: Row, x: number, y: number, down: number): Row => down < 0 ? r : r.map(s => { const t = thin(s.t, x, y, down); x += [...s.t].length; return { ...s, t } })
 /** the clouds with no map in them yet, and what is said in the middle of them */
 export const emptySky = (w: number, h: number, text = '', sky = (y: number): Row => airRow(0, y, w)): Row[] => {
   const rows = Array.from({ length: h }, (_, y) => sky(y)), ls = text ? evenly(text, Math.min(64, w - 18)) : []
@@ -184,7 +185,7 @@ const newPlan = (w: number, all: number): Plan => {
     for (let k = 0; k < round.born.length; k++) if (round.born[k]! < 0) round.born[k] = made
     // its agents, each over the cells that take its colour: from the top of its step, always to the nearest bite left
     const work = formAt(w, h, r, 'work'), hues = nodesOf(r, 'work').filter(n => n.sprite).map(n => n.sprite!.color), taken = new Set<number>()
-    let first = Infinity, met = Infinity, realized = Infinity
+    let first = Infinity, met = Infinity
     busy = made
     for (const [i, hue] of hues.entries()) {
       const by = new Map<string, Spot[]>()
@@ -201,9 +202,8 @@ const newPlan = (w: number, all: number): Plan => {
       go.fly(way); go.eat(there, step, (c, at) => { round.hued[cell(c)] = at }, c => round.born[cell(c)]!)
       if (r < LAST) {
         // back over it: now it is true, and the ghost goes up and away
-        const last = there[there.length - 1]!; let all = 0
-        go.eat(stepsOf([[{ x: last.x, y: last.y }], ...bites], w).slice(1), step, (c, at) => { round.made[cell(c)] = at; all = at; busy = Math.max(busy, at) })
-        realized = Math.min(realized, all)
+        const last = there[there.length - 1]!
+        go.eat(stepsOf([[{ x: last.x, y: last.y }], ...bites], w).slice(1), step, (c, at) => { round.made[cell(c)] = at; busy = Math.max(busy, at) })
         go.fly(away(last))
       }
       const to = go.done()
@@ -219,8 +219,8 @@ const newPlan = (w: number, all: number): Plan => {
     }
     // all of it is said before the next round begins, so the words never fall behind the ghosts. The agents of the last
     // round stay at work, and so does what is said of them
-    const maps = round.from + (r ? 1 : 2) * SAID_MS, when = [...(r ? [] : [round.from]), round.from + (r ? 0 : SAID_MS), maps, (maps + round.half) / 2, round.half, met, met + SAID_MS, realized]
-    const said = when.map((at, i) => ({ at, text: (r ? STAGES : [HERE, ...STAGES])[i]! })).filter(x => x.at < Infinity)
+    const maps = round.from + (r ? 1 : 2) * SAID_MS, when = [round.from, maps, (maps + round.half) / 2, round.half, met, met + SAID_MS]
+    const said = when.map((at, i) => ({ at, text: STAGES[i]! })).filter(x => x.at < Infinity)
     const until = r === LAST ? plan.end : soon, gap = Math.min(SAID_MS, (until - round.from) / said.length)
     let next = round.from
     said.forEach((x, i) => { const at = Math.max(next, Math.min(x.at, until - (said.length - i) * gap)); plan.says.push({ at, text: x.text }); next = at + gap })
@@ -240,12 +240,16 @@ const soFar = () => OPENING.seen ? OPENING.at : Infinity
 /** the map in a pane of w by h, the goal in the middle of the first `seen` lines; `at`: how far the opening is, `now`
  *  while it rains */
 export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity, now?: number): Row[] => {
-  const wet = now === undefined ? undefined : wetCells(now, w, h, 0, 0)
-  const sky = (x: number, y: number, n: number): Row => wet ? wetAir(wet, x, y, n, 0, 0).map(z => ({ t: z.text, fg: z.color })) : airRow(x, y, n)
+  const wet = now === undefined ? undefined : wetCells(now, w, h, 0, 0), land = landOf(seen)
+  const sky = (x: number, y: number, n: number): Row => thinRow(wet ? wetAir(wet, x, y, n, 0, 0).map(z => ({ t: z.text, fg: z.color })) : airRow(x, y, n), x, y, land < seen ? y - land : -1)
   const whole = at < Infinity && seen > 1 ? planOf(w, seen, at) : null, plan = whole && at < whole.end ? whole : null
   // the ghosts on their way or at their bites, and the clouds each has just eaten, which close again behind it
-  const ghosts = new Map<number, Sg>(), land = landOf(seen), flowers = new Map<number, Cell>()
-  if (land < seen) for (const f of plan ? [...plan.flowers, ...plan.stay] : resting(w)) for (const p of cellsOf(bedOf(f, plan ? at : 0), f.x, plan ? at : 0)) if (p.x >= 0 && p.x < w) flowers.set((land + p.row) * w + p.x, { text: p.ch, color: p.color, ...(p.bold ? { bold: true } : {}) } as Cell)
+  const ghosts = new Map<number, Sg>(), flowers = new Map<number, Cell>()
+  if (land < seen) for (const f of plan ? [...plan.flowers, ...plan.stay] : resting(w)) {
+    const ps = cellsOf(bedOf(f, plan ? at : 0), f.x, plan ? at : 0)
+    for (const q of cleared(ps)) if (q.x >= 0 && q.x < w) flowers.set((land + q.row) * w + q.x, { text: ' ', color: K.white } as Cell)
+    for (const p of ps) if (p.x >= 0 && p.x < w) flowers.set((land + p.row) * w + p.x, { text: p.ch, color: p.color, ...(p.bold ? { bold: true } : {}) } as Cell)
+  }
   if (plan && now !== undefined) for (const { color, at: ts, way } of plan.trips) {
     if (at < ts[0]! || at >= ts[ts.length - 1]!) continue
     let n = 0; while (n + 1 < way.length && ts[n + 1]! <= at) n++
@@ -258,10 +262,10 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
   // the rounds a cell can be in now, the newest first, each with its three drawings
   const now3 = plan ? plan.rounds.map((q, r) => ({ q, r })).filter(({ q }) => at >= q.from).slice(-2).reverse().map(({ q, r }) => ({ q, r, open: formAt(w, land, r, 'open'), work: formAt(w, land, r, 'work'), done: formAt(w, land, r, 'done') })) : []
   // the words in the middle, there before the goal is
-  const say = whole ? whole.says.filter(x => at >= x.at).pop()?.text ?? HERE : STAGES[5]!, words = new Map<number, Cell>()
+  const say = whole ? whole.says.filter(x => at >= x.at).pop()?.text ?? STAGES[0]! : STAGES.at(-1)!, words = new Map<number, Cell>()
   if (land > ROOM.h && w > ROOM.w + 2) {
     const x0 = Math.round((w - ROOM.w) / 2) - 1, y0 = Math.round((land - ROOM.h) / 2), top = Math.floor((ROOM.h - say.length) / 2)
-    for (let j = 0; j < ROOM.h; j++) { const l = say[j - top] ?? '', left = 1 + Math.floor((ROOM.w - l.length) / 2); [...l.padStart(l.length + left).padEnd(ROOM.w + 2)].forEach((text, i) => words.set((y0 + j) * w + x0 + i, { text, color: K.white, bold: true } as Cell)) }
+    for (let j = 0; j < ROOM.h; j++) { const l = say[j - top] ?? '', left = 1 + Math.floor((ROOM.w - l.length) / 2); [...l.padStart(l.length + left).padEnd(ROOM.w + 2)].forEach((text, i) => words.set((y0 + j) * w + x0 + i, { text, color: K.wait, bold: true } as Cell)) }
   }
   const cellAt = (x: number, y: number): Cell | null => {
     const k = y * w + x
@@ -284,6 +288,47 @@ export const grownMap = (w: number, h: number, tick = 0, seen = h, at = Infinity
       if (on && (on.b || !z)) { add({ ...on }); continue }
       if (!z) { let q = x + 1; while (q < w && !cells[q] && !ghosts.has(y * w + q)) q++; row.push(...sky(x, y, q - x)); x = q - 1; continue }
       add({ t: z.text, fg: z.color, b: !!z.bold, ...(z.bg ? { bg: z.bg } : {}) })
+    }
+    return row
+  })
+}
+// ---- choosing the first feed: the list is a cloud, it rains, and flowers come up where the rain lands
+let SHOWER = { from: 0, seen: 0 }
+/** how many rows more than three each flower has: always one of two more, about 15% of one more, the rest none */
+const HEIGHTS = new Map<string, number>()
+export const heightsOf = (live: readonly { id: string; born: number }[], n: number): Map<string, number> => {
+  for (const id of HEIGHTS.keys()) if (!live.some(f => f.id === id)) HEIGHTS.delete(id)
+  for (const f of [...live].sort((p, q) => p.born - q.born)) if (!HEIGHTS.has(f.id)) {
+    const have = (k: number) => [...HEIGHTS.values()].filter(v => v === k).length
+    HEIGHTS.set(f.id, !have(2) ? 2 : have(1) < Math.round(n * 0.15) ? 1 : 0)
+  }
+  return HEIGHTS
+}
+export const showering = (now = Date.now()): boolean => now - SHOWER.seen < 1000
+/** the cloud's underside, the rain and the flowers, in `h` rows of w; with little room, less of it */
+export const showerRows = (w: number, h: number, now: number): Row[] => {
+  // the first ones come up in turn; after that each place has a life of its own. They start over only after a while away
+  SHOWER = { from: now - SHOWER.seen > 60_000 ? now : SHOWER.from, seen: now }
+  if (h < 3) return Array.from({ length: Math.max(0, h) }, (): Row => [])
+  const n = Math.max(1, Math.round(roomFor(w) * 0.75)), land = h >= 2 + GROUND ? h - GROUND : h, wet = shower(now, w, h - 1), cells = new Map<number, Sg>(), hues = [...TASKS, K.wait]
+  for (const [k, z] of wet) cells.set(w + k, { t: z.ch, fg: mix('#2a373c', WET, 0.15 + 0.6 * z.k) })
+  if (land < h) {
+    // each place: a sprout, a bud, some of them open, it wilts and is gone, and another kind comes up there
+    const beds = Array.from({ length: n }, (_, at): Bed => {
+      const first = SHOWER.from + 700 + ((at * 7 + 3) % n) * 330, life = 7000 + (at * 2741) % 5000, round = life + GONE_MS + 500
+      const k = Math.max(0, Math.floor((now - first) / round)), born = first + k * round
+      return { id: `first-${at}-${k}`, color: hues[(at * 3 + k * 2) % hues.length]!, mark: ' ', slot: at, born, open: (at + k) % 2 === 1 && now > born + 2400, ...(now >= born + life ? { left: born + life } : {}) }
+    }).filter(b => now >= b.born && (b.left === undefined || now < b.left + GONE_MS))
+    const tall = heightsOf(beds, n), ps = beds.map(b => tallCells(b, xOf(b.slot, n, w), now, Math.max(0, Math.min(tall.get(b.id)!, land - 3))))
+    for (const f of ps) for (const q of cleared(f)) cells.delete((land + q.row) * w + q.x)
+    for (const p of ps.flat()) if (p.x >= 0 && p.x < w) cells.set((land + p.row) * w + p.x, { t: p.ch, fg: p.color })
+  }
+  const under = underside(w)
+  return Array.from({ length: h }, (_, y) => {
+    const row: Row = [], puffs = under[y] ? [...under[y]!.map(z => z.text).join('')] : [], shade = under[y]?.[0]?.color
+    for (let x = 0; x < w; x++) {
+      const puff = puffs[x], s: Sg = puff && puff !== ' ' ? { t: puff, fg: shade } : cells.get(y * w + x) ?? { t: ' ' }, last = row[row.length - 1]
+      if (last && last.fg === s.fg) last.t += s.t; else row.push({ ...s })
     }
     return row
   })
@@ -320,14 +365,14 @@ export const over = (rows: Row[], box: Row[], x: number, y: number, w: number): 
   const chars = r.flatMap(s => [...s.t].map((t): Sg => ({ t, fg: s.fg, bg: s.bg, b: s.b })))
   return [...chars.slice(0, x), ...sp(x - chars.length), ...b, ...chars.slice(x + width(b), w)]
 })
-/** the yellow double-lined box set-up happens in: a title, what it asks, its one button, and at the top right
+/** the yellow double-lined box set-up happens in: a title, if it needs one, what it asks, its one button, and at the top right
  * `close`, where it can be left */
 export const askBox = (title: string, body: Row[], w: number, close: Row = []): Row[] => {
   const inner = w - 2
   const line = (r: Row): Row => [...g('║', K.wait, false, K.bg), ...pad(r, inner).map(s => s.input ? s : { ...s, bg: s.bg ?? K.bg }), ...g('║', K.wait, false, K.bg)]
   const edge = (a: string, z: string): Row => g(`${a}${'═'.repeat(inner)}${z}`, K.wait, false, K.bg)
   const top: Row = close.length ? [...g(`╔${'═'.repeat(inner - 1 - width(close))}`, K.wait, false, K.bg), ...close, ...g('═╗', K.wait, false, K.bg)] : edge('╔', '╗')
-  return [top, line([]), ...evenly(title, inner - 8, 12).map(l => line(mid(g(l, K.white, true), inner))), line([]), ...body.map(line), line([]), edge('╚', '╝')]
+  return [top, line([]), ...(title ? [...evenly(title, inner - 8, 12).map(l => line(mid(g(l, K.white, true), inner))), line([])] : [line([]), line([])]), ...body.map(line), line([]), edge('╚', '╝')]
 }
 /** above the prompt instead of beside the chat: what moves it there. `narrow`: only a wider window will */
 export const sidePage = (cols: number, rows: number, at: { narrow: boolean; dock?: string | null }, move: () => unknown, stay: () => unknown): Row[] => {
@@ -340,7 +385,7 @@ export const sidePage = (cols: number, rows: number, at: { narrow: boolean; dock
   const box = askBox('3rdI works best beside your chat.', [...lines(says), [], mid(buttons, w - 2)], w), x = Math.floor((cols - w) / 2)
   return [...Array.from({ length: Math.max(0, Math.floor((rows - box.length) / 2)) }, (): Row => []), ...box.map((b): Row => [...sp(x), ...b])]
 }
-export const TAGLINE = ['Give your agents', 'causal reasoning, taste, judgment.', 'You set the goals.']
+export const TAGLINE = ['Align your agent to your own', 'reason, taste, and judgment.']
 /** the lines under the first screen's map: the tagline, a message, the buttons, and the space around them */
 const FOOT = TAGLINE.length + 4
 /** a set-up box in the middle of the grown map, whose goals stay where the first screen has them */
@@ -351,13 +396,13 @@ export const askPage = (about: Row, title: string, body: Row[], cols: number, ro
 }
 const cut = (t: string, w: number) => t.length > w ? `${t.slice(0, Math.max(0, w - 1))}…` : t
 /** a login's link and what to do with it, in as many lines as the tagline has */
-const loginLines = (link: string, cols: number): Row[] => [[],
+const loginLines = (link: string, cols: number): Row[] => [
   g(cols < 58 ? 'Open this link in your browser.' : 'Open this link in the browser you use for Headwaters.', K.white, true),
   g(cut(link, Math.min(54, cols - 4)), K.dim)]
 /** the first screen: the map, the tagline, LOGIN and SIGN UP, or a login's link and what to do with it */
 export const welcomePage = (about: Row, cols: number, rows: number, tick: number, buttons: Row, said: string | null, at = Infinity, now?: number, again?: () => unknown, link?: string | null): Row[] => {
   // while a login waits, the tagline's place says what to do with its link; the map stays where it is
-  const says = link ? loginLines(link, cols) : TAGLINE.map(t => g(t, K.wait, true))
+  const says = link ? loginLines(link, cols) : TAGLINE.map(t => g(t, K.white, true))
   // an error is said whole: the map gives up a row for each line past the first
   const under = said ? wrap(said, Math.max(20, cols - 8)).map(l => g(l, K.alert)) : [[]]
   const foot: Row[] = [[], ...says.map(l => mid(l, cols)), ...under.map(l => mid(l, cols)), mid(buttons, cols), []]

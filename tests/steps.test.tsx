@@ -48,7 +48,7 @@ test('an account that cannot be read says so and can be tried again: never a new
     await enterApp($, c)
     expect([cmd, w.calls.some(x => x.startsWith('state:create')), a().unread]).toEqual([cmd, false, true])
     const s = await see($), t = flat(s)
-    expect(t.includes('could not be read') && !t.includes('Tell them who you are')).toBe(true)
+    expect(t.includes('could not be read') && !t.includes('Your name')).toBe(true)
     w.fails = {}
     await spans(s).find(x => x.k === 'enter-again')!.on()
     expect([a().stage, a().page, a().unread, a().stateId]).toEqual([3, 'home', false, 'fs_s'])
