@@ -399,7 +399,7 @@ export const homeNote = (n: Now): string | null => {
   if (e === 'CREATE FACE') return 'A face is specialized intelligence. This one would work on a goal you already have.'
   if (n.compiling) return '~me is learning how you make the call.'
   if (e === 'AWAKEN ~ME') return '✓ Your agent made its move. The result is in the chat, and the next call is yours.'
-  if (n.reading && !n.live) return 'Your agent is reading your feed and building your causal state. Give it a few minutes.'
+  if (n.reading && !n.live) return 'Your agent is reading your feed and mapping your goals. Give it a few minutes.'
   if (e === 'CREATE GOAL' && early) return `Your agent found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Select ${n.found === 1 ? 'it if you want it on' : 'those you want to add to'} your map.`
   if (!n.live && n.failed) return `${n.failed} could not be read this time. Press it above to see why and try again.`
   if (!n.live) return n.rejected ? `None of the ${count(n.rejected)} were right. Start with one of your own.`.replace('None of the one were', 'That one was not') : 'Your map starts with one thing you want to be true.'

@@ -260,3 +260,21 @@ test('two sessions on one state: neither loses what the other has still to turn 
   await feedDone(x.$, 'twomail', at('fs_two')); await settle(1000)
   expect(Object.keys(x.w.kept[key]).sort()).toEqual(['theirs', 'twomail'])
 })
+
+test('a lost connection is told once, however many feeds it stops, and again only after one has worked', async () => {
+  const x = world('fs_lost', { feeds: ['l1', 'l2', 'l3'].map(f => row(f)) }), { sent } = told(x), at = { face: 'me', sid: 'fs_lost' }
+  const lost = (feed: string) => syncFailed(x.$, { at, feed, step: 'plan', error: 'the connection to Headwaters dropped.', tries: 3, drops: 3 })
+  await Promise.all(['l1', 'l2', 'l3'].map(lost)); await lost('l2'); await settle()
+  expect([sent.length, sent[0]!.includes('The connection to Headwaters dropped')]).toEqual([1, true])
+  // a feed with a problem of its own still says so
+  await syncFailed(x.$, { at, feed: 'l3', step: 'plan', error: 'Mail could not be opened.', tries: 1 }); expect(sent.length).toBe(2)
+  await feedDone(x.$, 'l1', at); await lost('l2'); expect(sent.length).toBe(3)
+})
+test('Outlook is offered no more, and stays where it is connected', async () => {
+  const listed = async (connected: boolean) => {
+    const x = world(`fs_ol${connected}`, {}, { hw: (a: string[]) => a[0] === 'feed:list' ? { feeds: ['mail', 'outlook'].map(f => ({ feed: f, title: f, problem: null })) } : a[0] === 'feed:status' && connected ? { feeds: [{ feed: 'outlook', last_pull: '2026-01-01T00:00:00Z', every_seconds: 3600 }] } : undefined })
+    await loadFeeds(x.$, c, 'me'); await settle(1000)
+    return x.a().feeds.map((f: any) => f.feed).sort()
+  }
+  expect([await listed(false), await listed(true)]).toEqual([['mail'], ['mail', 'outlook']])
+})

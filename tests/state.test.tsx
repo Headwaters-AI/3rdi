@@ -24,7 +24,7 @@ test('the first screen: a grown map fills its room, and its line keeps ... when 
 test("Home's one line follows what happened, and is quiet once the map has grown", () => {
   const n: Now = { live: 0, found: 0, rejected: 0, failed: null, reading: null, from: 'Gmail', work: 0, mapping: false, looking: true, begun: false, compiling: false, working: null }
   const e = (eyebrow: string, change?: object) => ({ id: 'x', eyebrow, line: '', ...(change ? { change } : {}) }) as unknown as Entry
-  expect(homeNote({ ...n, reading: 'Gmail' })).toMatch(/building your causal state/)
+  expect(homeNote({ ...n, reading: 'Gmail' })).toMatch(/mapping your goals/)
   expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3 })).toBe('Your agent found three goals in Gmail. Select those you want to add to your map.')
   expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live: 1 })).toBe('Your agent found three goals in Gmail. Select those you want to add to your map.')
   expect(homeNote({ ...n, failed: 'Gmail' })).toBe('Gmail could not be read this time. Press it above to see why and try again.')

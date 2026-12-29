@@ -64,6 +64,8 @@ test('ADD FEED says what its two lists are; a connector picked says whose place 
   const p = await page({ addFeed: true, addPick: 'connector:claude_ai_Gmail', feeds: [gmail] })
   expect(p.t.includes('Takes the place of your Gmail feed') && p.t.includes('Agents write drafts') && p.j.includes('"feed-connect"')).toBe(true)
   expect(p.t.includes('NOTION') || p.t.includes('BUILT BY HEADWATERS')).toBe(false)
+  // the box is the same one: only what is in it changed
+  expect([p.t.includes('═ ADD FEED ═'), p.t.includes('═ TRUST LEVEL ═'), p.t.includes(' TRUST LEVEL ')]).toEqual([true, false, true])
 })
 test('set-up offers the connectors too', async () => {
   const s = await page({ page: 'feeds', stage: 1, openFace: null, addFeed: true })

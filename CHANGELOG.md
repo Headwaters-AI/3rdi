@@ -6,6 +6,9 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 - **An update is offered only once you know your way.** On a free account, not before you accepted a proposal that needs a plan and 3rdI took you to JOIN. When you pay first, not before an agent has finished your first task. WELCOME! waits for that too. An update 3rdI cannot work without is still shown.
 - CHAT tells your agent you are new until your first task is done.
+- A lost connection sends your agent one message, not one for each feed.
+- The box that adds a feed keeps its title, ADD FEED, once you have chosen one.
+- Outlook is read through Claude's Microsoft 365 connector, listed with your connectors. An Outlook feed you already connected goes on.
 
 ## 0.25.1
 

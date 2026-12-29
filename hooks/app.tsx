@@ -358,6 +358,7 @@ export async function syncFailed($: Api, x: { at: At; feed: string; step: 'conne
 const HELD_NOW = /another pull is running|is tasked to feed:/i
 type Failure = Parameters<typeof syncFailed>[1]
 const DID: Record<Failure['step'], string> = { connect: 'connected', plan: 'read', sort: 'sorted', upload: 'sent to Headwaters', pull: 'read', reader: 'read', goals: 'turned into goals' }
+const LOST = 'connection'
 const toldKey = (sid: string) => `feed-told:${sid}`
 // what the person did themself, or can see they have to do, is no problem to look into
 const THEIRS = /not approved|cancell?ed|access_denied|timed out waiting for the sign-in/i
@@ -367,14 +368,18 @@ const THEIRS = /not approved|cancell?ed|access_denied|timed out waiting for the 
 async function tellOf($: Api, x: Failure) {
   if (!x.at.sid || THEIRS.test(x.error)) return
   // not delivered: the next failure tells again
-  const untold = () => { void toldOver($, x.at, x.feed, x.step).catch(() => undefined) }
+  // a lost connection is one problem, however many feeds it stops
+  const slot = x.drops ? LOST : x.feed, untold = () => { void toldOver($, x.at, slot, x.step).catch(() => undefined) }
   try {
-    const key = toldKey(x.at.sid), held = await $.store.get(key, { isVersioned: true }) as { value?: Record<string, string[]>; version: number }
-    if (held.value?.[x.feed]?.includes(x.step)) return
-    const r = await $.store.set(key, { ...held.value, [x.feed]: [...(held.value?.[x.feed] ?? []), x.step] }, { ifVersion: held.version }) as { isSet: boolean }
-    if (!r.isSet) return
+    const key = toldKey(x.at.sid)
+    for (let n = 0; ; n++) {
+      const held = await $.store.get(key, { isVersioned: true }) as { value?: Record<string, string[]>; version: number }, was = held.value?.[slot] ?? []
+      if (n > 4 || (slot === LOST ? was.length : was.includes(x.step))) return
+      const r = await $.store.set(key, { ...held.value, [slot]: [...was, x.step] }, { ifVersion: held.version }) as { isSet: boolean }
+      if (r.isSet) break   // else something else was told in the same moment: looked at again
+    }
     const a = await read($, app), title = clean(rowsFor(a, x.at.face).find(f => f.feed === x.feed)?.title ?? x.feed).replace(/\s+/g, ' ').slice(0, 80)
-    const what = `${title} could not be ${DID[x.step]}`
+    const what = slot === LOST ? 'The connection to Headwaters dropped, so feeds are not syncing' : `${title} could not be ${DID[x.step]}`
     if (!(await $.ui.panes()).some(p => p.id === '3rdi' && p.isShown)) await ring($, what, a.alerts)
     // it goes in once the chat is idle, which can be a long while: the feed does not wait for that
     void Promise.resolve($.prompt.submit({ text: `[3rdI problem] ${what}. Look into it for me.\n${JSON.stringify({ feed: x.feed, face: x.at.face, state: x.at.sid, step: x.step, tries: x.tries, at: new Date().toISOString(), error: x.error.slice(0, 600), hwai: a.upd?.cli?.have ?? null, '3rdI': a.upd?.mod?.have ?? null })}\n===\n` })).catch(untold)
@@ -423,7 +428,7 @@ export async function feedDone($: Api, feed: string, at?: At) {
   // what it brought is owed to the goals until an agent has written them
   if (at.sid && row && (row.found ?? row.hits ?? 1) > 0) await owe($, at.sid, o => ({ ...o, [feed]: { n: row.found ?? 0, at: Date.now() } }))
   if (FAILED.delete(k)) await writeKept($, failures, at).catch(() => undefined)
-  await toldOver($, at, feed).catch(() => undefined)
+  for (const x of [feed, LOST]) await toldOver($, at, x).catch(() => undefined)
   const last = !!at.sid && !mapping && !a0.mapping && !rowsFor(a0, at.face).some(x => x.feed !== feed && reading(x))
   if (last) { PREMAPPED = true; await set($, { mapping: true }) }
   await setRows($, at.face, rows => rows.map(x => (x.feed === feed ? { ...x, status: 'done' as const, phase: 3, pct: 1, due: false, at: nextAt(k, { every_seconds: x.every }), next: nextSync(nextAt(k, { every_seconds: x.every })), ...(/^Read /.test(x.note) ? { summary: x.note } : {}) } : x)))
@@ -1185,6 +1190,8 @@ const nextSync = (at: number | null) => {
 }
 // our own feeds whose place a connector takes: connecting it goes on from where ours had read to, and ends ours
 const TAKES_OVER: Record<string, string> = { claude_ai_Gmail: 'gmail' }
+// feeds of ours that a Claude connector reads too (Microsoft 365 has Outlook): offered no more, kept where connected
+const COVERED = new Set([...Object.values(TAKES_OVER), 'outlook'])
 export async function loadFeeds($: Api, c: Ctx, face?: string) {
   void loadConnectors($)
   const at = await atFace($, face)
@@ -1201,7 +1208,7 @@ export async function loadFeeds($: Api, c: Ctx, face?: string) {
   const gh = all.find(f => f.feed === 'github' && f.each)
   await update($, app, x => ({ ...x, github: gh ? { ...x.github, problem: gh.problem } : null }))
   const held = new Set(((s.data?.feeds as { feed: string }[] | undefined) ?? []).map(x => x.feed))
-  const list = all.filter(f => !f.each && (held.has(f.feed) || !Object.values(TAKES_OVER).includes(f.feed)))
+  const list = all.filter(f => !f.each && (held.has(f.feed) || !COVERED.has(f.feed)))
     .map(f => f.problem && /run hwai feed:connect\b/.test(f.problem) ? { ...f, problem: null } : f)
   const modes = await feedModes($)
   const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; every_seconds?: number | null; folders?: Folder[]; accounts?: { id: string; name: string; read: boolean }[]; goal?: { key: string; state: string } | null; counts?: Record<string, number> | null }[] | undefined) ?? [])
@@ -4865,7 +4872,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // what to press; then, for the one chosen, how far agents may go with it
   const chooser = (): Row[] => {
     if (a.github?.open) return githubBox(a.github)
-    const w = panelW(C, addSize), inner = w - 2, first = !setupDone
+    const w = panelW(C, addSize), inner = w - 2, first = !setupDone, title = g(first ? ' CHOOSE YOUR FIRST FEED ' : ' ADD FEED ', K.bright, true)
     const shut = first ? undefined : xBtn('add-close', async () => { await set($, { addFeed: false, addFilter: '', addPick: null, addTrust: null }) })
     const con = (a.connectors ?? []).find(x => `connector:${x.server}` === a.addPick), own = con ? undefined : a.feeds.find(f => f.feed === a.addPick)
     if (con || own) {
@@ -4880,9 +4887,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       }
       return panel(C, addSize, [[], [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)],
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : []), [],
-        ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), ...accountLines(`new-${id}`, accts, inner, tick), [],
+        [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), ...accountLines(`new-${id}`, accts, inner, tick), [],
         pbtns([], [...(first ? [] : [...muted('feed-back', 'Back', back), ...sp(2)]), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
-        K.line, g(' TRUST LEVEL ', K.bright, true), shut)
+        K.line, title, shut)
     }
     const q = (a.addFilter ?? '').trim().toLowerCase(), hit = (t: string) => !q || t.toLowerCase().includes(q)
     // a row: ✓ on one already connected, the name, what it reads, and what to press at the right
@@ -4907,7 +4914,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...(theirs.length ? [] : [none(q ? 'None match.' : 'None in this session yet.')]),
       ...head('FIND MORE'), ...ptext('Add any connector or plugin to Claude Code and it shows up in the list above.', inner, K.dim), [],
       [...sp(1), ...btn('browse-connectors', 'Browse connectors', false, () => openUrl($, 'https://claude.ai/settings/connectors')), ...sp(2), ...btn('browse-plugins', 'Browse plugins', false, async () => { await $.command.run({ command: 'plugin' }) })], []],
-      K.line, g(first ? ' CHOOSE YOUR FIRST FEED ' : ' ADD FEED ', K.bright, true), shut)
+      K.line, title, shut)
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
