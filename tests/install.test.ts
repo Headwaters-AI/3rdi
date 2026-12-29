@@ -28,7 +28,18 @@ test("an install that failed gives npm's own reason and what to run", async () =
 test('before CONNECT a feed says how far back it is read and what is kept', () => {
   expect(readsWhat('connector:Gmail')).toBe("Reads the last 30 days, then what's new. Keeps only what bears on your goals.")
   expect(readsWhat('mail')).toContain('and the conversations you wrote in.')
-  expect(readsWhat('calendar')).toContain('and what you wrote.')
+  expect(readsWhat('sessions')).toContain('and what you wrote.')
+  expect(readsWhat('calendar')).toBe("Reads the last 30 days and the year ahead, then what's new. Keeps only what bears on your goals.")
+})
+test("a feed's description, cut in the list, is whole on the page after it", async () => {
+  const f = { feed: 'sessions', title: 'Agent sessions', blurb: 'what you typed to Claude Code and Codex on this machine', status: 'new', mode: 'read', modes: ['read'] }
+  const page = async (addPick: string | null) => {
+    const a: any = { ...APP0, page: 'feeds', stage: 1, feedsLoaded: true, feeds: [f], addPick, addTrust: 'some' }
+    const $: any = { state: { get: async () => ({ value: a, version: 1 }), set: async () => ({ isSet: true }) }, ui: { invalidate: () => undefined }, store: { get: async () => undefined, set: async () => ({}) } }
+    return (await draw($, {} as any, 62, 'ada', 0, 48)).map((r: any[]) => r.map(x => x.t).join('')).join(' ').replace(/[║\s]+/g, ' ')
+  }
+  expect((await page(null)).includes('on this machine')).toBe(false)
+  expect((await page('sessions')).includes('What you typed to Claude Code and Codex on this machine.')).toBe(true)
 })
 test('On My Mac says what it is, and no other account does; it fits a narrow box', async () => {
   const mail = { feed: 'mail', title: 'Apple Mail', status: 'new', mode: 'read', modes: ['read'], accounts: [{ id: 'a@home.example', name: 'Home a@home.example', read: true }, { id: 'On My Mac', name: 'On My Mac', read: true }] }

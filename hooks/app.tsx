@@ -1114,7 +1114,8 @@ async function ensureState($: Api, c: Ctx): Promise<string | null> {
   if (a.openFace) void loadHome($, c)
   return id
 }
-const BLURB: Record<string, string> = {}
+// hwai's own words for the calendar say a year back; what 3rdI connects reads less (readsWhat)
+const BLURB: Record<string, string> = { calendar: 'the events in Calendar on this Mac' }
 // the feeds that sign in through the browser
 const SIGNS_IN = new Set(['gmail', 'outlook'])
 // when the next sync is due: the feed's premise expires then and its pull runs again
@@ -1337,9 +1338,15 @@ const GOALS_HINT: Record<string, string> = {
   edit: 'Agents change your goals as they see fit.' }
 // TRUST (#2578): one setting for a feed or folder, made of the mode and the goals setting, read as the lower of the two
 // before CONNECT: how far back a feed is read (--window 30d), and what of it goes to the account. A connector gives notes
-// on their plans and no text; a feed of ours also gives what they wrote, a conversation with what it answers
+// on their plans and no text; a feed of ours also gives what they wrote, a conversation with what it answers; a calendar
+// gives only what bears on their plans, and is read a year ahead
 const TALKS = /mail|message|whatsapp|telegram|signal|slack|outlook/i
-export const readsWhat = (id: string) => `Reads the last 30 days, then what's new. Keeps ${id.startsWith('connector:') ? 'only what bears on your goals.' : `what bears on your goals, and ${TALKS.test(id) ? 'the conversations you wrote in' : 'what you wrote'}.`}`
+export const readsWhat = (id: string) => {
+  const cal = /calendar/i.test(id)
+  return `Reads the last 30 days${cal ? ' and the year ahead' : ''}, then what's new. Keeps ${cal || id.startsWith('connector:') ? 'only what bears on your goals.' : `what bears on your goals, and ${TALKS.test(id) ? 'the conversations you wrote in' : 'what you wrote'}.`}`
+}
+/** a feed's description as a sentence: the list may cut it, so the page after it has it whole */
+const whole = (t: string) => t && `${t[0]!.toUpperCase()}${t.slice(1).replace(/\.$/, '')}.`
 const TRUST = ['none', 'some', 'full'] as const
 const TRUST_WORD: Record<string, string> = { none: 'NONE', some: 'SOME', full: 'FULL' }
 // trust as a sign: what it is of (a face lives: a heart; a feed or folder has settings: a cog), then how much
@@ -5031,6 +5038,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         await set($, { addLeft: { feed: id, ids: next.filter(y => !y.read).map(y => y.id) } })
       }
       return panel(C, addSize, [[], [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)],
+        ...(own?.blurb ? ptext(whole(own.blurb), inner, K.dim) : []),
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : [[], ...ptext(readsWhat(id), inner, K.text)]), [],
         [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }), ...accountLines(`new-${id}`, accts, inner, tick), [],
         pbtns([], [...(first ? [] : [...muted('feed-back', 'Back', back), ...sp(2)]), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)], inner), []],
