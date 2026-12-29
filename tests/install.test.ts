@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { ensureCli, npmSays, resetHwPath } from '../hooks/cli'
-import { readsWhat } from '../hooks/app'
+import { APP0, draw, readsWhat } from '../hooks/app'
 
 const EACCES = "npm error code EACCES\nnpm error syscall mkdir\nnpm error path /usr/local/lib/node_modules/@headwaters-ai\nnpm error errno -13\nnpm error Error: EACCES: permission denied, mkdir '/usr/local/lib/node_modules/@headwaters-ai'\nnpm error A complete log of this run can be found in: /x.log"
 const machine = (install: any) => {
@@ -29,4 +29,14 @@ test('before CONNECT a feed says how far back it is read and what is kept', () =
   expect(readsWhat('connector:Gmail')).toBe("Reads the last 30 days, then what's new. Keeps only what bears on your goals.")
   expect(readsWhat('mail')).toContain('and the conversations you wrote in.')
   expect(readsWhat('calendar')).toContain('and what you wrote.')
+})
+test('On My Mac says what it is, and no other account does; it fits a narrow box', async () => {
+  const mail = { feed: 'mail', title: 'Apple Mail', status: 'new', mode: 'read', modes: ['read'], accounts: [{ id: 'a@home.example', name: 'Home a@home.example', read: true }, { id: 'On My Mac', name: 'On My Mac', read: true }] }
+  const a: any = { ...APP0, page: 'feeds', stage: 1, feedsLoaded: true, feeds: [mail], addPick: 'mail', addTrust: 'some' }
+  const $: any = { state: { get: async () => ({ value: a, version: 1 }), set: async () => ({ isSet: true }) }, ui: { invalidate: () => undefined }, store: { get: async () => undefined, set: async () => ({}) } }
+  for (const cols of [110, 50]) {
+    const t = (await draw($, {} as any, cols, 'ada', 0, 48)).map((r: any[]) => r.map(x => x.t).join(''))
+    expect([cols, t.filter(l => l.includes('mail saved only on this Mac')).length, t.find(l => l.includes('On My Mac'))!.includes('mail saved only on this Mac')]).toEqual([cols, 1, true])
+    expect(Math.max(...t.map(l => [...l].length))).toBeLessThanOrEqual(cols)
+  }
 })
