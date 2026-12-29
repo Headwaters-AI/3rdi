@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.27.9
+
+- **3rdI keeps a face's speciality the same as its purpose.** The server no longer does it, so outside 3rdI a speciality is yours to set. "You are a baker" and "Ada is a baker" both read "A baker" on the card.
+- **Purposes speak to you:** "You are ...", as your goals do.
+
 ## 0.27.8
 
 - **The first sync is a scene, not a film.** The third I grows: it plays from the press on CONNECT, fills the pane at any size, and says what 3rdI is doing from the ground its flowers grow in. When your goals are found and it has been seen through once, I AM READY opens them. A feed that fails, or one that brings no goals, gives the page back. ABOUT keeps its own film.
