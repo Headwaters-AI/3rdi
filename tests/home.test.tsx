@@ -534,6 +534,21 @@ test('ACCEPT and REJECT answer at the press; what was not saved comes back with 
   }
 })
 
+test('REJECT on a task takes it away at the press; not saved, it is back, and Home says why', async () => {
+  for (const ok of [false, true]) {
+    clearWeather()
+    const task = { id: 'prp_1', kind: 'task', what: 'the knee is looked at', task: { key: 'the knee is looked at', prompt: 'Book it' } }
+    const { w, $ } = world(at(onlyChange(task))), ran: string[][] = []
+    Object.assign($, { process: { run: async (args: string[]) => { ran.push(args); return args.includes('--dismiss') && ok ? { exitCode: 0, stdout: '{}', stderr: '' } : { exitCode: 1, stdout: '{"error":"The server said no."}', stderr: '' } } }, ui: { invalidate: () => undefined, toast: () => undefined }, clock: { sleep: async () => undefined }, store: { get: async () => undefined, set: async () => undefined } })
+    const see = async () => await draw($, {} as any, 72, 'ada', 0, 48)
+    const b = spans(await see()).find(x => x.k === `dis-${task.id}`)!
+    await Promise.resolve(b.on()).catch(() => undefined)
+    expect(ran.some(x => x.includes('--dismiss') && x.includes(task.id))).toBe(true)
+    const after = await see()
+    expect([w.a.changes.fs_h.length, spans(after).some(x => x.k === `dis-${task.id}`), flat(after).includes('The server said no.')]).toEqual(ok ? [0, false, false] : [1, true, true])
+  }
+})
+
 test('a step found done: COMPLETE STEP and why, in one sentence; CHAT gives the agent the rest', async () => {
   const says = [{ key: 'the knee is looked at', because: 'the doctor saw it and sent the report', changes: [{ what: 'done', text: 'mark it done' }, { what: 'unblock', text: 'it no longer waits on anyone' }, { what: 'detail', text: 'new detail: "seen on 3 May: the doctor saw it and sent the report"' }] }]
   const a = at(onlyChange({ kind: 'changed_step', what: 'the knee is looked at', says })), rs = await rowsOf(a), p = flat(rs)
