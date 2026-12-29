@@ -143,7 +143,7 @@ test('an error on the first screen is said whole, at any width', () => {
 test('CHAT says the person is new while they are, and not after', async () => {
   const g = { state: 'fs_c', id: 'p1', number: null, key: 'The bakery is thriving', description: '', proposed: true, achieved: false, nodes: [], waits: [], active: [], parts: [], refs: [] }
   for (const [begun, says] of [[[], true], [['fs_c'], false]] as const) {
-    const x = world('fs_c', { free: true, stage: 4, fresh: ['fs_c'], begun }), { sent } = told(x)
+    const x = world('fs_c', { free: true, stage: 4, fresh: ['fs_c'], begun, awakenNo: true }), { sent } = told(x)
     x.w.held.app.faces[0].goals = [g]; x.w.held.app.goals = [g]
     const chat = spans(await see(x.$)).find((s: any) => /^(chat|talk|discuss)/.test(s.k ?? '') && /Chat/i.test(`${s.t}${s.name}`))
     await chat.on()

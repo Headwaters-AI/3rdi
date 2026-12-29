@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { clearGarden } from '../hooks/flowers'
-import { APP0, checkCard, checkPaid, draw, loadAccount, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
+import { APP0, AT_BOTTOM, checkCard, checkPaid, draw, loadAccount, loadGoals, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const goal = (n: number, key: string, part: string, o: any = {}) => [P(`${n}`, key, { role: 'goal', op: 'and', children: [part] }), P(`${n}.1`, part, { parent: key, ...o })]
@@ -51,9 +51,26 @@ test('~me is offered to be compiled once an agent has finished something, and fr
   expect(await has({ begun: ['fs_h'] })).toBe(true)
   expect(await has({ begun: ['fs_h'], awakenNo: true })).toBe(false)
   expect(toAwaken(at({ sources: [...src, { ...src[0], id: 'd2', status: 'compiled' }] }) as any)).toBe(null)
+  // never paid, and no text kept yet: offered all the same, and it says what it would be made from
+  const bare = await see(at({ sources: [], begun: ['fs_h'] })); expect(bare.s.map(x => x.t ?? '').join('')).toContain('Your own words, in the feeds and files you connect.')
+  expect(toAwaken(at({ sources: [], free: false, working: {} }) as any)).toBe(null)
   const { w, s } = await see(at({ sources: src, begun: ['fs_h'] }))
   await s.find(x => x.k === 'awaken-go')!.on()
   expect(w.a.page).toBe('join')
+})
+test('the first task rejected, or none found, AWAKEN ~ME is next: not while one waits or an agent works', async () => {
+  const busy = items.map((x: any) => x.key === 'I sleep eight hours' ? { ...x, tasked_to: 'claude' } : x)
+  const read = async (o: any, now = items) => {
+    const x = world(at({ moved: 1, sources: [], ...o })); x.$.process = { run: async (v: string[]) => ({ exitCode: 0, stdout: v.includes('state:get') ? JSON.stringify({ data: now }) : '/bin/hwai', stderr: '' }) }; x.$.clock = { sleep: async () => undefined }; x.$.agent = { list: async () => [] }
+    await loadGoals(x.$, {} as any, 'fs_h').catch(() => null); for (let i = 0; i < 200; i++) await Promise.resolve()
+    AT_BOTTOM.id = null; AT_BOTTOM.paid = undefined
+    return [x.w.a.begun?.includes('fs_h') ?? false, spans(await draw(x.$, {} as any, 108, 'ada', 0, 48)).some(y => y.t?.includes('AWAKEN ~ME'))]
+  }
+  expect(await read({})).toEqual([true, true])
+  expect(await read({ changes: { fs_h: [task('The bakery is thriving')] } })).toEqual([false, false])
+  expect(await read({ moved: Date.now() })).toEqual([false, false])
+  expect(await read({ changes: undefined })).toEqual([false, false])
+  expect((await read({}, busy))[0]).toBe(false)
 })
 test('the first move is looked for once, only when the new map has goals and nothing waits', async () => {
   const go = async (o: any) => { const x = world(at({ working: { fs_h: null }, ...o })); x.$.agent = { spawn: async (p: any) => { x.w.spawned.push(p); return { agentId: 'a' } } }; x.$.process = { run: async () => ({ exitCode: 0, stdout: '', stderr: '' }) }; await firstMove(x.$).catch(() => undefined); return x.w }

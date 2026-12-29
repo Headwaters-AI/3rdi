@@ -86,7 +86,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; AT_BOTTOM.id = null; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
+export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; AT_BOTTOM.id = null; AT_BOTTOM.paid = undefined; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -2637,8 +2637,9 @@ async function keepWorking($: Api, sid: string, data: Record<string, unknown> | 
     return { ...x, working: one === undefined ? rest : { ...rest, [sid]: one } }
   })
 }
-// has an agent finished a task in this state? One that was tasked at the last read and holds at this one says so,
-// and it is kept: the first finish is when 3rdI offers to bring ~me to life
+// is the first task of this state behind them? One that was tasked at the last read and holds at this one says so; so
+// does a first look for one that is over, with nothing proposed and no agent at work: it was rejected, or there was
+// none. It is kept: this is when 3rdI offers to bring ~me to life
 const BEGUN = 'home.begun'
 async function keepBegun($: Api, sid: string, was: readonly GoalInfo[], now: readonly GoalInfo[]) {
   const a = await read($, app)
@@ -2646,9 +2647,10 @@ async function keepBegun($: Api, sid: string, was: readonly GoalInfo[], now: rea
   const kept = ((await $.store.get(BEGUN)) as string[] | undefined) ?? []
   const done = new Set(eachGoal(now).flatMap(y => y.nodes.filter(n => n.truth === 'proved').map(n => n.key)))
   const made = eachGoal(was).some(y => y.active.some(t => { const n = y.nodes.find(z => z.number === t.on); return !!n && done.has(n.key) }))
-  if (!made && !kept.includes(sid)) return
+  const over = a.moved === 1 && sid === meState(a) && !!a.changes?.[sid] && !changesFor(a, sid).some(x => x.task) && now.some(y => !y.proposed) && !now.some(y => y.proposed) && !eachGoal(now).some(y => y.tasks)
+  if (!made && !over && !kept.includes(sid)) return
   await update($, app, x => ({ ...x, begun: [...new Set([...(x.begun ?? []), sid])] }))
-  if (made) await $.store.set(BEGUN, [...new Set([...kept, sid])])
+  if (made || over) await $.store.set(BEGUN, [...new Set([...kept, sid])])
 }
 /** A state's goals, or null when they could not be read: the caller keeps what it shows. */
 export async function loadGoals($: Api, c: Ctx, stateId: string): Promise<Goals | null> {
@@ -2853,10 +2855,11 @@ async function compile($: Api, c: Ctx, s: Source) {
 }
 // ---- bringing ~me to life: what the person wrote, as the feeds kept it, compiled for the first time
 const AWAKEN = 'home.awaken.no'
-/** the texts ~me could be made from, or null: nothing kept yet, or something compiled already */
+/** the texts ~me could be made from, or null: nothing kept yet, or something compiled already. An account that never paid
+ *  is offered it either way: what it is made from can be connected after joining */
 export const toAwaken = (a: App): Source[] | null => {
   const kept = a.openFace && a.openFace !== 'me' ? [] : a.sources.filter(x => !x.style)
-  return kept.length && kept.every(x => x.status === 'not_compiled' && !x.answered) ? kept : null
+  return (kept.length || isFree(a)) && kept.every(x => x.status === 'not_compiled' && !x.answered) ? kept : null
 }
 async function awaken($: Api, c: Ctx) {
   await update($, app, x => ({ ...x, sources: x.sources.map(z => z.style ? z : { ...z, answered: 'compile' as const, status: 'queued' }) }))
@@ -3319,6 +3322,8 @@ export async function moveOver($: Api, c: Ctx): Promise<void> {
   MOVE_MISSES = 0
   await $.store.set(moveKey(sid), 1)
   await set($, { moved: 1 })
+  const all = (await read($, app)).faces.find(f => f.alias === 'me')?.goals ?? []
+  await keepBegun($, sid, all, all)
 }
 export async function firstMove($: Api): Promise<boolean> {
   const a = await read($, app), me = a.faces.find(f => f.alias === 'me'), sid = me?.stateId
@@ -3843,7 +3848,7 @@ const SETUP_PAGES: App['page'][] = ['about', 'feeds']
 // whatever page was asked for: only My Account opens before the first feed is there, and JOIN waits for the first goal
 export const pageFor = (x: App): App['page'] => x.page === 'account' ? 'account' : x.stage < STAGES ? SETUP_PAGES[x.stage]! : x.page === 'join' && started(x) ? 'join' : 'home'
 /** what is at the bottom of Home: it keeps its place, whatever the order says, until it is answered */
-export const AT_BOTTOM: { id: string | null } = { id: null }
+export const AT_BOTTOM: { id: string | null; paid?: boolean } = { id: null }
 const ABOUT = '⏵ ABOUT'
 /** at the top of every page, before an account and after: opens the film, and closes it */
 export function aboutLink($: Api): Row { return muted('about-film', ABOUT, () => update($, app, a => ({ ...a, film: !a.film }))) }
@@ -4621,7 +4626,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     out.push(...drop)
     // what waits: one entry, whole, which stays until it is answered. A step cleared stays off until it changes
     const all = hopper({ goals: me.goals, changes: changesFor(a, sid), steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
-      working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), open: AT_BOTTOM.id,
+      working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), open: AT_BOTTOM.id, openPaid: AT_BOTTOM.paid,
       own: sid && a.begun?.includes(sid) && !a.awakenNo && toAwaken(a) ? [{ id: 'own:awaken', eyebrow: 'AWAKEN ~ME', line: 'Give AI your taste and judgment', paid: free }] : [] })
     const e = all[0]
     // the first goals show once the agent is done with them, not while it still words them
@@ -4642,6 +4647,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     if (team) firsts.length = 0
     const n1 = held ? undefined : team ?? firsts[0] ?? e
     AT_BOTTOM.id = n1?.id ?? null
+    if (n1) AT_BOTTOM.paid = n1.paid
     const note = homeNote({ e: n1, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
       reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, mapping: FLIGHT?.goal === true || BUILDS.length > 0, looking: seeking(a), begun,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
@@ -4941,7 +4947,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...ptext('Every AI model gives everyone the same kind of answer. Your ~me face makes any of them answer more like you.', inner, K.text), [],
       ...ptext('WHAT YOUR ~ME CAN DO', inner, K.dim, true), ...can('Choose', 'find the options you would consider'), ...can('Decide', 'pick between them the way you would'), ...can('Chat', 'talk and write in your voice'), [],
       ...ptext('MADE FROM', inner, K.dim, true),
-      ...ptext(`${texts.length.toLocaleString('en-US')} text${texts.length === 1 ? '' : 's'} from your feeds${tok ? `, ${tok.toLocaleString('en-US')} tokens` : ''}. Only your own words, never what others wrote to you.`, inner, K.text), ...(free ? PAID : [])], w, K.face)
+      ...ptext(!texts.length ? 'Your own words, in the feeds and files you connect. Never what others wrote to you.' : `${texts.length.toLocaleString('en-US')} text${texts.length === 1 ? '' : 's'} from your feeds${tok ? `, ${tok.toLocaleString('en-US')} tokens` : ''}. Only your own words, never what others wrote to you.`, inner, K.text), ...(free ? PAID : [])], w, K.face)
   }
   const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => free ? goJoin($, FEATURE['AWAKEN ~ME']) : awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
   // the entry at the bottom of Home, whole: what it is, what it says, and the buttons that answer it

@@ -30,10 +30,18 @@ test('what needs a plan: never for an account that paid, else by the working goa
   expect(needsPlan('DEFINE PURPOSE', null, null)).toBe(true)
 })
 
-test('free first until a task is done, then free and paid in turn', () => {
+test('free first until the first task is behind them, then paid and free in turn', () => {
   const h = { ...base, working: 'bakery', picks: [{ proposal: 'b' }, { proposal: 't' }] }
   expect(ids(h)).toEqual(['goal:rest', 'prp:a', 'step:oven', 'prp:b', 'prp:t'])
-  expect(ids({ ...h, begun: true })).toEqual(['goal:rest', 'prp:b', 'prp:a', 'prp:t', 'step:oven'])
+  expect(ids({ ...h, begun: true })).toEqual(['prp:b', 'goal:rest', 'prp:t', 'prp:a', 'step:oven'])
+  // what is open stays, and the other kind follows it; answered, the other kind is next
+  expect(ids({ ...h, begun: true, open: 'prp:b' })).toEqual(['prp:b', 'goal:rest', 'prp:t', 'prp:a', 'step:oven'])
+  expect(ids({ ...h, begun: true, open: 'step:oven' }).slice(0, 2)).toEqual(['step:oven', 'prp:b'])
+  expect(ids({ ...h, begun: true, open: 'prp:gone', openPaid: true })[0]).toBe('goal:rest')
+  expect(ids({ ...h, begun: true, open: 'prp:gone', openPaid: false })[0]).toBe('prp:b')
+  // ~me's awakening comes before whatever else needs a plan
+  const own = [{ id: 'own:awaken', eyebrow: 'AWAKEN ~ME' as const, line: '', paid: true }]
+  expect(ids({ ...h, own, begun: true }).slice(0, 3)).toEqual(['own:awaken', 'goal:rest', 'prp:b'])
 })
 
 test('each kind has its own name', () => {
