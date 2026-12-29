@@ -5285,9 +5285,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // each group is named by one quiet line: where it runs, or who manages it
     const head = (t: string): Row[] => [[], ...ptext(t, cw, K.dark)], none = (t: string): Row => [...sp(3), ...g(t, K.dark)]
     // every feed there is, a line each; a group with none says so on its own
-    const groups: [string, Row[]][] = [['CUSTOM LOCAL FEEDS', [...built.map(f => row(`use-${f.feed}`, f.title, use(f.feed), isOn(f))),
+    const groups: [string, Row[]][] = [['Custom local feeds', [...built.map(f => row(`use-${f.feed}`, f.title, use(f.feed), isOn(f))),
       ...(gh ? [row('pick-github', 'GitHub Issues', () => gh.problem ? use('github')() : openGithub($))] : [])]],
-    ['CLAUDE MANAGED PLUGINS', theirs.map(x => row(`use-connector:${x.server}`, x.name, use(`connector:${x.server}`), !newConnectors().includes(x)))]]
+    ['Claude managed plugins', theirs.map(x => row(`use-connector:${x.server}`, x.name, use(`connector:${x.server}`), !newConnectors().includes(x)))]]
     const NONE = [none(!a.feedsLoaded ? 'Looking for feeds on this computer…' : 'None match.'), none(q ? 'None match.' : 'None in this session yet.')]
     const every = groups.flatMap(([t, l], i) => (l.length ? l : [NONE[i]!]).map(x => ({ t, x })))
     const boxOf = (lines: Row[]) => chooseBox(title, [
