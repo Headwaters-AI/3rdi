@@ -55,6 +55,7 @@ test("a feed's settings tick and untick its accounts, between PERMISSIONS and SY
   const on = { ...mail, status: 'done', phase: 3, goals: 'settle', mode: 'read', every: 14400 }
   const { w, $, a } = world({ page: 'home', stage: 4, openFace: 'me', filter: 'faces', faceTab: 'feeds', stateId: 'fs_s', feeds: [on], feedsLoaded: true, faces: me([]), modePick: 'mail', face: { specialty: '', description: '', attributes: {} } })
   const t = flat(await see($))
+  expect(spans(await see($)).filter((x: any) => /^(PERMISSIONS|ACCOUNTS|SYNC EVERY)$/.test((x.t ?? '').trim())).map((x: any) => [x.t.trim(), x.fg, !!x.b])).toEqual(['PERMISSIONS', 'ACCOUNTS', 'SYNC EVERY'].map(x => [x, '#60676a', false]))
   expect(t.indexOf('PERMISSIONS') < t.indexOf('ACCOUNTS') && t.indexOf('ACCOUNTS') < t.indexOf('SYNC EVERY') && t.includes('ACCOUNTS')).toBe(true)
   await press($, 'acct-mail-ada@work.example')
   expect(w.calls).toEqual(['feed:accounts mail --remove ada@work.example --face me --json', 'feed:accounts mail --texts --face me --json'])

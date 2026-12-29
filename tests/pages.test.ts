@@ -43,7 +43,7 @@ test('a page can be gone to by its number, typing goes back to the first, and a 
 })
 test('each group says where it runs or is managed', async () => {
   const s = stand({ connectors: connectors(3) }), t = (await s.rows(62, 48)).map(s.text).join(' ').replace(/\s+/g, ' ')
-  for (const x of ['Custom local feeds', 'Claude managed plugins']) expect(t).toContain(x)
+  for (const x of ['CUSTOM LOCAL FEEDS', 'CLAUDE MANAGED PLUGINS']) expect(t).toContain(x)
 })
 test('GitHub repositories come in pages too', async () => {
   const s = stand({ github: { problem: null, open: true, repos } }), seen: string[] = []
@@ -78,11 +78,11 @@ test('choosing the first feed: no box, a cloud at the top, rain from it, and flo
   expect(new Set(low).size).toBe(5)
 })
 test('the two lists of feeds stand side by side, names only; in a narrow pane one is under the other', async () => {
-  const at = async (w: number) => { const s = stand({ connectors: connectors(6) }), t = (await s.rows(w, 48)).map(s.text); return { t, a: t.findIndex(l => l.includes('Custom local')), b: t.findIndex(l => l.includes('Claude managed')) } }
+  const at = async (w: number) => { const s = stand({ connectors: connectors(6) }), t = (await s.rows(w, 48)).map(s.text); return { t, a: t.findIndex(l => l.includes('CUSTOM LOCAL')), b: t.findIndex(l => l.includes('CLAUDE MANAGED')) } }
   const wide = await at(100), thin = await at(56)
   expect([wide.a === wide.b, thin.b > thin.a]).toEqual([true, true])
   expect(wide.t.some(l => /MESSAGES +TOOL 0/.test(l))).toBe(true)
-  for (const x of ['Custom local feeds', 'Claude managed plugins']) expect(wide.t.join('\n')).toContain(x)
+  for (const x of ['CUSTOM LOCAL FEEDS', 'CLAUDE MANAGED PLUGINS']) expect(wide.t.join('\n')).toContain(x)
   expect([wide, thin].some(x => x.t.join('').includes('on this Mac') || x.t.join('').includes('TOOL 0 claude.ai'))).toBe(false)
 })
 test('of the flowers under the cloud exactly one is five rows tall, about 15% are four, the others three', () => {
@@ -164,6 +164,14 @@ test('a few accounts stay in one column with all that is said; an account keeps 
   const many = stand({ feeds: [{ ...mail, accounts: boxes(20) }], addPick: 'mail', addTrust: 'some' }), l = await many.rows(100, 44), x = (k: string) => { for (const [y, r] of l.entries()) { let at = 0; for (const z of r) { if (z.k === `acct-new-mail-${k}`) return { y, at }; at += [...(z.t ?? '')].length } } return null }
   const w = x('w')!, under = ['w/work', 'w/ada', 'w/orders', 'w/help'].map(k => x(k)!)
   expect(under.map(u => [u.y - w.y, u.at - w.at])).toEqual([[1, 4], [2, 4], [3, 4], [4, 4]])
+})
+test('what can be pressed on a feed\'s page stands out: its options are bold and lighter, its headings plain and darker', async () => {
+  const s = stand({ feeds: [{ feed: 'mail', title: 'Apple Mail', blurb: 'mail on this Mac', status: 'new', mode: 'read', modes: ['read', 'drafts', 'full'], accounts: boxes(3) }], addPick: 'mail', addTrust: 'some' }), xs = (await s.rows(100, 50)).flat()
+  const light = (x: any) => parseInt(x.fg.slice(1, 3), 16), heads = ['PERMISSIONS', 'ACCOUNTS'].map(w => xs.find(x => (x.t ?? '').trim() === w)!), options = xs.filter(x => /^(trust|acct)-/.test(x.k ?? ''))
+  // the feed's own name is bold, and what is chosen is white
+  expect(xs.find(x => (x.t ?? '').trim() === 'APPLE MAIL')!.b).toBe(true)
+  const ticked = options.filter(x => x.t.startsWith('✓')); expect([ticked.length > 3, ticked.every(x => x.fg === '#eef1f2'), options.some(x => !x.t.startsWith('✓') && x.fg === '#eef1f2')]).toEqual([true, true, false])
+  expect([heads.every(x => !x.b), options.length > 5, Math.min(...options.map(light)) > Math.max(...heads.map(light))]).toEqual([true, true, true])
 })
 test('in a short window each permission is one line', async () => {
   const s = stand({ feeds: [{ feed: 'mail', title: 'Apple Mail', blurb: 'mail on this Mac', status: 'new', mode: 'read', modes: ['read', 'drafts', 'full'], accounts: boxes(30) }], addPick: 'mail', addTrust: 'some' })
