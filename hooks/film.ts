@@ -1,14 +1,17 @@
-// ABOUT's film: the widest that fits its box, where it is, and its clock (3rdi#196). It goes by the clock, not by the frame, so a
+// ABOUT's film: the widest that fits its box, the vertical one where the box is narrow (3rdi#216), where it is, and its clock (3rdi#196). It goes by the clock, not by the frame, so a
 // slow terminal drops frames and never falls behind. The page is redrawn once a second, for the time; the picture is
 // repainted in place in between.
 import type { EngineInterface } from 'claude-code'
 import { openFilm, pigment, type Film } from './brl'
 
 // each width is drawn for itself, and never resized: a grid line is one dot wide, and scaling breaks it into loose dots
-const SIZES = [[106, 30], [98, 28], [90, 26], [82, 24], [74, 20], [66, 18], [58, 16]] as const
-const CAPTION = 2, NONE = 0x01000000, WHITE = 0xf5f5f5             // NONE: the pane's own ground shows
+const SIZES = [[106, 30], [98, 28], [90, 26], [82, 24], [74, 20], [66, 18], [58, 16],
+  [54, 30], [50, 28], [46, 26], [42, 24], [38, 22]] as const                  // from here on the vertical film, for a narrow box
+const LYING = 58, NONE = 0x01000000, WHITE = 0xf5f5f5             // NONE: the pane's own ground shows
+/** a caption's rows, as many whichever caption is up: the narrowest films fold a line that is wider than they are */
+const captionRows = (cols: number) => cols < 46 ? 3 : 2
 /** the rows under the picture: its caption, an empty one, then the controls */
-export const UNDER_FILM = CAPTION + 2
+export const underFilm = (cols: number) => captionRows(cols) + 2
 type Loaded = { film: Film; pens: number[]; lit: number[] }
 
 // newer than the types this is checked with; the engine has both
@@ -25,8 +28,9 @@ let paused = false
 let clock: { cancel: () => void } | null = null
 let busy = false, drawn = '', told = -1
 
-/** the widest film that fits in `w` columns and `h` rows, its caption and controls included; null when none does */
-export const sizeFor = (w: number, h: number): readonly [number, number] | null => SIZES.find(([c, r]) => c <= w && r + UNDER_FILM <= h) ?? null
+/** the widest film that fits in `w` columns and `h` rows, its caption and controls included; null when none does. The
+ *  columns choose which film: every vertical one is narrower and taller than the least of the others */
+export const sizeFor = (w: number, h: number): readonly [number, number] | null => SIZES.find(([c, r]) => c <= w && r + underFilm(c) <= h) ?? null
 
 export const isPaused = () => paused
 export const filmOpen = () => clock !== null
@@ -41,14 +45,28 @@ const over = (ground: string, colour: string, part = 1): number => {
   const { rgb, alpha } = pigment(colour, false), under = parseInt(ground.replace('#', ''), 16), a = alpha * part
   return rgb.reduce((sum, v, i) => { const b = 16 - i * 8; return sum | Math.round(v * a + (under >> b & 255) * (1 - a)) << b }, 0)
 }
+/** a caption's lines as typed so far, one wider than the film folded at a space. The whole line says where, so that no word
+ *  moves as it is typed */
+export function folded(lines: readonly string[], typed: readonly string[], w: number): string[] {
+  return lines.flatMap((line, i) => {
+    const out: string[] = []
+    let from = 0
+    while (line.length - from > w) {
+      const cut = line.lastIndexOf(' ', from + w), to = cut > from ? cut : from + w
+      out.push(typed[i]!.slice(from, to)); from = cut > from ? cut + 1 : to
+    }
+    return [...out, typed[i]!.slice(from)]
+  })
+}
 function cellsAt({ film: f, pens, lit }: Loaded, frame: number, [w, h]: readonly [number, number]): string {
-  const { chars, inks } = f.cells(frame), n = w * h, cells = new Uint32Array((n + w * CAPTION) * 3)
+  const { chars, inks } = f.cells(frame), n = w * h, under = captionRows(w), cells = new Uint32Array((n + w * under) * 3)
   for (let i = 0; i * 3 < cells.length; i++) {
     const pen = inks[i] ?? 0
     // behind a full character, some of its own colour: solid shapes look solid
     cells.set(i < n ? [chars[i]!, pens[pen] ?? WHITE, chars[i] === 0x28ff ? lit[pen] ?? NONE : NONE] : [32, WHITE, NONE], i * 3)
   }
-  f.caption(frame)?.typed.slice(0, CAPTION).forEach((line, y) => {
+  const said = f.caption(frame)
+  if (said) folded(said.lines, said.typed, w).slice(0, under).forEach((line, y) => {
     const x0 = Math.max(0, Math.floor((w - line.length) / 2))
     for (let c = 0; c < line.length && x0 + c < w; c++) cells[(n + y * w + x0 + c) * 3] = line.charCodeAt(c)
   })
@@ -62,13 +80,13 @@ export function filmNow($: EngineInterface, fit: readonly [number, number], grou
   if (!l) { void load($, cols, ground); return null }
   const { s, frame } = now1(l)
   told = Math.floor(s)
-  return { key: `film-${cols}`, w: cols, h: fit[1] + CAPTION, cells: cellsAt(l, frame, fit), time: `${mmss(s)} / ${mmss(lengthOf(l.film))}` }
+  return { key: `film-${cols}`, w: cols, h: fit[1] + captionRows(cols), cells: cellsAt(l, frame, fit), time: `${mmss(s)} / ${mmss(lengthOf(l.film))}` }
 }
 async function load($: EngineInterface, cols: number, ground: string) {
   if (loading.has(cols) || failed) return
   loading.add(cols)
   try {
-    const { base64 } = await $.fs.read(`${$.plugin.root}/assets/film-${cols}.brl`, { as: 'bytes' })
+    const { base64 } = await $.fs.read(`${$.plugin.root}/assets/film-${cols < LYING ? 'tall-' : ''}${cols}.brl`, { as: 'bytes' })
     const film = openFilm(fromBase64(base64))
     films.set(cols, { film, pens: film.palette.map(c => over(ground, c)), lit: film.palette.map(c => over(ground, c, 0.2)) })
   } catch { failed = true } finally { loading.delete(cols) }
