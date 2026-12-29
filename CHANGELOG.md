@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.27.6
+
+- **CONNECT is always in view.** In a window too short for a feed's whole page, BACK and CONNECT stand at its top, beside the feed's name.
+- **The first sync's film** is the final version.
+
 ## 0.27.5
 
 - **Send a drafted message from Home.** When a step waits on you to send something an agent wrote, its box shows who it goes to, the address it leaves from and the text, with SEND beside CHAT. A draft that serves no goal shows too.
