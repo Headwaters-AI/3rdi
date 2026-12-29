@@ -22,18 +22,18 @@ test('the name and fidelity stand beside the card; trust and SHARE under them', 
   expect(at(p, 'Ada Lovelace')).toBe(at(p, 'Name') + 1)
   expect(at(p, 'Fidelity i') > at(p, 'Ada Lovelace')).toBe(true)
   expect(p.includes('73%')).toBe(false)                                 // the score is in the box the i opens
-  expect(at(p, '█████████████████░░░░░░░')).toBe(at(p, 'Fidelity') + 1)
+  expect(at(p, '⣿'.repeat(17))).toBe(at(p, 'Fidelity') + 1)
   expect(at(p, ' ◐ LIVE   SHARE ') > at(p, 'Fidelity i')).toBe(true)
   expect(p.includes('SOME TRUST')).toBe(false)
   expect(at(p, 'LIVE FACE')).toBe(-1)
 })
 test('before a hundred tests the bar counts them; before the first it says NOT SCORED', async () => {
   const p = await page(face({ trust: 'none', fidelity: null, tests: 43 }))
-  expect(/Fidelity i[\s\S]*██████████░░░░░░░░░░░░░░/.test(p) && p.includes(' ○ LIVE ') && !p.includes('♥')).toBe(true)
+  expect(/Fidelity i[\s\S]*⣿{10}[^⣿]{14}/.test(p) && p.includes(' ○ LIVE ') && !p.includes('♥')).toBe(true)
   expect(p.includes('43') || p.includes('NOT SCORED')).toBe(false)
   const none = await page(face({ trust: 'none', fidelity: null, tests: 0 }))
   expect(at(none, 'NOT SCORED')).toBe(at(none, 'Fidelity i') + 1)
-  expect(none.includes('░')).toBe(false)
+  expect(none.includes('⣿')).toBe(false)
   const zero = await page(face({ trust: 'none', fidelity: 0, tests: 100 }))
   expect(zero.includes('NOT SCORED')).toBe(false)                       // a real score of 0 is a score
 })
@@ -54,7 +54,7 @@ test('in a narrow pane the name and fidelity stay beside the card, down to 52 co
   for (const cols of [61, 58, 56, 55, 52]) for (const f of [{ fidelity: 72.6, tests: 100 }, { fidelity: null, tests: 0 }]) {
     const p = await page(face({ trust: 'some', ...f }), cols)
     expect(at(p, 'Name')).toBe(at(p, '▙▖'))
-    expect(at(p, f.tests ? '█' : 'NOT SCORED')).toBe(at(p, 'Fidelity i') + 1)
+    expect(at(p, f.tests ? '⣿' : 'NOT SCORED')).toBe(at(p, 'Fidelity i') + 1)
     expect(at(p, '◐ LIVE') > at(p, 'Fidelity i') && at(p, ' SHARE ') >= at(p, '◐ LIVE') && p.split('\n')[at(p, '◐ LIVE')]!.indexOf('◐ LIVE') > 30).toBe(true)
     expect(Math.max(...p.split('\n').map(l => [...l].length)) <= cols).toBe(true)
   }

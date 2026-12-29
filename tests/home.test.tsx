@@ -1,7 +1,7 @@
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
 import { clearGarden } from '../hooks/flowers'
-import { evenly, NEWEST, READING, wrap, heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, FIRST_SYNC, PREMIERE, NEXT, chosenOf, draw, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
+import { evenly, NEWEST, READING, wrap, heldRows, launch, redone, lively, withTaken, holdTime, nextAt, onTheClock, APP0, AT_BOTTOM, FIRST_SYNC, PREMIERE, NEXT, chosenOf, draw, paint, goalsOf, nextTaskColor, openFaceAt } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
 const tree = (n: number, key: string, parts: [string, any?][]) => [P(`${n}`, key, { role: 'goal', op: 'and', children: parts.map(p => p[0]) }), ...parts.map(([k, o], i) => P(`${n}.${i + 1}`, k, { parent: key, ...o }))]
@@ -54,7 +54,7 @@ test('one at a time, whole, with no MORE or SKIP; it stays until it is answered,
   w.a = { ...w.a, next: { fs_h: { picks: [], order: [{ goal: 'The garden feeds us' }] } } }
   expect((await see()).includes('The garden feeds us')).toBe(true)
   const open = await page(at({ bottom: 'goal:The garden feeds us' }))
-  expect(['You wrote about seeds three times.', 'CREATE GOAL', ' REJECT ', ' ᗣ CHAT ', ' ACCEPT '].every(t => open.includes(t)) && !open.includes(' MORE ') && !open.includes(' LESS ')).toBe(true)
+  expect(['You wrote about seeds three times.', 'CREATE GOAL ✕ ', ' ✎ EDIT ', ' ᗣ CHAT ', ' ACCEPT '].every(t => open.includes(t)) && !open.includes(' MORE ') && !open.includes(' LESS ')).toBe(true)
   expect((await page(at({ bottom: 'prp:gone' }))).includes('Choose the oven')).toBe(true)      // what was open is gone: the next one
 })
 test('a proposed goal renamed with its pen stays where it is', async () => {
@@ -121,9 +121,9 @@ test('a task and an offer are rejected, discussed or taken where they are', asyn
   for (const [ch, eyebrow, take, says] of [[task, 'TASK', ' SPAWN AGENT ', 'the oven is chosen'], [offer, 'CREATE FACE', ' CREATE FACE ', '→ Made from 40 recipes you sent yourself']] as const) {
     const a = at({ ...none, changes: { fs_h: [ch] }, faces: [face([])] })
     const open = spans(await draw(world(a).$, {} as any, 108, 'ada', 0, 48))
-    expect(open.filter(x => [`dis-${ch.id}`, `chat-${ch.id}`, `acc-${ch.id}`].includes(x.k)).map(x => x.t)).toEqual([' REJECT ', ' ᗣ CHAT ', take])
+    expect(open.filter(x => [`dis-${ch.id}`, `chat-${ch.id}`, `acc-${ch.id}`].includes(x.k)).map(x => x.t)).toEqual([' ✕ ', ' ᗣ CHAT ', take])
     const text = await page(a)
-    expect(text.includes(eyebrow) && text.includes(says)).toBe(true)
+    expect(text.includes(`${eyebrow} ✕ `) && !text.includes('REJECT') && text.includes(says)).toBe(true)
     if (eyebrow === 'TASK') expect(open.find(x => x.k === `acc-${ch.id}`)!.bg).toBe(nextTaskColor('fs_h'))
   }
 })
@@ -177,11 +177,11 @@ test('the first goals: all of them at once, each whole, under one line, until ea
   const NAMES = ['The bakery on Elm Street is thriving', 'I am strong and rested', 'The garden feeds us']
   const first = (accepted: number, stateId: string | null = null) => at({ next: {}, changes: {}, feeds: [feed('Gmail')], faces: [{ ...face([]), stateId, goals: goalsOf('fs_h', NAMES.map((k, i) =>
     P(i < accepted ? `${i + 1}` : null, k, { role: 'goal', status: i < accepted ? 'stated' : 'proposed', description: `Why ${i}.` })) as any) }] })
-  const say = 'Your agent found three goals in Gmail. Select those you want to add to your map.'
+  const say = ['I found three goals in Gmail. Edit to align or ✕ to dismiss.', 'Address the remaining goals to advance to the next step.', 'Address the remaining goal to advance to the next step.']
   const boxes = (p: string) => p.split('CREATE GOAL').length - 1
   for (const [accepted, left] of [[0, 3], [1, 2], [2, 1]] as const) {
     const p = await page(first(accepted)), ks = spans(await rowsOf(first(accepted))).map(x => x.k)
-    expect([p.includes(say), boxes(p), p.split(' ACCEPT ').length - 1, ks.includes('home-more'), ks.includes('home-skip')]).toEqual([true, left, left, false, false])
+    expect([p.includes(say[accepted]!), boxes(p), p.split(' ACCEPT ').length - 1, ks.includes('home-more'), ks.includes('home-skip')]).toEqual([true, left, left, false, false])
     expect([0, 1, 2].slice(accepted).every(i => p.includes(NAMES[i]!) && p.includes(`Why ${i}.`))).toBe(true)
   }
   // later goals come one at a time again
@@ -541,7 +541,9 @@ test('REJECT on a task takes it away at the press; not saved, it is back, and Ho
     const { w, $ } = world(at(onlyChange(task))), ran: string[][] = []
     Object.assign($, { process: { run: async (args: string[]) => { ran.push(args); return args.includes('--dismiss') && ok ? { exitCode: 0, stdout: '{}', stderr: '' } : { exitCode: 1, stdout: '{"error":"The server said no."}', stderr: '' } } }, ui: { invalidate: () => undefined, toast: () => undefined }, clock: { sleep: async () => undefined }, store: { get: async () => undefined, set: async () => undefined } })
     const see = async () => await draw($, {} as any, 72, 'ada', 0, 48)
-    const b = spans(await see()).find(x => x.k === `dis-${task.id}`)!
+    await spans(await see()).find(x => x.k === `dis-${task.id}`)!.on()
+    const asked = spans(await see()), b = asked.find(x => x.k === `sure-dis-${task.id}`)!
+    expect([b.t, ran.some(x => x.includes('--dismiss')), asked.some(x => x.k === `dis-${task.id}`)]).toEqual([' DISMISS TASK ✕ ', false, false])
     await Promise.resolve(b.on()).catch(() => undefined)
     expect(ran.some(x => x.includes('--dismiss') && x.includes(task.id))).toBe(true)
     const after = await see()
@@ -719,4 +721,39 @@ test('a drafted message that serves no goal is shown until it is sent', () => {
   const plain = { type: 'premise', key: 'a loose thought', role: 'condition', number: '8', truth: 'open', value: 'x', children: [] }
   expect(goalsOf('fs_z', [loose('open'), plain] as any).map(y => [y.key, y.waiting, y.nodes[0]!.draft])).toEqual([['the note to Ada is sent', 1, 'outbox://mac/1']])
   expect(goalsOf('fs_z', [loose('proved')] as any)).toEqual([])
+})
+test('✕ asks in its place: DISMISS and what it is; any other press takes the question back', async () => {
+  const seed = P(null, 'The garden feeds us', { role: 'goal', status: 'proposed', description: 'You wrote about seeds three times.' })
+  const goal = at({ next: { fs_h: { picks: [], order: [] } }, changes: { fs_h: [] }, faces: [face(goalsOf('fs_h', [seed] as any))] })
+  const step = at(onlyChange({ id: 'prp_1', kind: 'new_step', what: 'a walk every evening' }))
+  for (const [a, word] of [[goal, ' DISMISS GOAL ✕ '], [step, ' DISMISS PROPOSAL ✕ ']] as const) for (const cols of [108, 58]) {
+    AT_BOTTOM.id = a === step ? 'prp:prp_1' : null
+    const { w, $ } = world({ ...a }), see = async () => draw($, {} as any, cols, 'ada', 0, 48), x = spans(await see()).find(y => y.t === ' ✕ ' && y.name === 'Dismiss')!
+    expect(x.bg).toBe(undefined)
+    await x.on()
+    const rows = await see(), b = spans(rows).find(y => y.t === word)!
+    const no = spans(rows).find(y => y.k === `keep-${x.k}`)!
+    expect([no.t, no.bg]).toEqual([' CANCEL ', undefined])
+    await no.on(); expect(spans(await see()).some(y => y.k === x.k)).toBe(true); await x.on(); await see()
+    expect([!!b, b?.k, Math.max(...flat(rows).split('\n').map(l => [...l].length)) <= cols]).toEqual([true, `sure-${x.k}`, true])
+    ;(globalThis as any).h ??= (type: any, props: any, ...children: any[]) => ({ type, props: { ...(props ?? {}), children } })
+    const find = (n: any, k: string): any => { if (!n || typeof n !== 'object') return null; if (!Array.isArray(n) && (n.key ?? n.props?.key) === k && (n.props?.onPress ?? n.onPress)) return n.props?.onPress ?? n.onPress; for (const q of Array.isArray(n) ? n : Object.values(n)) { const f = find(q, k); if (f) return f } return null }
+    const drawnNow = paint({ Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input' }, rows as any, cols), other = spans(rows).find(y => /^(chat|awaken-chat)/.test(y.k ?? ''))!
+    Object.assign($, { prompt: { fill: async () => ({ isFilled: true }), text: async () => '' }, ui: { invalidate: () => undefined, toast: () => undefined }, store: { get: async () => undefined, set: async () => ({}) } })
+    find(drawnNow, other.k)(); for (let i = 0; i < 20; i++) await Promise.resolve()
+    expect(w.a.asking ?? null).toBe(null)
+  }
+})
+test('a proposed goal: under its name, one grey for all of it', async () => {
+  const g1 = P(null, 'The garden feeds us', { role: 'goal', op: 'and', status: 'proposed', description: 'You wrote about seeds three times.', children: ['the beds are dug'] }), part = P(null, 'the beds are dug', { status: 'proposed', parent: 'The garden feeds us' })
+  const { $ } = world(at({ next: { fs_h: { picks: [], order: [] } }, changes: { fs_h: [] }, faces: [face(goalsOf('fs_h', [g1, part] as any))] }))
+  const all = spans(await draw($, {} as any, 108, 'ada', 0, 48)), ink = (t: string) => all.find(x => x.t.includes(t))?.fg
+  expect([ink('the beds are dug') !== undefined, ink('the beds are dug') === ink('You wrote about seeds'), ink('The garden feeds us') === ink('the beds are dug')]).toEqual([true, true, false])
+})
+test('while the first goals are being chosen the map can only be looked at; once each is answered it can be pressed and pointed at', async () => {
+  const seed = P(null, 'The garden feeds us', { role: 'goal', status: 'proposed', description: 'You wrote about seeds three times.' })
+  const its = goalsOf('fs_h', items as any).filter((g: any) => !g.proposed).slice(0, 1), more = goalsOf('fs_h', [seed] as any)
+  const on = async (goals: any[]) => { const rows = await draw(world(at({ next: { fs_h: { picks: [], order: [] } }, changes: { fs_h: [] }, faces: [face(goals)] })).$, {} as any, 108, 'ada', 0, 48); return { text: flat(rows), map: spans(rows).filter(x => /^hm-/.test(x.k ?? '')).length } }
+  const first = await on([...its, ...more]), then = await on(its)
+  expect([first.text.includes('The bakery'), first.text.includes('CREATE GOAL'), first.map, then.map > 0]).toEqual([true, true, 0, true])
 })

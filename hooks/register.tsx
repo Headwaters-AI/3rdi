@@ -8,8 +8,9 @@ import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDed
 import { SETUP_TOOL, PLACES, isPlace } from './setup'
 import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
-import { personOnly, chatOf, heard } from './chat'
+import { personOnly, chatOf, closeChat, heard } from './chat'
 import { filmOpen, play as playFilm, stop as stopFilm } from './film'
+import { grow, isGrowing, rest } from './grows'
 import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, setUpNow, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, movedToSide, moveToSide, stayHere, type Ctx, type Row } from './app'
 import { askPage, loginButtons, opening, playing, replay, sidePage, welcomePage, wide } from './start'
@@ -176,6 +177,12 @@ export async function answerSetup($: Api, e: { agentId?: string }) {
   if (e.agentId) return { deny: 'Only the agent in the chat with the person may use this.' }
   if (!(await read($, me))) return { deny: 'Nobody is signed in to 3rdI here: they sign in with /3rdI.' }
   const show = (e as { show?: unknown }).show
+  // the person said they are done talking about a proposal: its box goes back to what it was, as END CHAT does
+  if ((e as { chat?: unknown }).chat === 'done') {
+    const was = chatOf()
+    closeChat(); await update($, fast, n => n + 1)
+    return { result: was ? `The chat about "${was.name}" is closed. Nothing was accepted or dismissed.` : 'No chat was open.' }
+  }
   // the way in comes first: a tool must never carry them past it
   if (!started(await read($, appAtom))) return { deny: 'They are still on their first steps in 3rdI: a first feed, then a first goal on the map. The set-up comes after. Ask them to open /3rdI and finish what it shows, and stop here.' }
   if (show === undefined) {
@@ -225,7 +232,7 @@ export const register: Register = on => {
     $.clock.after(FIVE - (Date.now() % FIVE) + 5_000, () => { tick(); $.clock.every(FIVE, tick) })
     let moved = 0
     $.clock.every(Math.round(ANIM_MS / 3), () => {
-      if (!animOn || filmOpen() || appOn && rests()) return
+      if (!animOn || filmOpen() || isGrowing() || appOn && rests()) return
       const now = Date.now()
       if (now - moved > ANIM_MS * 0.9) { moved = now; void update($, anim, n => n + 1) }
       else if ((appOn ? lively() : playing()) && !typingNow()) void update($, fast, n => n + 1)
@@ -259,7 +266,7 @@ export const register: Register = on => {
   // a connector used as a feed (#2578): its trust bounds what an agent may do through it. MANUAL: only read;
   // EDIT: also write drafts; AUTO: also send and change. The connector's own permissions stay the hard limit;
   // a connector not used as a feed is the person's own business, never held here
-  on('prompt.submit', async ($, e, next) => { noteActive(); if (heard(e.text)) void update($, fast, n => n + 1).catch(() => undefined); return (/^\/3rdi(\s|$)/.test(e.text) ? next({ ...e, text: e.text.replace(/^\/3rdi/, '/3rdI') }) : next(e)) })
+  on('prompt.submit', async ($, e, next) => { noteActive(); if (heard(e.text, !e.command && !e.isMeta && !e.text.startsWith('[3rdI'))) void update($, fast, n => n + 1).catch(() => undefined); return (/^\/3rdi(\s|$)/.test(e.text) ? next({ ...e, text: e.text.replace(/^\/3rdi/, '/3rdI') }) : next(e)) })
 
   // the band above the chat: what to do next. The first goal blocked on you (its question),
   // else proposals to review, else that nothing is blocked (a sync running shows in the status line). ∴ 3rdI opens the pane; the blocked question opens its goal there, with that premise's box open
@@ -390,7 +397,7 @@ export const register: Register = on => {
 
   // the pane closed: ABOUT's film stops, and is not there when it opens again
   on('ui.close', async ($, e, next) => {
-    if (e.id === PANE) { stopFilm(); await update($, appAtom, a => (a.film ? { ...a, film: false } : a)).catch(() => undefined) }
+    if (e.id === PANE) { stopFilm(); rest(); await update($, appAtom, a => (a.film ? { ...a, film: false } : a)).catch(() => undefined) }
     return next(e)
   })
 
@@ -405,6 +412,7 @@ export const register: Register = on => {
       // what held the focus is gone (a field that was saved): it goes to rest, unless something new takes it first
       KEYS = keysIn(rs)
       if (KEYS.has('about-close') || KEYS.has('film-play')) playFilm($, PANE); else stopFilm()
+      if (rs.some(r => r.some(s => s.raster?.key === 'grows'))) grow($, PANE); else rest()
       if (ring && ring !== REST && !KEYS.has(ring) && e.props.isFocused !== false) void $.clock.sleep(60).then(async () => {
         const at = await read($, ringOn)
         if (at === ring && !KEYS.has(at)) await $.ui.focus({ requestId: PANE, key: REST })

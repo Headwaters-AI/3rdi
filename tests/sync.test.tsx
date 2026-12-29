@@ -122,11 +122,11 @@ test('a feed another session is reading is not planned or sorted here', async ()
 
 const writing = (sid: string, o: any = {}, since = Date.now()) => ({ feeds: [row('mail', { status: 'done', found: 9, due: false, at: Date.now() + 3600_000 })], mapping: true, mappingId: `w_${sid}`, mapBase: { goals: 0, asks: 0 },
   mapFor: { face: 'me', sid, since, feeds: [['mail', 9]] }, ...o })
-test('while the goals are written the map says how long, and past a sensible time asks whether to go on', async () => {
+test('while the first goals are written the line only says syncing feed, and past a sensible time asks whether to go on', async () => {
   const x = world('fs_slow', writing('fs_slow', {}, Date.now() - 3 * 60_000), { agents: [{ id: 'w_fs_slow', status: 'running', description: 'Map' }] })
   FIRST_SYNC.on = true
   let t = flat(await see(x.$))
-  expect([t.includes('3 min'), t.includes('KEEP WAITING')]).toEqual([true, false])
+  expect([t.includes('syncing feed'), t.includes('3 min'), t.includes('KEEP WAITING')]).toEqual([true, false, false])
   await x.$.state.set({ key: 'app' }, { ...x.a(), mapFor: { ...x.a().mapFor, since: Date.now() - 25 * 60_000 } })
   const rows = await see(x.$); t = flat(rows)
   expect(['25 min', 'KEEP WAITING', 'WATCH', 'STOP'].every(s => t.includes(s))).toBe(true)

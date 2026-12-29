@@ -178,6 +178,7 @@ export type App = {
   teamTo?: Record<string, string[]>
   /** the team made for a goal, by the goal's lasting id: its ACCEPT starts there */
   teamFor?: Record<string, string>
+  asking?: string | null            // the proposal whose ✕ was pressed: DISMISS is asked in its place
   spawnPick?: { ek: string; to: string | null } | null   // SPAWN's box: the proposal, and where it goes ('face' or team:<id>), none until chosen
   mergeQ?: string                   // what is typed in MERGE's search: the goals and their parts that match every word
   faces: FaceInfo[]

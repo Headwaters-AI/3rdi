@@ -25,13 +25,15 @@ test("Home's one line follows what happened, and is quiet once the map has grown
   const n: Now = { live: 0, found: 0, rejected: 0, failed: null, reading: null, from: 'Gmail', work: 0, mapping: false, looking: true, begun: false, compiling: false, working: null }
   const e = (eyebrow: string, change?: object) => ({ id: 'x', eyebrow, line: '', ...(change ? { change } : {}) }) as unknown as Entry
   expect(homeNote({ ...n, reading: 'Gmail' })).toMatch(/mapping your goals/)
-  expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3 })).toBe('Your agent found three goals in Gmail. Select those you want to add to your map.')
-  expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live: 1 })).toBe('Your agent found three goals in Gmail. Select those you want to add to your map.')
+  expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3 })).toBe('I found three goals in Gmail. Edit to align or ✕ to dismiss.')
+  expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live: 1, left: 2 })).toBe('Address the remaining goals to advance to the next step.')
+  expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live: 2, left: 1 })).toBe('Address the remaining goal to advance to the next step.')
+  for (const live of [0, 1]) expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live, left: 2, mapping: true })).toBe('Mapping your goal as a set of tasks.')
   expect(homeNote({ ...n, failed: 'Gmail' })).toBe('Gmail could not be read this time. Press it above to see why and try again.')
   expect(homeNote({ ...n, rejected: 3 })).toBe('None of the three were right. Start with one of your own.')
   expect(homeNote({ ...n, live: 3, e: e('TASK') })).toBe('Your agent identified a task it can do for you.')
   expect(homeNote({ ...n, live: 3, working: 'g', e: e('TASK') })).toBe('Your agent identified a task it can do for you.')
-  expect(homeNote({ ...n, live: 3, mapping: true })).toBe('An agent is mapping your goal.')
+  expect(homeNote({ ...n, live: 3, mapping: true })).toBe('Mapping your goal as a set of tasks.')
   expect(homeNote({ ...n, live: 3 })).toBe('An agent is identifying what it can do for you.')
   expect(homeNote({ ...n, live: 3, looking: false })).toBe(null)
   expect(homeNote({ ...n, live: 9, working: undefined, e: e('TASK'), begun: true })).toBe(null)

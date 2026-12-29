@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, FIRST_SYNC, NEWEST, PREMIERE, draw, paint, rowH } from '../hooks/app'
+import { APP0, draw, paint, rowH } from '../hooks/app'
 import { CLOCK, filmOpen, folded, play, sizeFor, stop } from '../hooks/film'
 
 const wait = (ms: number) => new Promise<void>(r => { (globalThis as any).setTimeout(r, ms) })
@@ -14,7 +14,6 @@ const film = (cols: number, rows: number, secs: number, ground?: string) => {
   return b64(Uint8Array.from([...head, ...parts.flatMap(p => [...p])]))
 }
 const ROWS: Record<string, number> = { 58: 16, 66: 18, 74: 20, 82: 24, 90: 26, 98: 28, 106: 30, 54: 30, 50: 28, 46: 26, 42: 24, 38: 22 }, SIZES = Object.fromEntries(Object.entries(ROWS).map(([c, r]) => [c, film(+c, r, 2)]))
-const THIRD = Object.fromEntries([[94, 54], [86, 50], [78, 44], [70, 40], [62, 36], [54, 30], [38, 22], [42, 24]].map(([c, r]) => [c, film(c!, r!, 2, '1c262a')])), sizeAbout = (w: number, h: number) => sizeFor('about', w, h)
 const goal = { key: 'the garden feeds us', number: '1', state: 'fs_h', description: '', nodes: [{ number: '1', key: 'the garden feeds us', color: '#fff', children: [] }], waits: [], proposed: false }
 const world = (page = 'home') => {
   const w: any = { a: { ...APP0, page, stage: 4, feedsLoaded: true, free: true, film: true, stateId: 'fs_h', faces: [{ alias: 'me', name: 'Ada', specialty: '', stateId: 'fs_h', shared: [], goals: [goal] }] }, version: 1, read: [], blits: [], ticks: new Set<() => unknown>(), drawn: 0 }
@@ -22,7 +21,7 @@ const world = (page = 'home') => {
     plugin: { root: '/p' },
     state: { get: async () => ({ value: w.a, version: w.version }), set: async (_: any, v: any) => { w.a = v; w.version++; return { isSet: true } } },
     store: { get: async () => undefined, set: async () => ({ isSet: true }) },
-    fs: { read: async (p: string) => { w.read.push(p); if (p.includes('third-i')) return { base64: THIRD[/third-i-(\d+)/.exec(p)![1]!] }; return { base64: SIZES[/film-(?:tall-)?(\d+)/.exec(p)![1]!] } } },
+    fs: { read: async (p: string) => { w.read.push(p); return { base64: SIZES[/film-(?:tall-)?(\d+)/.exec(p)![1]!] } } },
     clock: { sleep: wait, every: (_: number, f: () => unknown) => { w.ticks.add(f); return { cancel: () => w.ticks.delete(f) } } },
     process: { run: async () => ({ exitCode: 0, stdout: '{}', stderr: '' }) }, agent: { list: async () => [] },
     ui: { invalidate: () => { w.drawn++ }, blit: async (x: any) => { w.blits.push(x); return {} }, scroll: async () => ({}), toast: () => undefined },
@@ -94,9 +93,9 @@ test('it goes by the clock, over its end into its beginning; PAUSE holds it, RES
   } finally { CLOCK.now = real; stop() }
 })
 test('in a narrow box it is the vertical film: the widest that fits both ways, unresized, in the middle, keeping its second', async () => {
-  for (const [w, want] of [[57, 54], [54, 54], [53, 50], [48, 46], [42, 42], [38, 38]] as const) expect(sizeAbout(w, 60)).toEqual([want, ROWS[want]!] as any)
+  for (const [w, want] of [[57, 54], [54, 54], [53, 50], [48, 46], [42, 42], [38, 38]] as const) expect(sizeFor(w, 60)).toEqual([want, ROWS[want]!] as any)
   // few rows: a narrower one, else none; and 58 columns or more never take a vertical one that would not fit
-  expect([sizeAbout(57, 32), sizeAbout(57, 27), sizeAbout(57, 26), sizeAbout(37, 60), sizeAbout(58, 19), sizeAbout(106, 19)]).toEqual([[50, 28], [38, 22], null, null, null, null] as any)
+  expect([sizeFor(57, 32), sizeFor(57, 27), sizeFor(57, 26), sizeFor(37, 60), sizeFor(58, 19), sizeFor(106, 19)]).toEqual([[50, 28], [38, 22], null, null, null, null] as any)
   const real = CLOCK.now; let t = 0; CLOCK.now = () => t
   try {
     for (const free of [true, false]) {
@@ -118,47 +117,4 @@ test('a caption wider than the film folds at a space, and no word moves while it
   expect(folded(['short', line], ['short', line], 38)).toEqual(['short', 'and it goes through all of it as you', 'would.'])
   expect(folded([line], [half], 38).map(x => x.trimEnd())).toEqual(['and it goes through', ''])
   expect(folded([line], [line], 54)).toEqual([line])
-})
-
-const said = (r: any, row: number) => { const c = cell0(r.cells), at = (r.h - 2 + row) * r.w; return Array.from({ length: r.w }, (_, i) => String.fromCodePoint(c[(at + i) * 3]!)).join('') }
-const gm = { feed: 'mail', title: 'Mail', status: 'running', mode: 'some', phase: 1, pct: 0.4, bears: 'Found 2 plans.' }
-const start = (over: any = {}) => { stop(); NEWEST.set('fs_h', 'x' as never); FIRST_SYNC.on = true; PREMIERE.on = PREMIERE.over = false; const o = world('home'); Object.assign(o.w.a, { film: false, faces: [{ ...o.w.a.faces[0], goals: [] }], feeds: [{ ...gm, ...over }] }); return o }
-test("The third I: in its exact colours, upright, with the person's own face in its caption and its label", async () => {
-  const real = CLOCK.now; let t = 0; CLOCK.now = () => t
-  try {
-    const o = start(); await o.see(110, 61); play(o.$, 'pane'); await o.tick(); t = 1700
-    const p = picture(await o.see(110, 61)), two = said(p, 1), label = Array.from({ length: p.w }, (_, i) => String.fromCodePoint(cell0(p.cells)[(p.w + i) * 3]!)).join('')
-    expect([p.key, p.w, p.h]).toEqual(['third-i-86', 86, 52])
-    expect([two.trim(), two.indexOf('@ada~me'), label.indexOf('@ada~me'), PENS.indexOf(cell0(p.cells)[1]!)]).toEqual(['@ada~me', (86 - 7) >> 1, 9, 6])
-    // ABOUT over it plays its own film from its start, and closed, this one goes on from where it was
-    o.w.a = { ...o.w.a, film: true }; const ab = picture(await o.see(110, 61)); expect([ab.key, frameOf(ab.cells)]).toEqual(['film-106', 0])
-    await o.tick(); t += 5000; await o.tick(); o.w.a = { ...o.w.a, film: false }
-    const back = picture(await o.see(110, 61)); expect([back.key, PENS.indexOf(cell0(back.cells)[1]!)]).toEqual(['third-i-86', 6])
-  } finally { CLOCK.now = real; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; stop() }
-})
-test('the first sync plays it on Home; the goals wait for its end or a press, a failed feed does not', async () => {
-  const real = CLOCK.now; let t = 0; CLOCK.now = () => t
-  const idle = (o: any) => { FIRST_SYNC.on = false; o.w.a = { ...o.w.a, feeds: [{ ...gm, status: 'done' }], faces: [{ ...o.w.a.faces[0], goals: [{ ...goal, proposed: true }] }] } }
-  try {
-    for (const [cols, rows] of [[110, 48], [62, 48], [42, 48]] as const) {
-      const o = start(), rs = await o.see(cols, rows)
-      expect([cols, !!picture(rs), text(rs).includes('Found so far: 2 plans'), text(rs).includes('SKIP'), rs.reduce((n, r) => n + rowH(r), 0) <= rows]).toEqual([cols, true, true, true, true])
-    }
-    // why it plays is said above what was found, both quiet; and the page is as tall whichever is said
-    const w = start(), rows0 = await w.see(110, 48), line = (t: string) => rows0.findIndex((r: any[]) => r.map((x: any) => x.t ?? '').join('').includes(t))
-    expect([line("Here's an explainer while your agent syncs your first feed.") > 0, line('Found so far') - line("Here's an explainer")]).toEqual([true, 1])
-    expect(new Set(['Here', 'Found so far'].map(t => rows0[line(t)]!.find((x: any) => x.t.includes(t))!.fg)).size).toBe(1)
-    // the goals are there: said under it, and it goes on
-    const o = start(); await o.see(110, 48); play(o.$, 'pane'); await o.tick(); t += 1000; idle(o)
-    const ready = await o.see(110, 48); expect([!!picture(ready), text(ready).includes('Your goals are ready.'), text(ready).includes('SKIP'), text(ready).includes('CREATE GOAL')]).toEqual([true, true, false, false])
-    await press(ready, 'film-goals'); const now = await o.see(110, 48); expect([!!picture(now), text(now).includes('CREATE GOAL')]).toEqual([false, true])
-    // untouched, they come when it has been seen to its end
-    const p = start(); await p.see(110, 48); play(p.$, 'pane'); await p.tick(); idle(p); t += 1900; expect(!!picture(await p.see(110, 48))).toBe(true)
-    t += 200; const end = await p.see(110, 48); expect([!!picture(end), text(end).includes('CREATE GOAL')]).toEqual([false, true])
-    // skipped, the clouds; and it does not come back
-    const q = start(), rs = await q.see(110, 48); await press(rs, 'film-skip'); expect(picture(await q.see(110, 48))).toBe(undefined)
-    const f = start(); await f.see(110, 48); f.w.a = { ...f.w.a, feeds: [{ ...gm, status: 'error', note: 'no permission' }] }; expect(picture(await f.see(110, 48))).toBe(undefined)
-    // no room for it: as before
-    const n = start(), small = await n.see(110, 26); expect([picture(small), text(small).includes('Found so far: 2 plans')]).toEqual([undefined, true])
-  } finally { CLOCK.now = real; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; stop() }
 })

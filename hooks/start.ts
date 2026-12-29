@@ -427,6 +427,8 @@ export type Now = {
   e?: Entry; paid?: boolean
   /** goals on the map; those the agent found (while the first ones are chosen, the answered ones too); those rejected here */
   live: number; found: number; rejected: number
+  /** how many of the first ones still wait for an answer */
+  left?: number
   /** the feed being read or turned into goals now, and the one whose goals these are */
   reading: string | null; from: string | null
   /** agents at work, whether one has finished here, whether ~me is being compiled */
@@ -448,13 +450,15 @@ export const homeNote = (n: Now): string | null => {
   if (n.compiling) return '~me is learning how you make the call.'
   if (e === 'AWAKEN ~ME') return n.finished ? '✓ Your agent made its move. The result is in the chat, and the next call is yours.' : 'Next: an AI that chooses, decides and writes the way you do.'
   if (n.reading && !n.live) return 'Your agent is reading your feed and mapping your goals. Give it a few minutes.'
-  if (e === 'CREATE GOAL' && early) return `Your agent found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Select ${n.found === 1 ? 'it if you want it on' : 'those you want to add to'} your map.`
+  // a goal just accepted is being drawn on the map; then what is left of the first ones
+  if (early && n.mapping) return 'Mapping your goal as a set of tasks.'
+  if (e === 'CREATE GOAL' && early && n.live) return `Address the remaining goal${(n.left ?? 1) > 1 ? 's' : ''} to advance to the next step.`
+  if (e === 'CREATE GOAL' && early) return `I found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Edit to align or ✕ to dismiss.`
   if (!n.live && n.failed) return `${n.failed} could not be read this time. Press it above to see why and try again.`
   if (!n.live) return n.rejected ? `None of the ${count(n.rejected)} were right. Start with one of your own.`.replace('None of the one were', 'That one was not') : 'Your map starts with one thing you want to be true.'
   if (e === 'TASK' && n.paid && n.working) return `Your agent can move a second goal at the same time: ${n.e!.change?.goal ?? ''}.`
   if (n.work && (early || n.working !== undefined)) return `${AGENT} Your agent is on it. Watch it work on your map.`
   if (e === 'TASK' && (early || n.working !== undefined)) return 'Your agent identified a task it can do for you.'
-  if (!n.e && early && n.mapping) return 'An agent is mapping your goal.'
   if (!n.e && early && n.looking) return 'An agent is identifying what it can do for you.'
   return null
 }

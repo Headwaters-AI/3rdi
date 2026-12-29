@@ -2,6 +2,14 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.27.8
+
+- **The first sync is a scene, not a film.** The third I grows: it plays from the press on CONNECT, fills the pane at any size, and says what 3rdI is doing from the ground its flowers grow in. When your goals are found and it has been seen through once, I AM READY opens them. A feed that fails, or one that brings no goals, gives the page back. ABOUT keeps its own film.
+- **Progress bars are braille dots,** with a working edge. A feed's bar no longer falls back while it is read. During the first sync it breathes with the rain, says only "syncing feed", then "complete", and the feed is not a button until I AM READY.
+- **Proposals are quieter.** ✕ beside the name puts one aside, and asks first: DISMISS GOAL, or CANCEL. ✎ EDIT is a button.
+- **Chatting about a proposal, before joining:** it stays lit with its flower, all else steps back, and the box says what to do. CHAT and END CHAT tell your agent at once.
+- **The first goals say what comes next:** how many were found, that one is being mapped, and how many are left. The map is only looked at until each is answered.
+
 ## 0.27.7
 
 - **The first screen** says what 3rdI does as it works: ingesting your feeds, mapping your information, understanding you, learning your goals. Its flowers are brighter, and the clouds thin out where they stand, on Home too.

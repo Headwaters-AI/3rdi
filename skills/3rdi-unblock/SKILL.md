@@ -39,3 +39,6 @@ agent gave back, a draft), leave it: it says where the work is.
 
 When an answer brings next steps, add each under the same goal: what is done as verified (with `--said`), what is
 still to do marked by who it waits on (rules.md).
+
+When they say they are done talking about it, in any words, call 3rdI's own tool with `chat: "done"` (its full name ends
+in `__setup`; load it if it is not in your list): their page goes back to normal.
