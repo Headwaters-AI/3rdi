@@ -453,7 +453,7 @@ export const homeNote = (n: Now): string | null => {
   // a goal just accepted is being drawn on the map; then what is left of the first ones
   if (early && n.mapping) return 'Mapping your goal as a set of tasks.'
   if (e === 'CREATE GOAL' && early && n.live) return `Address the remaining goal${(n.left ?? 1) > 1 ? 's' : ''} to advance to the next step.`
-  if (e === 'CREATE GOAL' && early) return `I found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Edit to align them or ✕ to dismiss.`
+  if (e === 'CREATE GOAL' && early) return `I found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Edit to align ${n.found === 1 ? 'it' : 'them'} or ✕ to dismiss.`
   if (!n.live && n.failed) return `${n.failed} could not be read this time. Press it above to see why and try again.`
   if (!n.live) return n.rejected ? `None of the ${count(n.rejected)} were right. Start with one of your own.`.replace('None of the one were', 'That one was not') : 'Your map starts with one thing you want to be true.'
   if (e === 'TASK' && n.paid && n.working) return `Your agent can move a second goal at the same time: ${n.e!.change?.goal ?? ''}.`
