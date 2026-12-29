@@ -3945,7 +3945,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const meBtn = a.page === 'account'
     // MY ACCOUNT ✕: says what is open, and closes it
     ? xBtn('close-account', async () => { await go(a.prev ?? (a.stage >= STAGES ? 'home' : SETUP_PAGES[a.stage]!))() }).map(x => ({ ...x, t: ' My Account ✕ ', name: 'Close my account' }))
-    : btn('account', `@${who ?? '…'}`, false, async () => { await set($, { prev: a.page, accountTab: null }); await go('account')() }, `Account @${who ?? ''}`, true)
+    : muted('account', `@${who ?? '…'}`, async () => { await set($, { prev: a.page, accountTab: null }); await go('account')() }).map(x => ({ ...x, t: ` @${who ?? '…'} `, name: `Account @${who ?? ''}` }))
   const setupDone = a.stage >= STAGES, free = isFree(a), only = onlyHome(a)
   const joinBtn: Row = a.page === 'join' ? xBtn('close-join', () => leaveJoin($, c), K.faceText, K.face).map(x => ({ ...x, t: ' JOIN ✕ ', name: 'Close, and carry on for free' }))
     : btn('join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)
