@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.26.2
+
+- **Shared mail addresses start unticked.** When you connect Apple Mail and an account writes from several addresses, only its main one is ticked. The page says what a tick means: "Tick only the ones that are just you. What they send counts as your words." A second address of your own is one press away. Feeds already connected keep their choice.
+- Needs hwai 0.3.41.
+
 ## 0.26.1
 
 - **ABOUT plays in a narrow window.** Under 58 columns, down to 38, the film's vertical version plays. Making the window wider or narrower swaps the two without starting over.

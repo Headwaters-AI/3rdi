@@ -142,3 +142,27 @@ test('a feed that needs something first says what, with CHAT; once it is there, 
   const u = flat(await see($))
   expect([u.includes('needs setting up'), u.includes('TRUST LEVEL'), u.includes('CONNECT')]).toEqual([false, true, true])
 })
+
+test('of an account with several addresses only its main one starts ticked, and CONNECT names what is ticked', async () => {
+  const at = (n: string, more = {}) => ({ id: `ada@work.example/${n}`, name: n, read: true, in: 'ada@work.example', ...more })
+  const accounts = [{ id: 'ada@work.example', name: 'Work', read: true }, at('ada@work.example', { main: true }), at('team@work.example'), { id: 'ada@home.example', name: 'Home ada@home.example', read: true }]
+  const open = { stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feedsLoaded: true, faces: me([]) }
+  const { w, $, a } = world({ ...open, feeds: [{ ...mail, accounts }] }); await fresh($)
+  await $.state.set({ key: 'app' }, { ...APP0, ...open, feeds: [{ ...mail, accounts }] })
+  const t = flat(await see($))
+  expect(['✓ Work', '✓ ada@work.example', '✓ Home'].every(x => t.includes(x)) && t.includes('  team@work.example') && !t.includes('✓ team@')).toBe(true)
+  expect(t.replace(/\s+/g, ' ').includes('Tick only the ones that are just you.')).toBe(true)
+  // ticked by the person, it stays ticked beside the rest
+  await press($, 'acct-new-mail-ada@work.example/team@work.example')
+  expect(flat(await see($)).includes('✓ team@') && flat(await see($)).includes('✓ ada@work.example')).toBe(true)
+  await $.state.set({ key: 'app' }, { ...a(), addLeft: null })
+  await press($, 'feed-connect')
+  for (let i = 0; i < 40 && !w.calls.some(x => x.startsWith('feed:connect')); i++) await Promise.resolve()
+  const call = w.calls.find(x => x.startsWith('feed:connect'))!
+  expect([call.includes('--account ada@work.example/ada@work.example'), call.includes('--account ada@home.example'), call.includes('team@')]).toEqual([true, true, false])
+})
+test('an hwai that does not say which address is the main one leaves all ticked', async () => {
+  const accounts = [{ id: 'w', name: 'Work', read: true }, { id: 'w/a', name: 'ada@work.example', read: true, in: 'w' }, { id: 'w/t', name: 'team@work.example', read: true, in: 'w' }]
+  const { $ } = world({ stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feeds: [{ ...mail, accounts }], feedsLoaded: true, faces: me([]) })
+  expect(flat(await see($)).includes('✓ team@work.example')).toBe(true)
+})
