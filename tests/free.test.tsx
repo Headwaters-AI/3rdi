@@ -183,7 +183,7 @@ test('ABOUT stands left of JOIN; its film takes the place of the page under the 
     const open = await d(), t = text(open), a0 = t.findIndex(l => l.includes('╔═ ABOUT')), b0 = t.findIndex(l => l.includes('╚'))
     expect(b0 - a0).toBeGreaterThan(8)
     // in the middle of the pane, whole, with nothing else but the top row
-    expect(Math.abs(a0 - (47 - b0))).toBeLessThanOrEqual(2)
+    expect(Math.abs(a0 - (47 - b0))).toBeLessThanOrEqual(1)
     expect(t[0]).toBe(text(before)[0])
     expect(t.slice(1, a0).join('').trim() + t.slice(b0 + 1).join('').trim()).toBe('')
     expect(Math.max(...t.map(l => [...l].length))).toBeLessThanOrEqual(cols)

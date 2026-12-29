@@ -4,8 +4,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 ## 0.27.0
 
-- **A new film: The third I.** It plays while your first feed is read, with your own @name~me in it. When your goals are ready it says so and plays on: press SEE MY GOALS, or watch to the end. SKIP goes back to the map.
-- **ABOUT plays the same film,** upright at every width from 38 to 94 columns. RESTART shows while it is paused.
+- **A film while your first feed is read: The third I,** with your own @name~me in it. When your goals are ready it says so and plays on: press SEE MY GOALS, or watch to the end. SKIP goes back to the map.
 - **Before CONNECT, a feed says what it reads and keeps:** the last 30 days, then what is new.
 - **A first run says "Installing hwai…"** while it installs the CLI, and gives npm's own reason if that fails.
 

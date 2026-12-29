@@ -13,7 +13,7 @@ import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
 import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines } from './start'
-import { UNDER as FILM_UNDER, filmFailed, filmNow, filmPlayed, isPaused, restart, sizeFor, toggle } from './film'
+import { underFilm, filmFailed, filmNow, filmPlayed, isPaused, restart, sizeFor, toggle, type Reel } from './film'
 import { isAir } from './sky'
 import { actsOf, chatOf, chatting, chatWord, closeChat, failedIn, askChat, proposedIn } from './chat'
 import { type Petal, became, GROUND, growing, leftFrom, petals, standsAt, stir, tend } from './flowers'
@@ -3840,27 +3840,27 @@ const ABOUT = '⏵ ABOUT'
 /** at the top of every page, before an account and after: opens the film, and closes it */
 export function aboutLink($: Api): Row { return muted('about-film', ABOUT, () => update($, app, a => ({ ...a, film: !a.film }))) }
 /** the film in the middle of `inner` columns, its controls under it; clouds while it is read. It names the person's own face */
-function filmRows($: Api, fit: readonly [number, number], inner: number, who: string | null, more: Row = []): Row[] {
-  const film = filmNow($, fit, K.bg, who ? `@${who}~me` : '~me'), w = fit[0], lead = sp((inner - w) >> 1)
-  const picture: Row[] = film ? [[...lead, { t: '', raster: film }]] : Array.from({ length: fit[1] + FILM_UNDER - 2 }, (_, y) => [...lead, ...airRow(0, y, w)])
-  // RESTART only while it is paused: playing, there is one button to find
-  const buttons = !film ? [] : [...btn('film-play', isPaused() ? 'Play' : 'Pause', false, () => toggle($)), ...(isPaused() ? [...sp(1), ...btn('film-restart', 'Restart', false, () => restart($))] : []), ...(more.length ? [...sp(1), ...more] : [])]
+function filmRows($: Api, reel: Reel, fit: readonly [number, number], inner: number, who: string | null, more: Row = []): Row[] {
+  const film = filmNow($, reel, fit, K.bg, who ? `@${who}~me` : '~me'), w = fit[0], lead = sp((inner - w) >> 1)
+  const picture: Row[] = film ? [[...lead, { t: '', raster: film }]] : Array.from({ length: fit[1] + underFilm(reel, w) - 2 }, (_, y) => [...lead, ...airRow(0, y, w)])
+  // on Home SKIP stands there, and RESTART only while it is paused
+  const buttons = !film ? [] : [...btn('film-play', isPaused() ? 'Play' : 'Pause', false, () => toggle($)), ...(reel === 'about' || isPaused() ? [...sp(1), ...btn('film-restart', 'Restart', false, () => restart($))] : []), ...(more.length ? [...sp(1), ...more] : [])]
   return [...picture, [], [...lead, ...sp(1), ...(film ? right(buttons, g(film.time, K.dim), w - 2) : [])]]
 }
 /** ABOUT: the film in its box */
-function aboutBox($: Api, C: number, paneRows: number, who: string | null, close: () => unknown): Row[] {
-  const inner = panelW(C, 'screen') - 2, fit = sizeFor(inner, paneRows - 4)
+function aboutBox($: Api, C: number, paneRows: number, close: () => unknown): Row[] {
+  const inner = panelW(C, 'screen') - 2, fit = sizeFor('about', inner, paneRows - 4)
   const framed = (rows: Row[]) => panel(C, 'screen', rows, K.line, g(' ABOUT ', K.bright, true), xBtn('about-close', close))
   if (!fit || filmFailed()) return framed([[], ...ptext(fit ? 'The film could not be read. Update 3rdI, or install it again.' : 'This window is too small for the film. Make it bigger, or its text smaller.', inner, K.text), []])
-  return framed(filmRows($, fit, inner, who))
+  return framed(filmRows($, 'about', fit, inner, null))
 }
 /** a page, whole. ABOUT's film takes the place of all but its top row, in the middle of the pane */
 export async function draw($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows = 40, now = Date.now(), layRows = paneRows): Promise<Row[]> {
-  return withFilm($, await drawPage($, c, cols, who, tick, paneRows, now, layRows), cols, paneRows, who)
+  return withFilm($, await drawPage($, c, cols, who, tick, paneRows, now, layRows), cols, paneRows)
 }
-export async function withFilm($: Api, rows: Row[], cols: number, paneRows: number, who: string | null = null): Promise<Row[]> {
+export async function withFilm($: Api, rows: Row[], cols: number, paneRows: number): Promise<Row[]> {
   if (!(await read($, app)).film || !rows.some(r => r.some(x => x.k === 'about-film'))) return rows
-  const box = aboutBox($, Math.min(cols, 110), paneRows, who, () => set($, { film: false }))
+  const box = aboutBox($, Math.min(cols, 110), paneRows, () => set($, { film: false }))
   return [rows[0]!, ...Array.from({ length: Math.max(1, ((paneRows - box.reduce((n, r) => n + rowH(r), 0)) >> 1) - 1) }, (): Row => []), ...box]
 }
 async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: number, paneRows: number, now: number, layRows: number): Promise<Row[]> {
@@ -4603,8 +4603,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // the first goals show once the agent is done with them, not while it still words them
     // while they are looked for, the film: it is never cut short by them, and gives the page back once it has been seen
     // to its end, or when it is asked to. Something to answer (a feed that failed, a late agent) comes before it
-    const looking = making || !goalsRead(sid), fit = sizeFor(C - 2, paneRows - over0 - 2), goOn = () => async () => { PREMIERE.over = true; await set($, {}) }
-    if (filmFailed() || PREMIERE.on && (!first || broke || late || !looking && (!fit || filmPlayed()))) PREMIERE.over = true
+    const looking = making || !goalsRead(sid), fit = sizeFor('third-i', C - 2, paneRows - over0 - 2), goOn = () => async () => { PREMIERE.over = true; await set($, {}) }
+    if (filmFailed() || PREMIERE.on && (!first || broke || late || !looking && (!fit || filmPlayed('third-i')))) PREMIERE.over = true
     const show = first && !broke && !late && a.feedsLoaded && !!fit && !filmFailed() && !PREMIERE.over && (making || PREMIERE.on)
     if (show) PREMIERE.on = true
     const held = first && making || show, own = !e && first && !making && !show && a.feedsLoaded && goalsRead(sid), toSee = me.goals.length - live.length
@@ -4686,7 +4686,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     if (!goals.length) {
       const say = sid && !goalsRead(sid) ? 'Loading your goals…' : finding
       if (show) {
-        const film = filmRows($, fit!, W, who, looking ? muted('film-skip', 'Skip', goOn()) : []), room = shown + GROUND + 2, h = film.reduce((n, r) => n + rowH(r), 0), above = Math.max(0, (room - h) >> 1)
+        // under ABOUT's film it waits where it is
+        const film = a.film ? [] : filmRows($, 'third-i', fit!, W, who, looking ? muted('film-skip', 'Skip', goOn()) : []), room = shown + GROUND + 2, h = film.reduce((n, r) => n + rowH(r), 0), above = Math.max(0, (room - h) >> 1)
         out.push(...Array.from({ length: above }, (): Row => []), ...film, ...Array.from({ length: Math.max(0, room - h - above) }, (): Row => []))
       } else {
       const wet = wetCells(now, W, tall + GROUND + 2, 0, 0)
