@@ -59,6 +59,15 @@ const inTurn = (xs: Entry[]): Entry[] => {
 /** a proposed goal's entry, by its lasting id: a rename keeps it open, or skipped */
 const goalId = (g: GoalInfo) => `goal:${g.id ?? g.key}`
 
+/** a proposed team: what it is for, and who the agent suggests inviting, on a last line `Invite: a@x.org, b@x.org` */
+export const teamOffer = (text: string | undefined): { about: string; invite: string[] } => {
+  const m = /(?:^|\n)\s*invite:[ \t]*([^\n]*)\s*$/i.exec(text ?? '')
+  return { about: (m ? text!.slice(0, m.index) : text ?? '').trim(), invite: m ? whoIn(m[1]!) : [] }
+}
+/** the emails and usernames in what was typed or proposed, each once */
+export const whoIn = (s: string): string[] => [...new Set(s.split(/[\s,;]+/).map(x => x.replace(/^[<(]+|[>).]+$/g, '').replace(/^@/, '').toLowerCase())
+  .filter(x => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(x) || /^[a-z0-9][a-z0-9_-]*$/.test(x)))]
+
 export function hopper(h: Hold): Entry[] {
   const goalOfStep = (k: string) => h.goals.find(g => !g.proposed && g.waits.some(w => w.what === k))?.key
   const proposed = h.goals.filter(g => g.proposed).map((g): Entry => ({ id: goalId(g), eyebrow: 'CREATE GOAL', line: g.key, paid: false, goal: g }))
@@ -73,6 +82,12 @@ export function hopper(h: Hold): Entry[] {
   // a Set keeps the first place each has: the agent's ranking, then the rest as they came
   let out = [...new Set([...ranked, ...all.values()])]
   if (h.working !== undefined) out = h.begun ? inTurn(out) : [...out.filter(e => !e.paid), ...out.filter(e => e.paid)]
+  // a team comes right before the goal it was proposed for, so the goal can then go to it. Not where it needs a plan:
+  // the goal does not wait for one
+  for (const t of out.filter(e => e.eyebrow === 'CREATE TEAM' && !e.paid)) {
+    const i = out.findIndex(e => e.goal && e.goal.key === t.change?.goal)
+    if (i >= 0 && out.indexOf(t) > i) { out = out.filter(e => e !== t); out.splice(i, 0, t) }
+  }
   const open = h.open ? out.find(e => e.id === h.open) : undefined
   return open ? [open, ...out.filter(e => e !== open)] : out
 }

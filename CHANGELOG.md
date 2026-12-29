@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.26.0
+
+- **CREATE TEAM.** When a sync finds a goal of a company, a club or another group, it proposes the team first. Its name, what it is for and who to invite are filled in right there, and people from your feeds are suggested to press. Nothing is made or sent before ACCEPT. The goal comes next, and its ACCEPT starts at the new team.
+
 ## 0.25.3
 
 - **Choose the addresses of a mail account.** An account that writes from several addresses, like a support address beside your own, lists them under it, each with its own tick. A conversation of an address you leave out is not read, unless you wrote in it from another one. It needs hwai 0.3.39.

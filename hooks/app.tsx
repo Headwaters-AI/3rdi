@@ -6,7 +6,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks, TRUTH_COLOR } from './blocks'
-import { becauseOf, eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked } from './hopper'
+import { becauseOf, eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked, teamOffer, whoIn } from './hopper'
 import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type Tapestry, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath, type Hw } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
@@ -2370,7 +2370,8 @@ const changeOf = (sid: string, p: Record<string, unknown>): Change => {
   const made = new Set(ops.filter(o => o.op === 'add').map(o => o.item?.key))
   const at = ops.map(o => o.op === 'add' ? (o.item as { and?: unknown; or?: unknown } | undefined)?.and ?? (o.item as { or?: unknown } | undefined)?.or : o.key).find(k => typeof k === 'string' && !made.has(k)) as string | undefined
   return { state: sid, id: String(p.id), kind: String(p.kind ?? ''), ...(at ? { at } : {}), note: (p.note as string | null) ?? null, author: (p.author as string | null) ?? null,
-    goal: ((p.goal as { key?: string } | null)?.key) ?? null, what: what(ops), refs: ops.flatMap(o => uris(o.item?.refs ?? o.fields?.refs)),
+    // an offer can be for a goal that is still proposed, which only the offer itself names
+    goal: ((p.goal as { key?: string } | null)?.key) ?? (ops[0]?.op === 'offer' ? ops[0].key : undefined) ?? null, what: what(ops), refs: ops.flatMap(o => uris(o.item?.refs ?? o.fields?.refs)),
     applies: p.applies !== false, whyNot: (p.why_not as string | null) ?? null, target: (p.target_state as string | null) ?? null,
     broad: ops.length > 1 ? takesIn(ops as TreeOp[]) : null,
     says: (Array.isArray(p.says) ? p.says as Said[] : ops.map(o => saysOf(o as Parameters<typeof saysOf>[0]))).map((x, i) => {
@@ -2688,7 +2689,7 @@ async function keepNext($: Api, sid: string, goals: GoalInfo[], v: { picks?: Hel
 // a tab whose N NEW is closed, in propsOpen
 const shutKey = (tab: string, alias: string) => `shut:${tab}:${alias}`
 // proposals about faces and teams, which wear the app's brown
-const FACE_KIND = new Set<Eyebrow>(['AWAKEN ~ME', 'UPDATE FACE', 'CREATE FACE', 'CREATE TEAM'])
+const FACE_KIND = new Set<Eyebrow>(['AWAKEN ~ME', 'UPDATE FACE', 'CREATE FACE'])
 // CLEAR on a step takes it off Home, never out of its goal
 const clearKey = (sid: string, key: string) => `${sid} ${key}`
 const CLEARED = 'home.cleared'
@@ -3012,16 +3013,44 @@ export async function loadTeams($: Api, c: Ctx, faces?: FaceInfo[]) {
 }
 
 // a team made here (#2584): made as a team, then each face of yours put on it, which shares it with the members
-export async function createTeam($: Api, c: Ctx, me: string, name: string, aliases: string[]): Promise<string | null> {
-  const r = await hwai($, ['group:create', '--name', name, '--kind', 'team'])
-  if (!r.ok) return r.error ?? 'Could not make the team.'
+export async function createTeam($: Api, c: Ctx, me: string, name: string, aliases: string[], about = ''): Promise<{ id: string; error?: string } | { id?: undefined; error: string }> {
+  const r = await hwai($, ['group:create', '--name', name, '--kind', 'team', ...(about ? ['--description', about] : [])])
+  if (!r.ok) return { error: r.error ?? 'Could not make the team.' }
   const id = String((r.data as Record<string, unknown> | undefined)?.id ?? '')
   if (id && aliases.length) {
     const a2 = await hwai($, ['group:add', id, ...aliases.flatMap(x => ['--face', `@${me}~${x}`])])
-    if (!a2.ok) return a2.error ?? 'The team was made, but its faces could not be added.'
+    if (!a2.ok) return { id, error: a2.error ?? 'The team was made, but its faces could not be added.' }
   }
   await loadTeams($, c)
-  return null
+  return { id }
+}
+/** ACCEPT on a proposed team: it is made, its invites go out, and the goal it was proposed for starts there. A team
+ *  made whose proposal could not be closed is not made twice */
+async function takeTeam($: Api, c: Ctx, ch: Change, name: string, about: string, to: string[]) {
+  if ((await read($, app)).busy) return
+  closeChat(`prp:${ch.id}`)
+  await set($, { busy: 'Making the team…', error: null })
+  const mark = `team-made:${ch.id}`
+  let id = String((await $.store.get(mark)) ?? '')
+  if (!id) {
+    const t = await createTeam($, c, '', name, [], about)
+    if (!t.id) return void await set($, { busy: null, error: t.error ?? 'Could not make the team.' })
+    id = t.id
+    await $.store.set(mark, id)
+  }
+  const failed: string[] = []
+  let why = ''
+  for (const x of to) { const r = await hwai($, ['group:invite', id, x]); if (!r.ok) { failed.push(x); why = r.error ?? '' } }
+  if (to.length) await loadTeams($, c)
+  ANSWERED.add(ch.id)
+  await hwaiPressed($, ['state:proposals', '--accept', ch.id, '--state-id', ch.state])
+  await update($, app, x => {
+    const y = x.faces.flatMap(f => f.goals).find(q => q.state === ch.state && q.key === ch.goal)
+    return { ...x, busy: null, error: failed.length ? `${name} is made, but ${failed.join(', ')} could not be invited${why ? `: ${why}` : ''}. Invite them again from TEAMS.` : null,
+      changes: { ...x.changes, [ch.state]: (x.changes?.[ch.state] ?? []).filter(q => q.id !== ch.id) }, ...(y ? { teamFor: { ...x.teamFor, [y.id ?? y.key]: id } } : {}) }
+  })
+  $.ui.toast(`Team made: ${name}`)
+  void loadInbox($)
 }
 // invites by email (a code sent to the address) wait for the server to send them; until then, usernames
 const EMAIL_INVITES = true
@@ -4154,7 +4183,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const make = async () => {
       const v = (DRAFT.get(tk) ?? '').trim(); if (!v) return false
       DRAFT.delete(tk); EDGEN.set(tk, (EDGEN.get(tk) ?? 0) + 1)
-      await act(() => createTeam($, c, who ?? '', v, [f.alias]), 'Making the team…')
+      await act(async () => (await createTeam($, c, who ?? '', v, [f.alias])).error ?? null, 'Making the team…')
       return true
     }
     const rows: Row[] = [...ptext(on.length ? 'Current teams, press one to remove from it.' : `~${f.alias} is on no team yet.`, inner - 2, K.dim).map(r => [...sp(1), ...r]),
@@ -4230,7 +4259,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // a proposed change: what kind, the goal it is in, what it says, why, where it was read; ✓ writes it, ✕ drops it
   // how a proposal looks, by its kind: a task in the color it will have on the map, what is about faces in the
   // app's brown, the rest yellow. `ink` is the kind's own word, `on` the text on its button
-  const lookOf = (e: Eyebrow, ch?: Change) => FACE_KIND.has(e) ? { line: K.face, ink: K.faceText, on: K.faceText }
+  const lookOf = (e: Eyebrow, ch?: Change) => e === 'CREATE TEAM' ? { line: K.line, ink: K.bright, on: K.ink } : FACE_KIND.has(e) ? { line: K.face, ink: K.faceText, on: K.faceText }
     : e === 'TASK' && ch ? { line: nextTaskColor(ch.state), ink: nextTaskColor(ch.state), on: K.ink } : { line: K.wait, ink: K.wait, on: K.ink }
   // what taking it is called
   const takeWord = (e: Eyebrow, ch: Change) => e === 'TASK' ? 'Spawn agent' : FACE_KIND.has(e) ? e : isTool(ch) ? 'Build' : 'Accept'
@@ -4270,8 +4299,41 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const f = await fillChat($, { text, act: 'discuss' })
     if (!f.isFilled) $.ui.toast('Could not reach the chat box')
   })
+  // a proposed team is filled in where it is proposed: its name, what it is for, and who to invite. The agent's
+  // suggestions are there to press; nothing is made or sent before ACCEPT
+  const teamBox = (ch: Change, w: number, from: string): Row[] => {
+    const inner = w - 2, LW = 13, W = inner - LW - 2, { about, invite } = teamOffer(ch.about), nk = `tm-name-${ch.id}`, ak = `tm-about-${ch.id}`, ik = `tm-to-${ch.id}`
+    const to = a.teamTo?.[ch.id] ?? [], label = (t: string): Row => [...sp(1), ...g(t.padEnd(LW), K.dim)]
+    const put = (f: (l: string[]) => string[]) => update($, app, x => ({ ...x, teamTo: { ...x.teamTo, [ch.id]: f(x.teamTo?.[ch.id] ?? []) } }))
+    const add = async (v: string) => {
+      const xs = whoIn(v); if (!xs.length) return false
+      DRAFT.delete(ik); EDGEN.set(ik, (EDGEN.get(ik) ?? 0) + 1)
+      await put(l => [...new Set([...l, ...xs])]); await c.focus(fkey(ik)).catch(() => undefined)
+      return true
+    }
+    const take = async () => {
+      if (costs('CREATE TEAM', ch)) return goJoin($, FEATURE['CREATE TEAM'])
+      const name = (DRAFT.get(nk) ?? ch.offer ?? '').replace(/\s+/g, ' ').trim()
+      if (!name) return void await set($, { error: 'A team needs a name.' })
+      const typed = whoIn(DRAFT.get(ik) ?? '')      // typed, and ACCEPT pressed without Enter
+      await takeTeam($, c, ch, name, (DRAFT.get(ak) ?? about).trim(), [...new Set([...((await read($, app)).teamTo?.[ch.id] ?? []), ...typed])])
+    }
+    const bs: Row = a.busy ? [] : [...muted(`dis-${ch.id}`, 'Reject', () => changeAct($, c, ch, 'dismiss')), ...sp(1),
+      ...chatBtn(`chat-${ch.id}`, { id: `prp:${ch.id}`, state: ch.state, mark: ch.id, name: ch.offer ?? 'the team', text: `I want to discuss a team you proposed before I make it: "${ch.offer}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).\nRead it first (hwai state:proposals --state-id ${ch.state} --json), then tell me in a few plain lines why a team would help and who could be in it.` }), ...sp(1),
+      ...quiet(`prp:${ch.id}`, btn(`acc-${ch.id}`, 'Accept', true, take))]
+    const people = [...new Set([...invite, ...to])]
+    return box([pbtns([...g(' CREATE TEAM', K.bright, true), ...(from ? g(`  from ${from}`, K.dark) : [])], bs, inner), [],
+      [...label('Name'), ...field(nk, ch.offer ?? '', W, async v => { DRAFT.set(nk, v); await c.focus(fkey(ak)).catch(() => undefined); return false }, 'the team', false, undefined, 100)], [],
+      [...label('Description'), ...field(ak, about, W, async v => { DRAFT.set(ak, v); await c.focus(fkey(ik)).catch(() => undefined); return false }, 'what it is for', true, undefined, 1000)], [],
+      ...(people.length ? flow(people.map(x => to.includes(x)
+        ? [...btn(`tm-out-${x}`, `${x} ✕`, true, () => put(l => l.filter(q => q !== x)), `Do not invite ${x}`, true), ...sp(1)] as Row
+        : [{ t: ` + ${x} `, fg: K.dim, bg: K.field, b: true, k: `tm-in-${x}`, name: `Invite ${x}`, on: () => put(l => [...l, x]) }, ...sp(1)] as Row), W, 0).map((r, i) => [...label(i ? '' : 'Invite'), ...r]) : []),
+      [...label(people.length ? '' : 'Invite'), ...field(ik, '', W, add, 'an email or a username, then Enter')],
+      ...(costs('CREATE TEAM', ch) ? PAID : []), ...working(inner)], w, K.line)
+  }
   const changeBox = (ch: Change, w: number, from = '', here: (string | null)[] = []): Row[] => {
     const inner = w - 2, e = eyebrowOf(ch), look = lookOf(e, ch)
+    if (e === 'CREATE TEAM' && ch.applies) return teamBox(ch, w, from)
     // REJECT, CHAT, then what takes it at the right edge
     const bs: Row = [...muted(`dis-${ch.id}`, 'Reject', () => changeAct($, c, ch, 'dismiss')), ...sp(1),
       ...chatBtn(`chat-${ch.id}`, { id: `prp:${ch.id}`, state: ch.state, mark: ch.id, name: ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.says?.[0]?.key ?? ch.what, text: `I want to discuss a proposal before I take or reject it: ${e.toLowerCase()}, "${ch.offer ?? ch.broad?.into ?? ch.task?.key ?? ch.what}"${ch.goal ? `, for the goal "${ch.goal}"` : ''} (proposal ${ch.id}, state ${ch.state}).\nRead it first (hwai state:proposals --state-id ${ch.state} --json): why it was proposed, what it was read from, and exactly what taking it would do. ${ch.says?.some(x => x.changes?.length) ? ` Taking it would: ${ch.says.map(x => `${x.key ? `"${x.key}": ` : ''}${(x.changes ?? []).map(q => q.text).join('; ')}`).join('. ')}.` : ''}${onboarding(a) ? ' Tell me in two short sentences what it is and what I get, then offer to do it.' : ' Tell me that in a few plain lines, then help me decide.'}` }),
@@ -4527,7 +4589,10 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // the first goals: every one the agent found, whole, one above the other, until each is answered
     const begun = !!sid && !!a.begun?.includes(sid)
     const firsts = held || begun || live.length && me.goals.length > 3 ? [] : all.filter(x => x.goal)
-    const n1 = held ? undefined : firsts[0] ?? e
+    // a team proposed for one of them is answered before them, on its own
+    const team = firsts.length ? all.find(x => x.eyebrow === 'CREATE TEAM' && !x.paid && firsts.some(y => y.goal!.key === x.change?.goal)) : undefined
+    if (team) firsts.length = 0
+    const n1 = held ? undefined : team ?? firsts[0] ?? e
     AT_BOTTOM.id = n1?.id ?? null
     const note = homeNote({ e: n1, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
       reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, mapping: FLIGHT?.goal === true || BUILDS.length > 0, looking: seeking(a), begun,
@@ -4569,7 +4634,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // the person: its diamond is on the map. None for the moment after an ACCEPT
     let tasksOn = 0
     const waits = all.filter(x => !x.help), blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
-    tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
+    tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : l.line === K.line ? K.text : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
     // a press brings its proposal into the box; with the first goals every one of them is there already
     // pressed again, what was in the box before comes back (or, answered since, what is first in the hopper)
     const bring = (id: string) => async () => {
@@ -5231,7 +5296,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       // ▾: ACCEPT opens a choice (the face or one of its teams); on no team it spawns at once
       ...quiet(`goal:${y.id ?? y.key}`, btn(`spawn-${y.state}-${y.key}`, homeTeams.length ? `ACCEPT ${a.spawnPick?.ek === ek ? '▴' : '▾'}` : 'Accept', false, async () => {
         if (!homeTeams.length) { if (atHome) launch(`spawn-${y.state}-${y.key}`, y.state, y.key, true); return proposalAct($, c, y, 'spawn') }
-        await set($, { spawnPick: a.spawnPick?.ek === ek ? null : { ek, to: null } })
+        const t = a.teamFor?.[y.id ?? y.key]      // the team made for it, unless it is gone
+        await set($, { spawnPick: a.spawnPick?.ek === ek ? null : { ek, to: t && homeTeams.some(q => q.id === t) ? `team:${t}` : null } })
       }, undefined, false, K.ink, K.wait))]
     // ACCEPT's choice, in the proposal's own box: the heading and the goal stay, ACCEPT stays where it was
     // as plain words, and under the goal the face and each team it is on; you choose, then CONFIRM
@@ -6283,7 +6349,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const make = async () => {
         const v = (DRAFT.get(tk) ?? '').trim(); if (!v) return false
         await set($, { newPick: { ...np, busy: 'Making the team…', error: null } })
-        const e = await createTeam($, c, who ?? '', v, picked)
+        const e = (await createTeam($, c, who ?? '', v, picked)).error ?? null
         if (!e) { DRAFT.delete(tk); EDGEN.set(tk, (EDGEN.get(tk) ?? 0) + 1); await set($, { filter: 'teams' }) }
         await done(e)
         return !e
