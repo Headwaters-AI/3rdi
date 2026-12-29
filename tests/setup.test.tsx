@@ -12,7 +12,7 @@ const task = { state: 'fs_s', id: 'prp_t', kind: 'task', note: null, author: nul
 const at = (o: any = {}) => ({ ...APP0, page: 'home', stage: 4, free: false, feedsLoaded: true, feeds: [], next: { fs_s: { picks: [], order: [] } }, changes: { fs_s: [] },
   faces: [{ alias: 'me', name: 'Ada', specialty: '', stateId: 'fs_s', shared: [], goals: goalsOf('fs_s', items) }], ...o })
 const world = (a: any) => { const w = { a, version: 1, kept: {} as any, filled: '' }
-  return { w, $: { state: { get: async () => ({ value: w.a, version: w.version }), set: async (_: any, v: any) => { w.a = v; w.version++; return { isSet: true } } }, ui: { toast: () => undefined },
+  return { w, $: { state: { get: async () => ({ value: w.a, version: w.version }), set: async (_: any, v: any) => { w.a = v; w.version++; return { isSet: true } } }, ui: { invalidate: () => undefined, toast: () => undefined },
     store: { get: async (k: string) => w.kept[k], set: async (k: string, v: any) => { w.kept[k] = v; return { isSet: true } } }, prompt: { fill: async (x: any) => { w.filled = x.text; return { isFilled: true } } } } as any } }
 const see = (a: any, tick = 0) => (AT_BOTTOM.id = null, draw(world(a).$, {} as any, 108, 'ada', tick, 48))
 const all = { monthly: true, specialty: 'A baker', description: 'Bakes.', trust: 'some', sources: { waiting: 0, tokens: 0, compiled: 3 }, files: true, chatgpt: true }

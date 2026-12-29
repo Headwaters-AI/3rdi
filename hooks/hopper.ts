@@ -23,10 +23,13 @@ export type Hold = {
   own?: readonly Entry[]
   /** the one goal a never-paid account works on, null before it is chosen; undefined for an account that paid */
   working?: string | null
-  /** an agent has finished a task here: from then on, what is free and what needs a plan take turns */
+  /** the first task is behind them (done, rejected, or none was found): from then on, what needs a plan and what is free
+   *  take turns, ~me's awakening first */
   begun?: boolean
   /** the entry the person is looking at: it stays where it is, whatever the ranking says */
   open?: string | null
+  /** whether the entry they looked at last needed a plan: the next one is of the other kind */
+  openPaid?: boolean
 }
 
 const OFFER: Record<string, Eyebrow> = { connect_feed: 'CONNECT FEED', create_face: 'CREATE FACE', update_face: 'UPDATE FACE', create_team: 'CREATE TEAM' }
@@ -50,10 +53,10 @@ export const eyebrowOf = (ch: Change): Eyebrow => ch.purpose ? 'DEFINE PURPOSE' 
 export const needsPlan = (e: Eyebrow, goal: string | null | undefined, working: string | null | undefined): boolean =>
   working !== undefined && !ALWAYS_FREE.has(e) && (ALWAYS_PAID.has(e) || (working !== null && !!goal && goal !== working))
 
-/** free and paid in turn, a free one first, each kind in its own order; once one runs out the other goes on */
-const inTurn = (xs: Entry[]): Entry[] => {
+/** free and paid in turn, each kind in its own order; once one runs out the other goes on */
+const inTurn = (xs: Entry[], paidFirst: boolean): Entry[] => {
   const free = xs.filter(x => !x.paid), paid = xs.filter(x => x.paid)
-  return Array.from({ length: Math.max(free.length, paid.length) }, (_, i) => [free[i], paid[i]]).flat().filter((x): x is Entry => !!x)
+  return Array.from({ length: Math.max(free.length, paid.length) }, (_, i) => paidFirst ? [paid[i], free[i]] : [free[i], paid[i]]).flat().filter((x): x is Entry => !!x)
 }
 
 /** a proposed goal's entry, by its lasting id: a rename keeps it open, or skipped */
@@ -81,7 +84,9 @@ export function hopper(h: Hold): Entry[] {
   const ranked = h.picks.map(p => all.get(p.proposal ? `prp:${p.proposal}` : p.goal ? named.get(p.goal) ?? '' : `step:${p.key ?? ''}`)).filter((e): e is Entry => !!e)
   // a Set keeps the first place each has: the agent's ranking, then the rest as they came
   let out = [...new Set([...ranked, ...all.values()])]
-  if (h.working !== undefined) out = h.begun ? inTurn(out) : [...out.filter(e => !e.paid), ...out.filter(e => e.paid)]
+  // what is open stands apart: what follows it is of the other kind
+  const turns = (xs: Entry[]): Entry[] => { const now = xs.find(e => e.id === h.open); return [...(now ? [now] : []), ...inTurn(xs.filter(e => e !== now), !(now?.paid ?? h.openPaid))] }
+  if (h.working !== undefined) out = h.begun ? turns([...new Set([...(h.own ?? []), ...out])]) : [...out.filter(e => !e.paid), ...out.filter(e => e.paid)]
   // a team comes right before the goal it was proposed for, so the goal can then go to it. Not where it needs a plan:
   // the goal does not wait for one
   for (const t of out.filter(e => e.eyebrow === 'CREATE TEAM' && !e.paid)) {

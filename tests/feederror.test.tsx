@@ -5,7 +5,7 @@ const spans = (rs: any[]): any[] => rs.flatMap(r => r.flatMap((x: any) => x.bloc
 const row = (o: any) => ({ feed: 'signal', title: 'Signal', blurb: '', status: 'done', phase: 3, pct: 0, note: 'Read 3 conversations.', mode: 'read', modes: ['read'], goals: 'ask', ...o })
 const page = async (o: any) => {
   let v: any = { ...APP0, page: 'home', stage: 4, openFace: 'me', faceTab: 'feeds', faces: [{ alias: 'me', name: 'Ada', specialty: '', stateId: null, shared: [], goals: [] }], feeds: [row(o)] }
-  const $ = { state: { get: async () => ({ value: v, version: 1 }), set: async (_: any, x: any) => { v = x; return { isSet: true } } }, ui: { status: () => {}, toast: () => {} } } as any
+  const $ = { state: { get: async () => ({ value: v, version: 1 }), set: async (_: any, x: any) => { v = x; return { isSet: true } } }, ui: { invalidate: () => undefined, status: () => {}, toast: () => {} } } as any
   return { all: spans(await draw($, {} as any, 96, 'ada', 0)), now: () => v.feeds[0] }
 }
 test('what did not work on a feed is an error in orange, and its cross clears it', async () => {

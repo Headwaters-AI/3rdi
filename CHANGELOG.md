@@ -2,7 +2,7 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
-## 0.26.3
+## 0.27.5
 
 - **Send a drafted message from Home.** When a step waits on you to send something an agent wrote, its box shows who it goes to, the address it leaves from and the text, with SEND beside CHAT. A draft that serves no goal shows too.
 - **Large feeds finish.** A feed with more than one read can carry is read in parts, oldest first, each kept before the next begins.
@@ -13,6 +13,30 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 - **ABOUT:** RESTART shows only while the film is paused.
 - **Sign-up leaves the cursor where you put it.** A wrong field turns its name orange and says why. Whether a name is taken is no longer guessed: Headwaters says so when you create the account.
 - Needs hwai 0.3.42.
+
+## 0.27.4
+
+- **AWAKEN ~ME** and the other proposals about a face have their name in brown. The line above AWAKEN ~ME no longer says your agent finished a task you rejected.
+
+## 0.27.3
+
+- **AWAKEN ~ME** comes right after your first task, whether it was done, rejected or none was found. From then on what needs a plan and what is free really take turns.
+
+## 0.27.2
+
+- **An answer on Home that could not be saved** says why, under the proposal. Before, REJECT and ACCEPT could look as if they did nothing.
+
+## 0.27.1
+
+- **The first sync's film** says why it plays, and what the sync has found so far is quieter under it.
+
+## 0.27.0
+
+- **A film while your first feed is read: The third I,** with your own @name~me in it. When your goals are ready it says so and plays on: press SEE MY GOALS, or watch to the end. SKIP goes back to the map.
+- **Before CONNECT, a feed says what it reads and keeps:** the last 30 days, then what is new. Its description, which the list may cut, is there whole, and BACK stands beside CONNECT, for GitHub too.
+- **Long lists come in pages** that fit your window, with a number to go straight to any of them: the feeds you can add, your GitHub repositories and FACES. The feed list says where each kind runs or is managed.
+- **Among your mail accounts,** iCloud and On My Mac say what they are.
+- **A first run says "Installing hwai…"** while it installs the CLI, and gives npm's own reason if that fails.
 
 ## 0.26.2
 

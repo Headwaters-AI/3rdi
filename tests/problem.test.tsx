@@ -13,7 +13,7 @@ function world(sid: string, a: any, o: any = {}) {
     kept: o.kept ?? {}, calls: [] as string[], stdin: [] as string[], limits: [] as number[], asked: [] as any[], spawned: [] as any[], agents: o.agents ?? [], stopped: [] as string[] }
   const $: any = {
     state: { get: async (r: any) => ({ value: w.held[r.key], version: w.n }), set: async (r: any, v: any, x: any) => { if (x?.ifVersion !== undefined && x.ifVersion !== w.n) return { isSet: false }; w.held[r.key] = v; w.n++; return { isSet: true } } },
-    ui: { toast: () => undefined, scroll: async () => undefined, open: async () => ({ isPlaced: true }), focus: async () => ({}), status: () => undefined, panes: async () => [], copy: async () => ({ isCopied: true }) },
+    ui: { invalidate: () => undefined, toast: () => undefined, scroll: async () => undefined, open: async () => ({ isPlaced: true }), focus: async () => ({}), status: () => undefined, panes: async () => [], copy: async () => ({ isCopied: true }) },
     store: { get: async (k: string, x?: any) => x?.isVersioned ? { value: w.kept[k], version: 1 } : w.kept[k], set: async (k: string, v: any) => { w.kept[k] = JSON.parse(JSON.stringify(v)); return { isSet: true } }, delete: async (k: string) => { delete w.kept[k] } },
     clock: { sleep: async () => undefined }, session: { id: async () => o.session ?? 'S1' },
     tool: { list: async () => [], call: async (x: any) => { w.stopped.push(x.task_id); return { result: {} } } },
@@ -143,7 +143,7 @@ test('an error on the first screen is said whole, at any width', () => {
 test('CHAT says the person is new while they are, and not after', async () => {
   const g = { state: 'fs_c', id: 'p1', number: null, key: 'The bakery is thriving', description: '', proposed: true, achieved: false, nodes: [], waits: [], active: [], parts: [], refs: [] }
   for (const [begun, says] of [[[], true], [['fs_c'], false]] as const) {
-    const x = world('fs_c', { free: true, stage: 4, fresh: ['fs_c'], begun }), { sent } = told(x)
+    const x = world('fs_c', { free: true, stage: 4, fresh: ['fs_c'], begun, awakenNo: true }), { sent } = told(x)
     x.w.held.app.faces[0].goals = [g]; x.w.held.app.goals = [g]
     const chat = spans(await see(x.$)).find((s: any) => /^(chat|talk|discuss)/.test(s.k ?? '') && /Chat/i.test(`${s.t}${s.name}`))
     await chat.on()

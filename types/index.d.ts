@@ -132,6 +132,8 @@ export type App = {
   welcome?: boolean; lit?: string[] | null
   /** when an agent was sent to look for the first move on ~me's map; 1 once that is over, found or not */
   moved?: number
+  /** an agent finished the first task while 3rdI was open */
+  finished?: boolean
   /** signing in: the account is asked which set-up step it is on, and no step is drawn until it answers */
   entering?: boolean
   /** the account could not be read as it opened: which step it is on is not known, and no step is drawn */
