@@ -344,7 +344,7 @@ export const exampleLine = (about: Row, w: number, tick = 0, at = Infinity, now?
     : plan.trips.filter(t => at >= t.at[0]! && at < t.at[t.at.length - 1]!).length + (plan.rounds[LAST]?.jobs.filter(j => at >= j.to).length ?? 0)
   const wets = going ? [0, 3, 5].map(k => k + 2 * Math.floor(at / 2100)) : []
   const end = [...about, ...sp(2), ...g(going ? 'syncing 3' : 'in 4m', K.dim), ...sp(2), ...(work ? atWork(work, tick) : sp(3))]
-  const row: Row = [...sp(1), ...g(`${MARK} 3rdI`, K.bright, true), ...sp(2)]
+  const row: Row = [...sp(1), ...g(`${MARK} 3rdI`, K.dark, true), ...sp(2)]
   // room for the longest it says at the right, so the feeds stay as they are when the sync ends
   const room = w - 2 - (width(about) + 2 + 'syncing 3'.length + 2 + 3) - 2 - 3, places: { id: string; x: number; w: number }[] = []
   for (const f of SHOWN) { if (width(row) + f.length + 3 > room) break; places.push({ id: `open:${f}`, x: width(row), w: f.length + 2 }); row.push(...g(` ${f} `, K.dim, true, K.field), ...sp(1)) }

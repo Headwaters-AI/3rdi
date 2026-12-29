@@ -3972,20 +3972,20 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   }
   const top: Row = only
     // before joining there is one place to be, with no FACES or TEAMS to go to: it carries 3rdI's name, and is the way back to it
-    ? right([...sp(1), ...(atHome || !setupDone ? g(` ${MARK} 3rdI`, K.bright, true) : [...g(` ${MARK}`), ...link('back-home', ' 3rdI ', K.dim, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)]), ...firstBack],
+    ? right([...sp(1), ...(atHome || !setupDone ? g(` ${MARK} 3rdI`, K.dark, true) : [...g(` ${MARK}`), ...link('back-home', ' 3rdI ', K.dark, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)]), ...firstBack],
       a.page === 'join' ? [...joinBtn, ...sp(1)] : [...aboutBtn, ...sp(1), ...(free && begunMap ? [...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
     // after it, the filter at the left, then home and the account
-    // home and its view are one button at the far left (⢿⡷, 3rdI's mark, the view, ▽): bright on home itself, dim once a face,
-    // a goal or the account is open. It opens to ⢿⡷ FACES TEAMS; picking one goes to that home
+    // home and its view are one button at the far left (⢿⡷, 3rdI's mark, the view, ▽), dark grey; bold on home itself, not
+    // once a face, a goal or the account is open. It opens to ⢿⡷ FACES TEAMS; picking one goes to that home
     : right([...sp(1), ...(a.topFilterOpen
         // ' ⢿⡷ ' lights with whichever of FACES and TEAMS is under the pointer (FACES takes no space of its own before it)
-        // both drawn dim; the one under the pointer and the ⢿⡷ light dark on bright. The terminal inverts the button
+        // both drawn dark grey; the one under the pointer and the ⢿⡷ light dark on bright. The terminal inverts the button
         // under the pointer, so its lit colours are given inverted (bright on dark) to show as dark on bright
         ? [{ t: ` ${MARK} `, fg: K.dark, follow: ['hv-home', 'hv-faces', 'hv-teams'], litBy: { 'hv-home': { fg: K.bg, bg: K.bright }, 'hv-faces': { fg: K.bg, bg: K.bright }, 'hv-teams': { fg: K.bg, bg: K.bright } } },
           ...(['home', 'faces', 'teams'] as const).flatMap(f => [
-          ...link(`f-${f}`, f === 'home' ? 'HOME ' : ` ${f.toUpperCase()} `, K.dim, async () => { if (f === 'home') void loadFeeds($, c); await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
+          ...link(`f-${f}`, f === 'home' ? 'HOME ' : ` ${f.toUpperCase()} `, K.dark, async () => { if (f === 'home') void loadFeeds($, c); await set($, { filter: f, topFilterOpen: false, page: 'home', open: null, openFace: null, openSource: null }) })
             .map(x => ({ ...x, scope: `hv-${f}`, litBy: { [`hv-${f}`]: { fg: K.bright, bg: K.bg } } }))])]
-        : [...g(` ${MARK}`), ...link('top-filter', ` ${homeView(a).toUpperCase()} ▽ `, atHome ? K.bright : K.dim, async () => { await set($, { topFilterOpen: true }) }, atHome)])],
+        : [...g(` ${MARK}`), ...link('top-filter', ` ${homeView(a).toUpperCase()} ▽ `, K.dark, async () => { await set($, { topFilterOpen: true }) }, atHome)])],
       [...(C >= 72 || a.film ? [...aboutBtn, ...sp(1)] : []), ...(a.page === 'account' || a.film && C < 72 ? [] : [...btn('search', '⌕', false, () => openSearch($, c), 'Search', false, K.bright, K.btn), ...sp(1), ...waitingNow(), ...btn('new', 'New', false, async () => { await set($, { newPick: a.newPick ? null : { kind: 'pick' }, newFace: false, page: 'home', open: null, openFace: null, error: null }) }, 'Make a face, a goal or a team', false, K.faceText, K.face), ...sp(1)]), ...meBtn, ...sp(1)], C)
   const out: Row[] = [top]
   // a newer CLI or 3rdI: a banner at the top of Home with UPDATE; Later puts it away until a newer one comes
