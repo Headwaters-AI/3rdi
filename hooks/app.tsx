@@ -4991,7 +4991,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       rows.push(...ptext(gh.pick, inner, K.bright, true), ...ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dim),
         [], [...sp(1), ...g('FOR THE GOAL', K.bright, true)], ...goalLines('new-github', gh.goal ?? null, inner, x => setGithub($, { goal: x })),
         [], [...sp(1), ...g('TRUST LEVEL', K.text, true)], ...trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }), [],
-        ...(a.busy ? ptext(`◷ ${a.busy}`, inner, K.dim) : [pbtns([], [...(setupDone ? [...muted('repo-cancel', 'Cancel', back), ...sp(2)] : []), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))], inner)]), [])
+        ...(a.busy ? ptext(`◷ ${a.busy}`, inner, K.dim) : [pbtns([], [...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c), 'Connect', false, K.ink, K.wait)], inner)]), [])
     } else {
       const q = (a.addFilter ?? '').trim(), on = new Set(a.feeds.filter(f => f.status !== 'new').map(f => f.feed.toLowerCase()))
       const found = (gh.repos ?? []).filter(r => !on.has(`github:${r.repo}`.toLowerCase()) && r.repo.toLowerCase().includes(q.toLowerCase()))
@@ -5005,7 +5005,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       else for (const r of found.slice(0, 12)) rows.push([...sp(1), ...link(`repo-${r.repo}`, ` ${r.repo} `, K.dim, pick(r.repo)), ...(r.private ? g(' private', K.dark) : [])])
       if (gh.repos && !gh.error && !found.length && !typed) rows.push([...sp(2), ...g('None match.', K.dark)])
       if (found.length > 12) rows.push([...sp(2), ...g(`${found.length - 12} more: type to find one.`, K.dark)])
-      rows.push([])
+      // back to every feed there is
+      rows.push([], pbtns([], muted('repos-back', 'Back', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFilter: '', addTrust: null }) }), inner), [])
     }
     return panel(C, addSize, rows, K.line, g(' ADD GITHUB ISSUES ', K.bright, true), !setupDone ? undefined : xBtn('repo-close', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFeed: false, addFilter: '', addTrust: null }) }))
   }
