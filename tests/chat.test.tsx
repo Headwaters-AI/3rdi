@@ -33,16 +33,16 @@ const page = async (a: any, cols?: number, h?: number) => flat(await rowsOf(a, c
 // a page and a stand-in for hwai: `says` answers each command by its words
 const stage = async (o: any, says: (args: string[]) => any = () => ({})) => {
   clearWeather(); clearGarden(); closeChat()
-  const { w, $ } = world(at(o)), ran: string[] = [], box = { text: '' }
+  const { w, $ } = world(at(o)), ran: string[] = [], box = { text: '' }, sent: string[] = []
   Object.assign($, { store: { set: async () => {}, get: async () => null }, ui: { invalidate: () => undefined, toast: () => {} }, clock: { sleep: async () => {} },
-    prompt: { fill: async (p: any) => { box.text = p.text; return { isFilled: true } }, read: async () => ({ text: box.text }) },
+    prompt: { submit: async (p: any) => { sent.push(p.text); return o.refuse ? { drop: 'no' } : { text: p.text } }, fill: async (p: any) => { box.text = p.text; return { isFilled: true } }, read: async () => ({ text: box.text }) },
     process: { run: async (a: string[]) => { if (a[0] === 'sh') return { exitCode: 0, stdout: '/bin/hwai', stderr: '' }; ran.push(a.slice(1).join(' ')); return { exitCode: 0, stdout: JSON.stringify(says(a.slice(1))), stderr: '' } } } })
   const see = (now = Date.now(), tick = 0) => draw($, {} as any, 108, 'ada', tick, 48, now)
   // whatever still flew in the test before this one lands
   for (const m of [60_000, 120_000]) await see(Date.now() + m)
   clearGarden(); AT_BOTTOM.id = o.bottom ?? null
   const press = async (k: string) => spans(await see()).find(x => x.k === k)!.on()
-  return { w, $, ran, box, see, press, text: async (now?: number, tick?: number) => flat(await see(now, tick)), did: (cmd: string, text: string, isError = false) => doneInChat($, {} as any, cmd, { text, isError }) }
+  return { w, $, ran, box, sent, see, press, text: async (now?: number, tick?: number) => flat(await see(now, tick)), did: (cmd: string, text: string, isError = false) => doneInChat($, {} as any, cmd, { text, isError }) }
 }
 const lists = (props: any[] = [], its: any = items) => (a: string[]) => a[0] === 'state:proposals' ? { proposals: props } : a[0] === 'state:get' ? { data: its } : {}
 const ONE = { changes: { fs_h: [change()] }, bottom: 'prp:prp_1', next: { fs_h: { picks: [], order: [] } } }
@@ -122,7 +122,7 @@ test('a proposed goal reworded shows its new words; taken in the chat it goes on
 })
 test('what else it writes on the map meanwhile sends a ghost from CHAT; the box stays and the chat goes on', async () => {
   const s = await stage({ ...ONE, changes: { fs_h: [change({ id: 'prp_5' })] }, bottom: 'prp:prp_5' }, lists([{ id: 'prp_5', kind: 'new_step', goal: { key: 'I am strong and rested' }, ops: [{ op: 'add', item: { key: 'a walk every evening' } }] }])); await s.press('chat-prp_5'); heard('prp_5')
-  const rows = await s.see(), row = rows.findIndex((r: any) => flat([r]).includes('CHAT') && flat([r]).includes('REJECT'))
+  const rows = await s.see(), row = rows.findIndex((r: any) => flat([r]).includes('CHAT') && flat([r]).includes(' ✕ '))
   await s.did('hwai state:edit "I sleep eight hours" --value "since May" --state-id fs_h', '{"result":"ok"}')
   const t = Date.now(), rs = await s.see(t), rs2 = await s.see(t + 40), ghost = rs2.findIndex((r: any) => r.some((x: any) => /^[ᗣᗧ] $/.test(x.t) && x.fg === '#c8ff37'))
   expect([rs.length === rows.length, ghost > row - 3 && ghost <= row, chatOf()?.id, flat(rs2).includes('a walk every evening')]).toEqual([true, true, 'prp:prp_5', true])
@@ -181,4 +181,43 @@ test('after login the proposals are read beside the goals, once, and the loader 
     const at = (w: string) => s.ran.findIndex(x => x.startsWith(w))
     expect([at('state:proposals') > 0, at('state:proposals') < at('state:get') + 2, READING.size]).toEqual([true, true, 0])
   }
+})
+const chatName = (key: string) => key === 'chat-prp_1' ? 'a walk every evening' : 'The garden feeds us'
+test('before joining, CHAT leaves only its box lit, with END CHAT and what to do; nothing else can be pressed until it ends', async () => {
+  const free = { free: true, begun: ['fs_h'], awakenNo: true, working: { fs_h: 'I am strong and rested' } }
+  for (const [o, key, name] of [[{ ...ONE, ...free }, 'chat-prp_1', 'UPDATE GOAL'],
+    [{ ...free, begun: [], changes: { fs_h: [] }, next: { fs_h: { picks: [], order: [] } }, faces: [face(goalsOf('fs_h', items.slice(-1)))], bottom: null }, 'chat-prop-fs_h-The garden feeds us', 'CREATE GOAL']] as any[]) {
+    const s = await stage(o), before = spans(await s.see()).filter(x => x.k || x.input).length
+    expect(before > 3).toBe(true)
+    s.box.text = 'half a thought'; await s.press(key)
+    // sent at once, and what they were typing stays
+    expect([s.sent.length, s.sent[0]!.startsWith('[3rdI discuss] '), s.box.text]).toEqual([1, true, 'half a thought'])
+    const rows = await s.see(undefined, 0), t = flat(rows)
+    expect(spans(rows).filter(x => x.k || x.input || x.scope || x.reveals).map(x => x.k)).toEqual(['chat-end'])
+    expect([t.includes(`${name} ᗧ`), flat(await s.see(undefined, 2)).includes(`${name} ᗣ`), t.replace(/[║\s]+/g, ' ').includes('Your agent has your message and will answer in the chat. Ask it anything, or tell it what to change.'), /ACCEPT|EDIT|CHATTING| ✕ /.test(t.split('╔').pop()!)]).toEqual([true, true, true, false])
+    const end = spans(rows).find(x => x.k === 'chat-end')!
+    const line = spans([rows.find((r: any) => flat([r]).includes(`${name} ᗧ`))!]).find(x => x.t === 'ᗧ')!, body = rows.slice(rows.findIndex((r: any) => flat([r]).includes('END CHAT.')) + 1, rows.findIndex((r: any, i: number) => i > rows.findIndex((q: any) => flat([q]).includes('END CHAT.')) && flat([r]).includes('╚')))
+    expect([end.t, end.bg === line.fg, new Set(spans(body).filter(x => x.t.trim() && !/[║═]/.test(x.t)).map(x => x.fg)).size]).toEqual([' END CHAT ', true, 1])
+    // its flower and stem keep their colour, and only they do
+    const at0 = rows.findIndex((r: any) => flat([r]).includes('╔')), lime = (r: any[]) => r.filter((x: any) => x.t.trim() && x.fg === end.bg || x.fg === '#cbc8c7').length
+    expect([rows.slice(at0 - 6, at0).some((r: any) => r.some((x: any) => x.t === '│' && !/^#(3|4|5)/.test(x.fg))), rows.slice(at0 - 6, at0).reduce((n: number, r: any) => n + lime(r), 0) > 0, rows.slice(0, at0 - 6).reduce((n: number, r: any) => n + lime(r), 0)]).toEqual([true, true, 0])
+    await end.on()
+    // the agent is told at once too
+    expect([s.sent.slice(1), s.box.text, chatOf(), s.ran.length, spans(await s.see()).filter(x => x.k || x.input).length]).toEqual([[`We're done discussing "${chatName(key)}". Leave the proposal as it is.`], 'half a thought', null, 0, before])
+  }
+  // refused: the box is as it was
+  const no = await stage({ ...ONE, ...free, refuse: true }); await no.press('chat-prp_1')
+  expect([chatOf(), spans(await no.see()).some(x => x.k === 'chat-end')]).toEqual([null, false])
+})
+test('before joining, CHAT on a step blocked on the person only writes the message: their words are the answer', async () => {
+  const s = await stage({ free: true, begun: ['fs_h'], awakenNo: true, working: { fs_h: 'The bakery on Elm Street is thriving' }, changes: { fs_h: [] }, bottom: 'step:the oven is chosen' })
+  await s.press('home-unblock'); const draft = s.box.text, says = async () => (await s.text()).replace(/[║\s]+/g, ' ')
+  expect([s.sent.length, draft.startsWith('[3rdI unblock] '), (await says()).includes("I've drafted a message to your agent. Add notes to it, or just hit return.")]).toEqual([0, true, true])
+  // ended before it is sent: the message is taken back, what they typed stays
+  s.box.text = `${draft}my note`; await s.press('chat-end'); expect([s.box.text, chatOf(), s.sent.length]).toEqual(['my note', null, 0])
+  await s.press('home-unblock'); expect(heard(s.box.text, true)).toBe(true)
+  expect((await says()).includes('Your agent has your message')).toBe(true); await s.press('chat-end')
+  // another message sent instead: CHAT's was given up
+  await s.press('home-unblock'); expect([heard('[3rdI] something of its own'), heard('hello', true)]).toEqual([false, true])
+  expect(spans(await s.see()).some(x => x.k === 'chat-end')).toBe(false)
 })

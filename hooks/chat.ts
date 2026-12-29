@@ -5,19 +5,25 @@ export type Chat = {
   name: string        // what it says, for END CHAT's line
   mark: string        // what tells a message about it: its proposal id, or the goal's key
   btn: string         // its CHAT button
+  draft?: string      // the message CHAT wrote, as it stands in the message box until it is sent
   next?: string       // the last proposal the agent made meanwhile: the one that replaces this one, if it is dismissed
 }
 // CHAT only writes a message: until it is sent (it may be deleted instead) nothing is being discussed
 let CHAT: Chat | null = null, ASKED: Chat | null = null
 export const chatOf = (): Chat | null => CHAT
+export const askedOf = (): Chat | null => ASKED
 export const chatting = (id: string): boolean => CHAT?.id === id
 /** CHAT was pressed: its message is in the message box, not sent */
 export const askChat = (c: Chat) => { ASKED = c }
+/** CHAT's message is sent already: the chat is on */
+export const openChat = (c: Chat) => { CHAT = c; ASKED = null }
 /** the chat is over: whatever chat it is, or only the one about `id` */
 export const closeChat = (id?: string) => { if (!id || CHAT?.id === id) CHAT = null; if (!id || ASKED?.id === id) ASKED = null }
-/** a message went to the agent: when it is the one CHAT wrote, the chat is on */
-export const heard = (text: string): boolean => {
-  if (!ASKED || !text.includes(ASKED.mark)) return false
+/** a message went to the agent: when it is the one CHAT wrote, the chat is on; another one the person wrote (`typed`) means
+ * that CHAT's was given up. True when either changed what is shown */
+export const heard = (text: string, typed = false): boolean => {
+  if (!ASKED) return false
+  if (!text.includes(ASKED.mark)) { if (typed) ASKED = null; return typed }
   CHAT = ASKED; ASKED = null
   return true
 }

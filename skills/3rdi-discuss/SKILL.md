@@ -27,6 +27,8 @@ If the message says they are new to 3rdI, its "Someone new" part comes before wh
   - **Take it or drop it only when they say so:** `state:proposals --accept <prp_...>` or `--dismiss <prp_...>`; for a
     proposed goal, `state:edit "<goal>" --status stated` or `state:delete "<goal>"`. If you are not sure they said yes, ask.
     A task you accept for them starts an agent of 3rdI's own, as SPAWN AGENT does: do not do its work yourself.
+- **They say they are done talking about it,** in any words: call 3rdI's own tool with `chat: "done"` (its full name ends in
+  `__setup`; load it if it is not in your list). Their page then goes back to normal. It accepts and dismisses nothing.
 - **"We're done discussing ...":** they closed the chat. Change nothing more on that proposal, and go on with what they
   write after it. If they wrote nothing after it, one short line is enough.
 
