@@ -24,7 +24,7 @@ export type FeedRow = {
   /** what agents may do with it on this machine (read, drafts, full), and what it can be */
   mode?: string; modes?: string[]
   /** the accounts it holds on this computer, for a feed with several, and whether it reads each (hwai feed:accounts) */
-  accounts?: { id: string; name: string; read: boolean; texts?: number }[]   // texts: what one left out had brought in, still on the face
+  accounts?: { id: string; name: string; read: boolean; texts?: number; in?: string }[]   // texts: what one left out had brought in, still on the face; in: an address of that account
   /** what agents may do to the goals with what it shows: ask, settle or edit (hwai feed:goals) */
   goals?: string
   /** how often it is synced, in seconds (its premise's TTL; hwai feed:every) */

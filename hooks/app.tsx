@@ -1203,7 +1203,7 @@ export async function loadFeeds($: Api, c: Ctx, face?: string) {
   await readKept($, checks, at).catch(() => undefined)
   // a feed whose only lack is its sign-in ("run hwai feed:connect <feed>") is what CONNECT does: offer it,
   // never "not readable here"
-  const all = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[]; each?: string; accounts?: { id: string; name: string }[] }[] | undefined) ?? []
+  const all = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[]; each?: string; accounts?: { id: string; name: string; in?: string }[] }[] | undefined) ?? []
   // GitHub is not a feed but one for each repository: ADD FEED's picker connects them
   const gh = all.find(f => f.feed === 'github' && f.each)
   await update($, app, x => ({ ...x, github: gh ? { ...x.github, problem: gh.problem } : null }))
@@ -1402,16 +1402,23 @@ async function setEvery($: Api, c: Ctx, feed: string, n: number) {
   await set($, { busy: null, error: r.ok ? null : /command feed:every not found/i.test(r.error) ? 'Update the hwai CLI on your account page (your @name, top right) to choose this.' : r.error })
   await loadFeeds($, c)
 }
+type Account = NonNullable<FeedRow['accounts']>[number]
+/** the accounts after one is ticked or not: an account goes with its addresses, and with the last of them (hwai keeps the same rule) */
+export function tickAccount(xs: Account[], id: string, on: boolean): Account[] {
+  const up = xs.find(x => x.id === id)?.in, ys = xs.map(x => x.id === id || x.in === id ? { ...x, read: on } : x)
+  return up ? ys.map(x => x.id === up ? { ...x, read: ys.some(y => y.in === up && y.read) } : x) : ys
+}
 /** an account of a feed ticked or not: the next sync, and every search, reads only those ticked. One stays: with none
  *  there is nothing to read, and DISCONNECT is for that */
 async function setAccount($: Api, c: Ctx, f: FeedRow, id: string, on: boolean) {
-  if (!on && !(f.accounts ?? []).some(x => x.read && x.id !== id)) { $.ui.toast('Keep at least one, or disconnect the feed'); return }
-  const at = await atFace($), mark = (v: boolean) => setRows($, at.face, rows => rows.map(x => x.feed === f.feed ? { ...x, accounts: x.accounts?.map(y => y.id === id ? { ...y, read: v } : y) } : x))
+  const was = f.accounts ?? [], next = tickAccount(was, id, on)
+  if (!next.some(x => x.read)) { $.ui.toast('Keep at least one, or disconnect the feed'); return }
+  const at = await atFace($), mark = (accounts: Account[]) => setRows($, at.face, rows => rows.map(x => x.feed === f.feed ? { ...x, accounts } : x))
   // what was sorted under the other choice is not sent
   UPLOADS.delete(keyOf(at.face, f.feed))
-  await mark(on)
+  await mark(next)
   const { p: r } = await withConnector($, f.feed, ['feed:accounts', f.feed, on ? '--add' : '--remove', id, '--face', at.face], { stop: false }, 60_000)
-  if (!r.ok) { await mark(!on); await set($, { error: r.error }); return }
+  if (!r.ok) { await mark(was); await set($, { error: r.error }); return }
   if (!on) await readAccounts($, at, f.feed)
 }
 // a feed's accounts, and what each one left out had brought in and is still on the face. Calendars bring no texts
@@ -1440,6 +1447,29 @@ const FOLDER_HINT: Record<string, string> = {
   full: 'Agents edit the files in place. They never delete or run them.' }
 // the connectors in this session: each MCP server, by its tools' names (mcp__<server>__<tool>). One with only a
 // sign-in tool is not signed in yet. A connector of claude.ai, of a plugin, or of the person's own settings
+/** what a feed needs before it can be read here, in a line or two */
+const SETUP: Record<string, string> = {
+  telegram: 'Telegram keeps your chats locked, so you export them once from Telegram Desktop. A newer export later adds what is new.',
+  signal: 'It reads Signal for Mac, linked to your phone, with one small free program to open it. Your Mac asks you once to allow it.',
+  whatsapp: 'It reads WhatsApp for Mac, linked to your phone. Without it, you can export chats from your phone instead.',
+  github: "It uses GitHub's own command line tool, signed in to your account." }
+/** the feed picked, when it cannot be read yet: a connector to sign in to, or one that something is missing for */
+export function feedNeeds(a: App): { title: string; about: string; problem: string } | null {
+  const con = (a.connectors ?? []).find(x => `connector:${x.server}` === a.addPick)
+  if (con) return con.signedIn ? null : { title: con.name, about: 'It is one of your Claude connectors. Your sign-in stays with Claude.', problem: '' }
+  const own = a.addPick === 'github' ? a.github && { title: 'GitHub', problem: a.github.problem } : a.feeds.find(f => f.feed === a.addPick)
+  if (!own?.problem) return null
+  return { title: own.title, problem: own.problem, about: /Full Disk Access/.test(own.problem) ? 'Your Mac has to let your terminal read it: one switch in System Settings, called Full Disk Access.' : SETUP[a.addPick!] ?? own.problem }
+}
+
+/** the agent finished a turn while a feed waited to be set up: once it can be read, its page goes on to the trust level */
+export async function setUpNow($: Api, c: Ctx) {
+  const a = await read($, app)
+  if (!a.addFeed && a.page !== 'feeds' || !feedNeeds(a)) return
+  await loadFeeds($, c); await loadConnectors($)
+  const b = await read($, app)
+  if (b.addPick === 'github' && b.github && !b.github.problem) { await set($, { addPick: null }); await openGithub($) }
+}
 /** the feed chooser opened, on its list */
 async function openChooser($: Api) {
   void loadConnectors($)
@@ -3936,10 +3966,11 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         ? [...sp(1), { t: lead, fg: K.bright, b: true, k: `trust-${key}-${t}`, name: `Trust ${t}`, on: async () => { if (t !== now) await pick(t) } }, ...r] as Row
         : [...sp(1 + lead.length), ...r])
     })
-  // the accounts of a feed that holds several, a line each, ticked when it is read; nothing for a feed with only one
-  const accountLines = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: NonNullable<FeedRow['accounts']>[number]) => Row[]): Row[] => (xs ?? []).length < 2 ? [] : [[],
-    [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', K.text, true)], ...xs!.map((x): Row => [...sp(1),
-      { t: `${x.read ? '✓' : ' '} ${clip(x.name, inner - 5)}`, fg: x.read ? K.bright : K.dim, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) }]).flatMap((r, i) => [r, ...(under?.(xs![i]!) ?? [])])]
+  // the accounts of a feed that holds several, a line each, ticked when it is read, and under one the addresses it
+  // writes from when it has several; nothing for a feed with only one
+  const accountLines = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: Account) => Row[]): Row[] => (xs ?? []).length < 2 ? [] : [[],
+    [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', K.text, true)], ...xs!.map((x): Row => [...sp(x.in ? 5 : 1),
+      { t: `${x.read ? '✓' : ' '} ${clip(x.name, inner - (x.in ? 9 : 5))}`, fg: x.read ? K.bright : K.dim, b: x.read, k: `acct-${key}-${x.id}`, name: `${x.read ? 'Leave out' : 'Read'} ${x.name}`, on: () => pick(x.id, !x.read) }]).flatMap((r, i) => [r, ...(under?.(xs![i]!) ?? [])])]
   // the goal a repository is for, a line each: none (each piece goes where it belongs), then the open face's
   // goals and those of its teams
   const goalLines = (key: string, now: { key: string; state: string } | null, inner: number, pick: (x: { key: string; state: string } | null) => unknown): Row[] => {
@@ -4050,7 +4081,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         const k = `${f.feed} ${x.id}`, n = plural(x.texts, 'text'), to = async (v: string | null) => { await set($, { forget: v }) }
         return a.forget === k ? [...ptext(`Delete ${n} from your face for good? This cannot be undone.`, inner - 3, K.text).map((r): Row => [...sp(3), ...r]),
           [...sp(3), ...muted(`forget-no-${key}`, 'Cancel', () => to(null)), ...sp(2), ...btn(`forget-yes-${key}`, `Delete ${n}`, false, () => forgetAccount($, c, f.feed, x.id), undefined, false, K.ink, K.wait)]]
-          : [[...sp(3), ...g(`${n} from it ${x.texts === 1 ? 'is' : 'are'} still on your face. `, K.dim), ...muted(`forget-${key}-${x.id}`, 'Delete', () => to(k))]]
+          : [[...sp(x.in ? 7 : 3), ...g(`${n} from it ${x.texts === 1 ? 'is' : 'are'} still on your face. `, K.dim), ...muted(`forget-${key}-${x.id}`, 'Delete', () => to(k))]]
       })),
       ...(everyRows.length ? [[] as Row, ...everyRows] : []),
       ...(repo ? [[], [...sp(1), ...label('GOAL')], ...goalLines(key, f.goal ?? null, inner, x => setRepoGoal($, c, f.feed, x))] : []),
@@ -4875,15 +4906,27 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const w = panelW(C, addSize), inner = w - 2, first = !setupDone, title = g(first ? ' CHOOSE YOUR FIRST FEED ' : ' ADD FEED ', K.bright, true)
     const shut = first ? undefined : xBtn('add-close', async () => { await set($, { addFeed: false, addFilter: '', addPick: null, addTrust: null }) })
     const con = (a.connectors ?? []).find(x => `connector:${x.server}` === a.addPick), own = con ? undefined : a.feeds.find(f => f.feed === a.addPick)
+    const need = feedNeeds(a)
+    if (need) {
+      // it cannot be read yet: what it needs, and who does it with them. Once it can, this page is the next one
+      const again = async () => { await set($, { addPick: null, addTrust: null }); void loadFeeds($, c) }
+      return panel(C, addSize, [[], [...sp(1), ...g(need.title.toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)], [],
+        ...ptext(con ? `${need.title} needs you to sign in first.` : `${need.title} needs setting up first.`, inner, K.text, true), ...ptext(need.about, inner, K.dim), [],
+        ...ptext(con ? `SIGN IN lists your connectors in the chat: choose ${need.title} and approve it in your browser.` : 'Your agent sets it up with you, one step at a time.', inner, K.text), [],
+        pbtns([], [...(first ? [] : [...muted('feed-back', 'Back', again), ...sp(2)]), ...(con ? btn('feed-signin', 'Sign in', true, async () => { await $.command.run({ command: 'mcp' }) }, 'Sign in', false, K.ink, K.wait)
+          : agentBtn('feed-setup', 'Chat', () => fillChat($, { text: `Help me set up the ${need.title} feed on this machine. hwai says: ${need.problem} Follow the Headwaters skill's references/feeds.md (Setting a feed up).` })))], inner), []],
+        K.line, title, shut)
+    }
     if (con || own) {
       const id = a.addPick!, ours = con && a.feeds.find(f => f.feed === TAKES_OVER[con.server] && f.status !== 'new' && f.status !== 'skipped')
-      const kind = con ? (MAIL.test(id) ? 'send' : 'read') : (own!.modes ?? []).length > 1 ? 'send' : 'read'
       const back = async () => { await set($, { addPick: null, addTrust: null }) }
+      const kind = con ? (MAIL.test(id) ? 'send' : 'read') : (own!.modes ?? []).length > 1 ? 'send' : 'read'
       // every account is ticked until one is taken off, and one stays: nothing is read before CONNECT
       const left = a.addLeft?.feed === id ? a.addLeft.ids : [], accts = own?.accounts?.map(x => ({ ...x, read: !left.includes(x.id) }))
       const tick = async (x: string, on: boolean) => {
-        if (!on && accts!.filter(y => y.read).length < 2) { $.ui.toast('Keep at least one'); return }
-        await set($, { addLeft: { feed: id, ids: on ? left.filter(y => y !== x) : [...left, x] } })
+        const next = tickAccount(accts!, x, on)
+        if (!next.some(y => y.read)) { $.ui.toast('Keep at least one'); return }
+        await set($, { addLeft: { feed: id, ids: next.filter(y => !y.read).map(y => y.id) } })
       }
       return panel(C, addSize, [[], [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.bright, true), ...g(`   ${con ? con.source : 'built by Headwaters'}`, K.dim)],
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : []), [],
@@ -4892,25 +4935,23 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         K.line, title, shut)
     }
     const q = (a.addFilter ?? '').trim().toLowerCase(), hit = (t: string) => !q || t.toLowerCase().includes(q)
-    // a row: ✓ on one already connected, the name, what it reads, and what to press at the right
-    const nw = 18, row = (name: string, about: string, act: Row, on = false): Row => {
-      const press = act.find(y => y.on)   // the name presses what the row's button does
-      return pbtns([...g(on ? ' ✓ ' : '   ', K.accent), ...g(fill(clip(name.toUpperCase(), nw - 1), nw), on ? K.dim : K.text, true).map(x => press ? { ...x, k: `${press.k}-name`, on: press.on, name: press.name } : x), ...g(clip(about, inner - nw - 4 - width(act) - 3), K.dark)], act, inner)
-    }
-    const use = (id: string, name: string) => btn(`use-${id}`, 'Use', false, async () => { await set($, { addPick: id, addTrust: 'some' }) }, `Use ${name}`)
+    // a row: the name, which is the button, and what it reads; one connected has a ✓ and nothing to press
+    const nw = 18, row = (key: string, name: string, about: string, pick: () => unknown, on = false): Row =>
+      [...g(on ? ' ✓ ' : '   ', K.accent), ...(on ? g(fill(clip(name.toUpperCase(), nw - 1), nw), K.dim, true)
+        : [{ t: clip(name.toUpperCase(), nw - 1), fg: K.bright, b: true, k: key, name, on: pick }, ...sp(nw - clip(name, nw - 1).length)] as Row), ...g(clip(about, inner - nw - 5), K.dark)]
+    const use = (id: string) => async () => { await set($, { addPick: id, addTrust: 'some' }) }
     const isOn = (f: FeedRow) => f.status !== 'new' && f.status !== 'skipped'
     const built = a.feeds.filter(f => f.feed !== 'files' && !f.feed.startsWith('github:') && !f.feed.startsWith('connector:') && hit(f.title))
     const gh = a.github && hit('github issues') ? a.github : null, theirs = (a.connectors ?? []).filter(x => hit(x.name))
-    const setup = (k: string, title: string, why: string) => btn(k, 'Set up', false, () => fillChat($, { text: `Help me set up the ${title} feed on this machine. hwai says: ${why} Follow the Headwaters skill's references/feeds.md (Setting a feed up).` }))
     const head = (t: string): Row[] => [[], [...sp(1), ...g(t, K.bright, true)]], none = (t: string): Row => [...sp(3), ...g(t, K.dark)]
     return panel(C, addSize, [[], [...sp(1), ...g('⌕ ', K.dim), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Search feeds, connectors and plugins', w: inner - 4,
         change: async (v: string) => { await set($, { addFilter: v }) }, submit: () => undefined } }],
       ...head('BUILT BY HEADWATERS'),
-      ...built.map(f => row(f.title, f.blurb, isOn(f) ? [] : f.problem ? setup(`setup-${f.feed}`, f.title, f.problem) : use(f.feed, f.title), isOn(f))),
-      ...(gh ? [row('GitHub Issues', 'issues and pull requests, a repository at a time', gh.problem ? setup('setup-github', 'GitHub', gh.problem) : btn('pick-github', 'Use', false, () => openGithub($), 'Use GitHub Issues'))] : []),
+      ...built.map(f => row(`use-${f.feed}`, f.title, f.blurb, use(f.feed), isOn(f))),
+      ...(gh ? [row('pick-github', 'GitHub Issues', 'issues and pull requests, a repository at a time', () => gh.problem ? use('github')() : openGithub($))] : []),
       ...(built.length || gh ? [] : [none(!a.feedsLoaded ? 'Looking for feeds on this computer…' : 'None match.')]),
       ...head('YOUR CLAUDE CODE CONNECTORS AND PLUGINS'),
-      ...theirs.map(x => { const on = !newConnectors().includes(x); return row(x.name, x.source, on ? [] : x.signedIn ? use(`connector:${x.server}`, x.name) : btn(`conn-in-${x.server}`, 'Sign in', false, async () => { await $.command.run({ command: 'mcp' }) }), on) }),
+      ...theirs.map(x => row(`use-connector:${x.server}`, x.name, x.signedIn ? x.source : `${x.source} · not signed in`, use(`connector:${x.server}`), !newConnectors().includes(x))),
       ...(theirs.length ? [] : [none(q ? 'None match.' : 'None in this session yet.')]),
       ...head('FIND MORE'), ...ptext('Add any connector or plugin to Claude Code and it shows up in the list above.', inner, K.dim), [],
       [...sp(1), ...btn('browse-connectors', 'Browse connectors', false, () => openUrl($, 'https://claude.ai/settings/connectors')), ...sp(2), ...btn('browse-plugins', 'Browse plugins', false, async () => { await $.command.run({ command: 'plugin' }) })], []],
@@ -5954,7 +5995,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     out.push(...said)
     return out
   }
-  if (!opening && a.page === 'feeds') return centered(chooser(), a.addPick ? 'Your comfort level matters to us.' : "Connect one feed, and we'll start to build your goal map.")
+  if (!opening && a.page === 'feeds') return centered(chooser(), a.addPick ? feedNeeds(a) ? 'A few minutes, once. Then it syncs by itself.' : 'Your comfort level matters to us.' : "Connect one feed, and we'll start to build your goal map.")
 
   // ---------------- JOIN: what a plan gives, its payment page, then ChatGPT for a monthly one
   if (a.page === 'join') {

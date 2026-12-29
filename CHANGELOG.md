@@ -2,6 +2,13 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.25.3
+
+- **Choose the addresses of a mail account.** An account that writes from several addresses, like a support address beside your own, lists them under it, each with its own tick. A conversation of an address you leave out is not read, unless you wrote in it from another one. It needs hwai 0.3.39.
+- A mail account with one address shows it beside its name.
+- ADD FEED: press a feed's name to choose it. The buttons at the right are gone.
+- A feed that needs something first, like Telegram, says what on a page of its own, and CHAT has your agent set it up with you. A connector you are not signed in to has SIGN IN there. Once it is ready, the page goes on to the trust level.
+
 ## 0.25.2
 
 - **An update is offered only once you know your way.** On a free account, not before you accepted a proposal that needs a plan and 3rdI took you to JOIN. When you pay first, not before an agent has finished your first task. WELCOME! waits for that too. An update 3rdI cannot work without is still shown.

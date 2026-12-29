@@ -136,7 +136,7 @@ test('sign up: the form asks for a username, an email and a password, and back r
   // one feed to start with; one this machine cannot read offers to be set up
   expect(await until(/BUILT BY HEADWATERS/)).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'use-imessage' } as never)).toBeTruthy()
-  expect(await ui.find({ type: 'Button', key: 'setup-sessions' } as never)).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'use-sessions' } as never)).toBeTruthy()
   // no ✕: BACK, beside HOME, goes from a feed to the list, and from the list to who you are
   const has = async (key: string) => !!await ui.find({ type: 'Button', key } as never)
   expect([await has('add-close'), await has('first-back')]).toEqual([false, true])

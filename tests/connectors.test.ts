@@ -60,7 +60,12 @@ const page = async (o: any, cols = 72) => {
 const gmail = { feed: 'gmail', title: 'Gmail', blurb: '', problem: null, status: 'done', phase: 3, pct: 1, note: '' }
 test('ADD FEED says what its two lists are; a connector picked says whose place it takes, and that agents may draft', async () => {
   const l = await page({ addFeed: true })
-  expect(l.t.includes('BUILT BY HEADWATERS') && l.j.includes('"use-connector:claude_ai_Gmail"') && l.j.includes('"conn-in-claude_ai_Notion"')).toBe(true)
+  expect(l.t.includes('BUILT BY HEADWATERS') && l.j.includes('"use-connector:claude_ai_Gmail"') && l.j.includes('"use-connector:claude_ai_Notion"') && l.t.includes('not signed in')).toBe(true)
+  // the name is the button: nothing to press at the right
+  expect([/ (USE|SET UP|SIGN IN) /.test(l.t)]).toEqual([false])
+  // one not signed in says so on its own page, before any trust level
+  const s = await page({ addFeed: true, addPick: 'connector:claude_ai_Notion' })
+  expect([s.t.includes('needs you to sign in first'), s.j.includes('"feed-signin"'), s.t.includes('TRUST LEVEL'), s.t.includes('═ ADD FEED ═')]).toEqual([true, true, false, true])
   const p = await page({ addFeed: true, addPick: 'connector:claude_ai_Gmail', feeds: [gmail] })
   expect(p.t.includes('Takes the place of your Gmail feed') && p.t.includes('Agents write drafts') && p.j.includes('"feed-connect"')).toBe(true)
   expect(p.t.includes('NOTION') || p.t.includes('BUILT BY HEADWATERS')).toBe(false)

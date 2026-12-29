@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, AT_BOTTOM, FIRST_SYNC, draw, resetApp } from '../hooks/app'
+import { APP0, AT_BOTTOM, FIRST_SYNC, draw, resetApp, setUpNow } from '../hooks/app'
 
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.block ? flat(x.block.rows) : x.input ? x.input.value : x.t).join('')).join('\n')
 const spans = (rs: any[]): any[] => rs.flatMap(r => r.flatMap((x: any) => x.block ? spans(x.block.rows) : [x]))
@@ -24,14 +24,14 @@ const c = { focus: () => undefined, logout: async () => undefined } as any
 const see = async ($: any) => (AT_BOTTOM.id = null, draw($, c, 108, 'ada', 0, 48))
 const fresh = async ($: any) => { await resetApp($); FIRST_SYNC.on = false }
 
-const mail = { ...gmail, feed: 'mail', title: 'Apple Mail', accounts: [{ id: 'ada@work.example', name: 'Work (ada@work.example)', read: true }, { id: 'ada@home.example', name: 'Home (ada@home.example)', read: true }] }
+const mail = { ...gmail, feed: 'mail', title: 'Apple Mail', accounts: [{ id: 'ada@work.example', name: 'Work ada@work.example', read: true }, { id: 'ada@home.example', name: 'Home ada@home.example', read: true }] }
 const press = async ($: any, k: string) => spans(await see($)).find(x => x.k === k)!.on()
 
 test('a feed with several accounts asks which to read before it is connected, and names those ticked', async () => {
   const { w, $, a } = world({ stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feeds: [mail], feedsLoaded: true, faces: me([]) }); await fresh($)
   await $.state.set({ key: 'app' }, { ...APP0, stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feeds: [mail], feedsLoaded: true, faces: me([]) })
   const t = flat(await see($))
-  expect(t.includes('ACCOUNTS') && t.includes('✓ Work (ada@work.example)') && t.includes('✓ Home (ada@home.example)')).toBe(true)
+  expect(t.includes('ACCOUNTS') && t.includes('✓ Work ada@work.example') && t.includes('✓ Home ada@home.example')).toBe(true)
   expect(w.calls.some(x => x.startsWith('feed:connect') || x.startsWith('feed:pull'))).toBe(false)
   await press($, 'acct-new-mail-ada@work.example')
   expect(flat(await see($)).includes('✓ Work')).toBe(false)
@@ -99,4 +99,46 @@ test("Google Calendar's calendars are asked for when its settings open, and each
   await press($, `acct-${id}-Bakery`)
   expect([a().feeds[0].accounts.map((x: any) => x.read), flat(await see($)).includes('✓ Bakery')]).toEqual([[true, false], false])
   expect(w.calls.some(x => x.includes('--texts'))).toBe(false)
+})
+
+// an account that writes from several addresses is followed by them
+const W = 'ada@work.example', HELP = `${W}/help@work.example`
+const nested = { ...mail, accounts: [{ id: W, name: 'Work', read: true }, { id: `${W}/${W}`, name: W, in: W, read: true }, { id: HELP, name: 'help@work.example', in: W, read: true }, mail.accounts[1]] }
+test('an account with several addresses lists them under it; one with a single address says it beside its name', async () => {
+  const a0 = { stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feeds: [nested], feedsLoaded: true, faces: me([]) }
+  const { w, $ } = world(a0); await fresh($); await $.state.set({ key: 'app' }, { ...APP0, ...a0 })
+  const line = async (t: string) => flat(await see($)).split('\n').find(x => x.includes(t))!
+  const at = (x: string) => x.search(/[^ ║│]/)
+  expect((await line('✓ Work')).includes('@')).toBe(false)
+  expect(at(await line('✓ help@work.example')) - at(await line('✓ Work'))).toBe(4)
+  await press($, `acct-new-mail-${HELP}`)
+  expect([(await line('help@work.example')).includes('✓'), (await line('Work')).includes('✓')]).toEqual([false, true])
+  // the account goes with its last address, and comes back with all of them
+  await press($, `acct-new-mail-${W}/${W}`)
+  expect((await line('Work')).includes('✓')).toBe(false)
+  await press($, `acct-new-mail-${W}`)
+  expect([(await line('help@work.example')).includes('✓'), (await line('Work')).includes('✓')]).toEqual([true, true])
+  await press($, `acct-new-mail-${HELP}`)
+  await press($, 'feed-connect')
+  for (let i = 0; i < 40 && !w.calls.some(x => x.startsWith('feed:connect')); i++) await Promise.resolve()
+  expect(w.calls.find(x => x.startsWith('feed:connect'))!.includes(`--account ${W} --account ${W}/${W} --account ada@home.example`)).toBe(true)
+})
+test("in a feed's settings, leaving out the last address leaves out its account", async () => {
+  const on = { ...nested, accounts: nested.accounts.map(x => ({ ...x!, read: x!.id !== HELP })), status: 'done', phase: 3, goals: 'settle', mode: 'read', every: 14400 }
+  const { w, $, a } = world({ page: 'home', stage: 4, openFace: 'me', filter: 'faces', faceTab: 'feeds', stateId: 'fs_s', feeds: [on], feedsLoaded: true, faces: me([]), modePick: 'mail', face: { specialty: '', description: '', attributes: {} } })
+  await press($, `acct-mail-${W}/${W}`)
+  expect([a().feeds[0].accounts.map((x: any) => x.read), w.calls[0]]).toEqual([[false, false, false, true], `feed:accounts mail --remove ${W}/${W} --face me --json`])
+})
+test('a feed that needs something first says what, with CHAT; once it is there, the page goes on to the trust level', async () => {
+  const tg = { ...gmail, feed: 'telegram', title: 'Telegram', problem: 'No Telegram export yet.' }
+  const a0 = { page: 'home', stage: 4, stateId: 'fs_s', homeFeed: null, addFeed: true, addPick: 'telegram', addTrust: 'some', feeds: [tg], feedsLoaded: true, faces: me([]) }
+  const { $ } = world(a0, { 'feed:list': { feeds: [{ feed: 'telegram', title: 'Telegram', problem: null }] } })
+  const filled: string[] = []; $.prompt = { fill: async (x: any) => { filled.push(x.text); return { isFilled: true } } }
+  const t = flat(await see($))
+  expect([t.includes('Telegram needs setting up first.'), t.includes('Telegram Desktop'), t.includes('ᗣ CHAT'), t.includes('TRUST LEVEL'), t.includes('CONNECT')]).toEqual([true, true, true, false, false])
+  await press($, 'feed-setup')
+  expect(filled[0]!.includes('Help me set up the Telegram feed')).toBe(true)
+  await setUpNow($, c)
+  const u = flat(await see($))
+  expect([u.includes('needs setting up'), u.includes('TRUST LEVEL'), u.includes('CONNECT')]).toEqual([false, true, true])
 })
