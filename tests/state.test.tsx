@@ -25,6 +25,7 @@ test("Home's one line follows what happened, and is quiet once the map has grown
   const n: Now = { live: 0, found: 0, rejected: 0, failed: null, reading: null, from: 'Gmail', work: 0, mapping: false, looking: true, begun: false, compiling: false, working: null }
   const e = (eyebrow: string, change?: object) => ({ id: 'x', eyebrow, line: '', ...(change ? { change } : {}) }) as unknown as Entry
   expect(homeNote({ ...n, reading: 'Gmail' })).toMatch(/mapping your goals/)
+  expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 1 })).toBe('I found one goal in Gmail. Edit to align it or ✕ to dismiss.')
   expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3 })).toBe('I found three goals in Gmail. Edit to align them or ✕ to dismiss.')
   expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live: 1, left: 2 })).toBe('Address the remaining goals to advance to the next step.')
   expect(homeNote({ ...n, e: e('CREATE GOAL'), found: 3, live: 2, left: 1 })).toBe('Address the remaining goal to advance to the next step.')
