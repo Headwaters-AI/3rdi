@@ -11,16 +11,16 @@ description: >
 
 Read `../3rdi-app/rules.md` (the 3rdi-app skill's folder) first.
 
-A **purpose** is the one statement at the top of a person's goals: "You are <...>". Every goal they
+A **purpose** is the one statement at the top of a person's goals: "I am <...>". Every goal they
 add later sits under it, and it is true when all of those goals are true. You help them find it and
 say what they mean by it. You do not choose it.
 
 It is also the face's speciality: the short line on its card, and what anyone they share the face with
-sees. 3rdI writes it there without its subject ("You are a sailor" shows as "A sailor"), so never set the
+sees. 3rdI writes it there without its subject ("I am a sailor" shows as "A sailor"), so never set the
 speciality yourself. Aim for about eight words; past 80 characters the card cuts it.
 
-Word it to the person, as every goal of theirs is: "you", never "I" or their name. For a face that is
-someone else, use that face's name: "Sam is a sailor".
+It is the face speaking, as in every goal on its map: "I", never "you" or a name. That "I" is the face,
+never you. For a face that is someone else, it is that someone who speaks.
 
 - **They want to change a purpose they have:** go to "Changing a purpose".
 - **They have none:** steps 1 to 5. If the message already gives their sentence and says it is saved, go
@@ -48,13 +48,13 @@ Use what they tell you here. Do not read their feeds or files for this unless th
 
 ## 3. Offer sentences
 
-Offer two or three, each "You are ...", in their own words as far as you can. Say in a few words how
+Offer two or three, each "I am ...", in their own words as far as you can. Say in a few words how
 they differ. Let them pick, mix or refuse, and go round once or twice more if none is right.
 
 A good purpose:
 
 - **is one thing about them**, not a list. Joined by "and" twice, it is probably several goals.
-- **stays true.** It is something to be, not something to finish: "You are a sailor", not "You sail to
+- **stays true.** It is something to be, not something to finish: "I am a sailor", not "I sail to
   the islands in June". That trip is a goal under it.
 - **is wide enough.** Name two or three things they told you they want. Each should fit under it.
 - **is theirs.** Ambitious, plain, funny or about money are all fine. Never make it nobler, softer or
@@ -68,7 +68,7 @@ make them work for it.
 When they say yes to a sentence, and not before, write it to the state the message names:
 
 ```sh
-echo '{"key": "You are <...>", "value": "not yet", "kind": "purpose"}' > purpose.jsonl
+echo '{"key": "I am <...>", "value": "not yet", "kind": "purpose"}' > purpose.jsonl
 hwai state:add --state-id <fs_...> --jsonl purpose.jsonl
 ```
 
@@ -91,7 +91,7 @@ it means and why it matters to them. Leave out plans, dates and to-dos: those be
 they did not say. Ask if it is right, and change what they want changed. When they say yes, and not before:
 
 ```sh
-hwai state:edit "You are <...>" --state-id <fs_...> --description "<the description>"
+hwai state:edit "I am <...>" --state-id <fs_...> --description "<the description>"
 ```
 
 It shows in 3rdI, where they can still change any word.

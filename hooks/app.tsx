@@ -7,7 +7,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks, TRUTH_COLOR } from './blocks'
-import { MARK, runs, voice, WORDED } from './voice'
+import { goalLike, MARK, runs, voice, WORDED } from './voice'
 import { becauseOf, eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked, teamOffer, whoIn } from './hopper'
 import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type Tapestry, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath, type Hw } from './cli'
@@ -5085,8 +5085,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const inner = w - 2, gk = 'home-goal', add = goalAdder('me', gk)
     const talk = async () => { const f = await fillChat($, { text: 'I want to put my first goal on my map, one big thing I want to be true and stay true. Help me find it and word it, then add it to my ~me face\'s state.', act: 'discuss' }); if (!f.isFilled) $.ui.toast(voice('I could not reach the chat box')) }
     return box([pbtns(g(' CREATE GOAL', K.wait, true), a.busy ? g(` ${a.busy}`, K.dim) : [...agentBtn('home-goal-chat', 'Agent', talk), ...sp(1), ...(a.goalTyped ? btn('home-goal-add', 'Add', false, add, 'Add', false, K.ink, K.wait) : offBtn('ADD'))], inner), [],
-      ...ptext(voice('What do you want to be true?'), inner, K.bright, true), [], [...sp(1), ...field(gk, '', inner - 3, async v => { DRAFT.set(gk, v); return add() }, 'Your home is a calm place', true, undefined, 120)], [],
-      ...ptext('Write it as if it were already true. Press AGENT if you would rather talk it over.', inner, K.dim)], w, K.wait)
+      ...ptext(voice('What do you want to be true?'), inner, K.bright, true), [], [...sp(1), ...field(gk, '', inner - 3, async v => { DRAFT.set(gk, v); return add() }, goalLike('me'), true, undefined, 120)], [],
+      ...ptext('Say it as if it were already true. Press AGENT if you would rather talk it over.', inner, K.dim)], w, K.wait)
   }
   // bringing ~me to life, opened: what it gives, what it is made from
   const awakenBox = (w: number): Row[] => {
@@ -5148,8 +5148,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     if (!a.addGoal) rows.push([], right([...sp(lead), ...btn('add-goal', 'Add goal', false, async () => { await set($, { addGoal: true }) })], filtRow, w))
     else {
       const inner = panelW(w, 'content') - 2, gk = 'new-goal', add = goalAdder(owner, gk)
-      const box: Row[] = [[], ...ptext('What do you want to be true, and stay true? Write it in a single line below, like “your home is a calm place”.', inner - 2, K.text).map(r => [...sp(1), ...r]), [],
-        [...sp(2), ...field(gk, '', inner - 4, async v => { DRAFT.set(gk, v); return add() }, 'the goal', true, undefined, 120)], [],
+      const box: Row[] = [[], ...ptext('What do you want to be true, and stay true? Say it in a single line below, as if it were already true.', inner - 2, K.text).map(r => [...sp(1), ...r]), [],
+        [...sp(2), ...field(gk, '', inner - 4, async v => { DRAFT.set(gk, v); return add() }, goalLike(owner), true, undefined, 120)], [],
         pbtns(a.busy ? g(` ${a.busy}`, K.dim) : [], a.busy ? [] : a.goalTyped ? btn('goal-add', 'Add', true, add) : offBtn('ADD'), inner)]
       rows.push([], ...panel(w, 'content', box, K.line, g(' ADD GOAL ', K.bright, true), xBtn('goal-close', async () => { DRAFT.delete(gk); await set($, { addGoal: false, goalTyped: false }) })))
       if (filtRow.length) rows.push([], right([], filtRow, w))
@@ -6603,8 +6603,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
           await done(e)
           return !e
         }
-        rows.push(...txt('What do you want to be true, and stay true? Write it in a single line below, like “your home is a calm place”.'), [],
-          [...sp(2), ...field(gk, '', iw - 4, async v => { DRAFT.set(gk, v); return add() }, 'the goal, then Enter', true, undefined, 120)], [])
+        rows.push(...txt('What do you want to be true, and stay true? Say it in a single line below, as if it were already true.'), [],
+          [...sp(2), ...field(gk, '', iw - 4, async v => { DRAFT.set(gk, v); return add() }, goalLike(np.owner), true, undefined, 120)], [])
       }
     } else {
       const picked = np.faces ?? []
