@@ -1493,6 +1493,7 @@ export async function setUpNow($: Api, c: Ctx) {
 async function openChooser($: Api) {
   void loadConnectors($)
   await setGithub($, { open: false, pick: null })
+  await update($, app, x => ({ ...x, pages: { ...x.pages, feeds: 0, repos: 0 } }))
   await set($, { addFeed: true, addPick: null, addTrust: null, addFilter: '' })
 }
 export async function loadConnectors($: Api) {
@@ -4224,7 +4225,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // the FACES home's FILTER: on the left under the top row; its box lists visibility, then every tag
   /** a long list in pages: the items of the one shown, and the line that says which they are and goes to the others (the
    *  same above and below them; nothing when there is one page) */
-  const paged = <T,>(id: string, xs: readonly T[], size: (x: T) => number, room: number) => {
+  const paged = <T,>(id: string, xs: readonly T[], size: (x: T) => number, room: number, W = C) => {
     const lists = inPages(xs, size, room), n = Math.max(0, Math.min(a.pages?.[id] ?? 0, lists.length - 1)), here = lists[n] ?? []
     const pager = (at: 'top' | 'end'): Row[] => {
       if (lists.length < 2) return []
@@ -4233,9 +4234,22 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         await $.ui.scroll({ in: '3rdi', to: { key: `${id}-${to ? 'prev' : 'next'}-top` }, block: 'start' }).catch(() => undefined)
       }
       const side = (key: string, label: string, to: number): Row => lists[to] ? btn(`${id}-${key}-${at}`, label, false, go(to)) : g(` ${label.toUpperCase()} `, K.dark, false, K.field)
-      return [[], right(g(`${from + 1}-${from + here.length} of ${xs.length}`, K.dim), [...side('prev', '‹ Prev', n - 1), ...sp(1), ...side('next', 'Next ›', n + 1)], C)]
+      // the first page, the last, and those around this one, to go straight to; a gap of one page is that page
+      const last = lists.length - 1, near = [0, n - 1, n, n + 1, last].filter((k, i, all) => k >= 0 && k <= last && all.indexOf(k) === i)
+      const num = (k: number): Row => [...(k === n ? g(` ${k + 1} `, K.ink, true, K.bright) : muted(`${id}-p${k + 1}-${at}`, `${k + 1}`, go(k))), ...sp(1)]
+      const nums = near.flatMap((k, i): Row => { const was = near[i - 1] ?? k - 1; return [...(k - was === 2 ? num(k - 1) : k - was > 2 ? g('… ', K.dark) : []), ...num(k)] })
+      const count = g(`${from + 1}-${from + here.length} of ${xs.length}`, K.dim), ends = (mid: Row): Row => [...side('prev', '‹ Prev', n - 1), ...sp(1), ...mid, ...side('next', 'Next ›', n + 1)]
+      const fits = [[count, ends(nums)], [[], ends(nums)], [[], ends(num(n))]].find(([l, x]) => width(l!) + 2 + width(x!) <= W) ?? [[], ends([])]
+      return [[], right(fits[0]!, fits[1]!, W)]
     }
     return { here, pager }
+  }
+  /** the rows a list in a box may take, so that the box, drawn without it as `bare`, is seen whole with `under` rows below it */
+  const roomFor = (bare: Row[], under: number) => { const tall = (l: Row[]) => l.reduce((k, x) => k + rowH(x), 0); return Math.max(5, paneRows - tall(out) - tall(bare) - under) }
+  /** a box's list in pages: every page as tall as the first, and the pages' line under it */
+  const pagedIn = <T,>(id: string, xs: readonly T[], room: number, inner: number) => {
+    const many = xs.length > room, { here, pager } = paged(id, xs, () => 1, many ? Math.max(5, room - 2) : room, inner - 2)
+    return { here, foot: (used: number): Row[] => many ? [...Array.from({ length: Math.max(0, Math.max(5, room - 2) - used) }, (): Row => []), ...pager('end').map((l): Row => l.length ? [...sp(1), ...l] : l)] : [] }
   }
   const facesFilterSect = () => {
     const ff = a.facesFilter ?? { vis: [], tags: [] }
@@ -4984,7 +4998,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // ADD FEED on GitHub: the repositories to pick from, then the one picked with its goal, its trust and CONNECT
   // set-up's own boxes keep their inset; on Home these reach the same edges as every other box
   const addSize: PanelSize = setupDone ? 'screen' : 'content'
-  const githubBox = (gh: NonNullable<App['github']>): Row[] => {
+  const githubBox = (gh: NonNullable<App['github']>, under: number): Row[] => {
     const inner = panelW(C, addSize) - 2, rows: Row[] = [[]], REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
     if (gh.pick) {
       const back = () => a.busy ? Promise.resolve() : openGithub($)
@@ -4998,13 +5012,15 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const typed = REPO.test(q) && !(gh.repos ?? []).some(r => r.repo.toLowerCase() === q.toLowerCase()) ? q : null
       const pick = (repo: string) => async () => { await set($, { addFilter: '', addTrust: 'some' }); await setGithub($, { pick: repo, goal: null }) }
       rows.push([...sp(1), { t: '', input: { key: 'repo-filter', value: a.addFilter ?? '', hint: 'Find one of yours, or type any owner/repo', w: inner - 2,
-        change: async (v: string) => { await set($, { addFilter: v }) }, submit: async (v: string) => { const one = REPO.test(v.trim()) ? v.trim() : found.length === 1 ? found[0]!.repo : null; if (one) await pick(one)() } } }], [])
+        change: async (v: string) => { await set($, { addFilter: v, pages: { ...a.pages, repos: 0 } }) }, submit: async (v: string) => { const one = REPO.test(v.trim()) ? v.trim() : found.length === 1 ? found[0]!.repo : null; if (one) await pick(one)() } } }], [])
+      // the box's own lines: its frame, the field, BACK, and what surrounds them
+      const list = pagedIn('repos', found, roomFor(Array.from({ length: typed ? 9 : 8 }, (): Row => []), under), inner)
       if (typed) rows.push([...sp(1), ...link('repo-typed', ` ${typed} `, K.bright, pick(typed), true)])
       if (!gh.repos) rows.push([...sp(2), ...g('Loading your repositories…', K.dark)])
       else if (gh.error) rows.push(...ptext(gh.error, inner, K.alert))
-      else for (const r of found.slice(0, 12)) rows.push([...sp(1), ...link(`repo-${r.repo}`, ` ${r.repo} `, K.dim, pick(r.repo)), ...(r.private ? g(' private', K.dark) : [])])
+      else for (const r of list.here) rows.push([...sp(1), ...link(`repo-${r.repo}`, ` ${r.repo} `, K.dim, pick(r.repo)), ...(r.private ? g(' private', K.dark) : [])])
       if (gh.repos && !gh.error && !found.length && !typed) rows.push([...sp(2), ...g('None match.', K.dark)])
-      if (found.length > 12) rows.push([...sp(2), ...g(`${found.length - 12} more: type to find one.`, K.dark)])
+      rows.push(...list.foot(list.here.length))
       // back to every feed there is
       rows.push([], pbtns([], muted('repos-back', 'Back', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFilter: '', addTrust: null }) }), inner), [])
     }
@@ -5012,8 +5028,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   }
   // choosing a feed, the same on the way in, over Home's map and on a face's FEEDS: every feed there is, each with
   // what to press; then, for the one chosen, how far agents may go with it
-  const chooser = (): Row[] => {
-    if (a.github?.open) return githubBox(a.github)
+  const chooser = (under = 2): Row[] => {
+    if (a.github?.open) return githubBox(a.github, under)
     const w = panelW(C, addSize), inner = w - 2, first = !setupDone, title = g(first ? ' CHOOSE YOUR FIRST FEED ' : ' ADD FEED ', K.bright, true)
     const shut = first ? undefined : xBtn('add-close', async () => { await set($, { addFeed: false, addFilter: '', addPick: null, addTrust: null }) })
     const con = (a.connectors ?? []).find(x => `connector:${x.server}` === a.addPick), own = con ? undefined : a.feeds.find(f => f.feed === a.addPick)
@@ -5055,19 +5071,26 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const isOn = (f: FeedRow) => f.status !== 'new' && f.status !== 'skipped'
     const built = a.feeds.filter(f => f.feed !== 'files' && !f.feed.startsWith('github:') && !f.feed.startsWith('connector:') && hit(f.title))
     const gh = a.github && hit('github issues') ? a.github : null, theirs = (a.connectors ?? []).filter(x => hit(x.name))
-    const head = (t: string): Row[] => [[], [...sp(1), ...g(t, K.bright, true)]], none = (t: string): Row => [...sp(3), ...g(t, K.dark)]
-    return panel(C, addSize, [[], [...sp(1), ...g('⌕ ', K.dim), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Search feeds, connectors and plugins', w: inner - 4,
-        change: async (v: string) => { await set($, { addFilter: v }) }, submit: () => undefined } }],
-      ...head('BUILT BY HEADWATERS'),
-      ...built.map(f => row(`use-${f.feed}`, f.title, f.blurb, use(f.feed), isOn(f))),
-      ...(gh ? [row('pick-github', 'GitHub Issues', 'issues and pull requests, a repository at a time', () => gh.problem ? use('github')() : openGithub($))] : []),
-      ...(built.length || gh ? [] : [none(!a.feedsLoaded ? 'Looking for feeds on this computer…' : 'None match.')]),
-      ...head('YOUR CLAUDE CODE CONNECTORS AND PLUGINS'),
-      ...theirs.map(x => row(`use-connector:${x.server}`, x.name, x.signedIn ? x.source : `${x.source} · not signed in`, use(`connector:${x.server}`), !newConnectors().includes(x))),
-      ...(theirs.length ? [] : [none(q ? 'None match.' : 'None in this session yet.')]),
+    // where each group runs, or is managed, under its name
+    const SAYS: Record<string, string> = { 'BUILT BY HEADWATERS': 'Custom feed connectors that run locally.',
+      'YOUR CLAUDE CODE CONNECTORS AND PLUGINS': 'You manage these at claude.ai, and with /plugin or /mcp.' }
+    const head = (t: string): Row[] => [[], [...sp(1), ...g(t, K.bright, true)], ...(SAYS[t] ? ptext(SAYS[t]!, inner, K.dark) : [])], none = (t: string): Row => [...sp(3), ...g(t, K.dark)]
+    // every feed there is, a line each; a group with none says so on its own
+    const groups: [string, Row[]][] = [['BUILT BY HEADWATERS', [...built.map(f => row(`use-${f.feed}`, f.title, f.blurb, use(f.feed), isOn(f))),
+      ...(gh ? [row('pick-github', 'GitHub Issues', 'issues and pull requests, a repository at a time', () => gh.problem ? use('github')() : openGithub($))] : [])]],
+    ['YOUR CLAUDE CODE CONNECTORS AND PLUGINS', theirs.map(x => row(`use-connector:${x.server}`, x.name, x.signedIn ? x.source : `${x.source} · not signed in`, use(`connector:${x.server}`), !newConnectors().includes(x)))]]
+    const NONE = [none(!a.feedsLoaded ? 'Looking for feeds on this computer…' : 'None match.'), none(q ? 'None match.' : 'None in this session yet.')]
+    const every = groups.flatMap(([t, l], i) => (l.length ? l : [NONE[i]!]).map(x => ({ t, x })))
+    const boxOf = (lines: Row[]) => panel(C, addSize, [[], [...sp(1), ...g('⌕ ', K.dim), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Search feeds, connectors and plugins', w: inner - 4,
+        change: async (v: string) => { await set($, { addFilter: v, pages: { ...a.pages, feeds: 0 } }) }, submit: () => undefined } }],
+      ...lines,
       ...head('FIND MORE'), ...ptext('Add any connector or plugin to Claude Code and it shows up in the list above.', inner, K.dim), [],
       [...sp(1), ...btn('browse-connectors', 'Browse connectors', false, () => openUrl($, 'https://claude.ai/settings/connectors')), ...sp(2), ...btn('browse-plugins', 'Browse plugins', false, async () => { await $.command.run({ command: 'plugin' }) })], []],
       K.line, title, shut)
+    const heads = groups.flatMap(([t]) => head(t))
+    const list = pagedIn('feeds', every, roomFor(boxOf(heads), under), inner)
+    const lines = groups.flatMap(([t]) => { const l = list.here.filter(y => y.t === t).map(y => y.x); return l.length ? [...head(t), ...l] : [] })
+    return boxOf([...lines, ...list.foot(lines.length - heads.length)])
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
@@ -6108,7 +6131,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     out.push(...said)
     return out
   }
-  if (!opening && a.page === 'feeds') return centered(chooser(), a.addPick ? feedNeeds(a) ? 'A few minutes, once. Then it syncs by itself.' : 'Your comfort level matters to us.' : "Connect one feed, and we'll start to build your goal map.")
+  if (!opening && a.page === 'feeds') return centered(chooser(4), a.addPick ? feedNeeds(a) ? 'A few minutes, once. Then it syncs by itself.' : 'Your comfort level matters to us.' : "Connect one feed, and we'll start to build your goal map.")
 
   // ---------------- JOIN: what a plan gives, its payment page, then ChatGPT for a monthly one
   if (a.page === 'join') {

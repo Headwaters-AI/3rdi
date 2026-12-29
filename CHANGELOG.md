@@ -6,6 +6,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 
 - **A film while your first feed is read: The third I,** with your own @name~me in it. When your goals are ready it says so and plays on: press SEE MY GOALS, or watch to the end. SKIP goes back to the map.
 - **Before CONNECT, a feed says what it reads and keeps:** the last 30 days, then what is new. Its description, which the list may cut, is there whole, and BACK stands beside CONNECT, for GitHub too.
+- **Long lists come in pages** that fit your window, with a number to go straight to any of them: the feeds you can add, your GitHub repositories and FACES. The feed list says where each kind runs or is managed.
 - **Among your mail accounts,** iCloud and On My Mac say what they are.
 - **A first run says "Installing hwai…"** while it installs the CLI, and gives npm's own reason if that fails.
 
