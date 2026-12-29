@@ -1,6 +1,7 @@
 // The way in (#2840): a goal as it grows on a person's map, drawn behind the welcome and the boxes that open an
 // account, with our name and some example feeds on the line above it. The goal is made up; the drawing is the
 // app's own (blocks.ts). Pure rows, as the app draws them.
+import { MARK, voice } from './voice'
 import { draw, type BlockNode, type Seg } from './blocks'
 import { cellsOf, tallCells, cleared, freeSlot, GONE_MS, GROUND, GROWN_MS, roomFor, xOf, type Bed } from './flowers'
 import type { Entry } from './hopper'
@@ -77,10 +78,10 @@ export const airRow = (x: number, y: number, n: number, quiet = false): Row => a
 /** a row of clouds from (x, y) on it, `down` rows into the ground: the lower, the fewer its dots */
 export const thinRow = (r: Row, x: number, y: number, down: number): Row => down < 0 ? r : r.map(s => { const t = thin(s.t, x, y, down); x += [...s.t].length; return { ...s, t } })
 /** the clouds with no map in them yet, and what is said in the middle of them */
-export const emptySky = (w: number, h: number, text = '', sky = (y: number): Row => airRow(0, y, w)): Row[] => {
+export const emptySky = (w: number, h: number, text = '', sky = (y: number): Row => airRow(0, y, w), fg = K.bright): Row[] => {
   const rows = Array.from({ length: h }, (_, y) => sky(y)), ls = text ? evenly(text, Math.min(64, w - 18)) : []
   if (!ls.length) return rows
-  const bw = Math.max(...ls.map(l => [...l].length)) + 6, box = [sp(bw), ...ls.map(l => mid(g(l, K.bright), bw)), sp(bw)]
+  const bw = Math.max(...ls.map(l => [...l].length)) + 6, box = [sp(bw), ...ls.map(l => mid(g(l, fg), bw)), sp(bw)]
   return over(rows, box, Math.floor((w - bw) / 2), Math.max(0, Math.floor((h - box.length) / 2)), w)
 }
 // ---- the opening: rain from the feeds, and a ghost that leaves its flower at once and eats its way over the goal's place row by
@@ -343,7 +344,7 @@ export const exampleLine = (about: Row, w: number, tick = 0, at = Infinity, now?
     : plan.trips.filter(t => at >= t.at[0]! && at < t.at[t.at.length - 1]!).length + (plan.rounds[LAST]?.jobs.filter(j => at >= j.to).length ?? 0)
   const wets = going ? [0, 3, 5].map(k => k + 2 * Math.floor(at / 2100)) : []
   const end = [...about, ...sp(2), ...g(going ? 'syncing 3' : 'in 4m', K.dim), ...sp(2), ...(work ? atWork(work, tick) : sp(3))]
-  const row: Row = [...sp(2), ...g('∴ 3rdI', K.bright, true), ...sp(2)]
+  const row: Row = [...sp(1), ...g(`${MARK} 3rdI`, K.dark, true), ...sp(2)]
   // room for the longest it says at the right, so the feeds stay as they are when the sync ends
   const room = w - 2 - (width(about) + 2 + 'syncing 3'.length + 2 + 3) - 2 - 3, places: { id: string; x: number; w: number }[] = []
   for (const f of SHOWN) { if (width(row) + f.length + 3 > room) break; places.push({ id: `open:${f}`, x: width(row), w: f.length + 2 }); row.push(...g(` ${f} `, K.dim, true, K.field), ...sp(1)) }
@@ -378,14 +379,14 @@ export const askBox = (title: string, body: Row[], w: number, close: Row = []): 
 export const sidePage = (cols: number, rows: number, at: { narrow: boolean; dock?: string | null }, move: () => unknown, stay: () => unknown): Row[] => {
   const w = Math.min(cols - 2, 62), lines = (t: string) => evenly(t, w - 8).map(l => mid(g(l, K.text), w - 2))
   const no = muted('side-no', 'Not now', stay)
-  const [says, buttons] = at.dock === 'failed' ? ['It did not move this time. Your agent is looking into it, in the chat.', no] as const
-    : at.narrow ? ['Make this window wider and it moves to the right by itself.', no] as const
-    : ['One press moves it to the right. Claude Code restarts itself and keeps your conversation.',
+  const [says, buttons] = at.dock === 'failed' ? ['I could not move this time. Agent is looking into it, in the chat.', no] as const
+    : at.narrow ? ['Make this window wider and I move to the right by myself.', no] as const
+    : ['One press moves me to the right. Claude Code restarts itself and keeps your conversation.',
       at.dock === 'moving' ? g(' MOVING… ', K.dim) : [...no, ...sp(3), ...btn('side-move', '  Move it  ', true, move, 'Move it')]] as const
-  const box = askBox('3rdI works best beside your chat.', [...lines(says), [], mid(buttons, w - 2)], w), x = Math.floor((cols - w) / 2)
+  const box = askBox(voice('I work best beside your chat.'), [...lines(says), [], mid(buttons, w - 2)], w), x = Math.floor((cols - w) / 2)
   return [...Array.from({ length: Math.max(0, Math.floor((rows - box.length) / 2)) }, (): Row => []), ...box.map((b): Row => [...sp(x), ...b])]
 }
-export const TAGLINE = ['Align your agent to your own', 'reason, taste, and judgment.']
+export const TAGLINE = ['3rdI aligns your agent to your own', 'reason, taste, and judgment.']
 /** the lines under the first screen's map: the tagline, a message, the buttons, and the space around them */
 const FOOT = TAGLINE.length + 4
 /** a set-up box in the middle of the grown map, whose goals stay where the first screen has them */
@@ -448,17 +449,17 @@ export const homeNote = (n: Now): string | null => {
   if (e === 'CREATE FACE') return 'A face is specialized intelligence. This one would work on a goal you already have.'
   if (e === 'CREATE TEAM') return 'You share this work with others. A team gives it a map of its own.'
   if (n.compiling) return '~me is learning how you make the call.'
-  if (e === 'AWAKEN ~ME') return n.finished ? '✓ Your agent made its move. The result is in the chat, and the next call is yours.' : 'Next: an AI that chooses, decides and writes the way you do.'
-  if (n.reading && !n.live) return 'Your agent is reading your feed and mapping your goals. Give it a few minutes.'
+  if (e === 'AWAKEN ~ME') return n.finished ? 'Agent made its move. The result is in the chat, and the next call is yours.' : 'Next: an AI that chooses, decides and writes the way you do.'
+  if (n.reading && !n.live) return "I'm reading your feed and mapping your goals. Give me a few minutes."
   // a goal just accepted is being drawn on the map; then what is left of the first ones
-  if (early && n.mapping) return 'Mapping your goal as a set of tasks.'
+  if (early && n.mapping) return "I'm mapping your goal as a set of tasks."
   if (e === 'CREATE GOAL' && early && n.live) return `Address the remaining goal${(n.left ?? 1) > 1 ? 's' : ''} to advance to the next step.`
-  if (e === 'CREATE GOAL' && early) return `I found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Edit to align or ✕ to dismiss.`
-  if (!n.live && n.failed) return `${n.failed} could not be read this time. Press it above to see why and try again.`
+  if (e === 'CREATE GOAL' && early) return `I found ${goalsWord(n.found)}${n.from ? ` in ${n.from}` : ''}. Edit to align ${n.found === 1 ? 'it' : 'them'} or ✕ to dismiss.`
+  if (!n.live && n.failed) return `I could not read ${n.failed} this time. Press it above to see why and try again.`
   if (!n.live) return n.rejected ? `None of the ${count(n.rejected)} were right. Start with one of your own.`.replace('None of the one were', 'That one was not') : 'Your map starts with one thing you want to be true.'
-  if (e === 'TASK' && n.paid && n.working) return `Your agent can move a second goal at the same time: ${n.e!.change?.goal ?? ''}.`
-  if (n.work && (early || n.working !== undefined)) return `${AGENT} Your agent is on it. Watch it work on your map.`
-  if (e === 'TASK' && (early || n.working !== undefined)) return 'Your agent identified a task it can do for you.'
-  if (!n.e && early && n.looking) return 'An agent is identifying what it can do for you.'
+  if (e === 'TASK' && n.paid && n.working) return `Agent can move a second goal at the same time: ${n.e!.change?.goal ?? ''}.`
+  if (n.work && (early || n.working !== undefined)) return `Agent is on it. Watch it work on your map.`
+  if (e === 'TASK' && (early || n.working !== undefined)) return 'I identified a task Agent can do for you.'
+  if (!n.e && early && n.looking) return "I'm finding what Agent can do for you."
   return null
 }

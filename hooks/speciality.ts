@@ -2,7 +2,7 @@
 // Headwaters without 3rdI sets their own
 
 const MAX = 80      // the server's limit for a speciality
-/** "You are a baker" and "Ada is a baker" are both "A baker"; one with another subject stays whole. Cut at a word */
+/** "I am a baker", "You are a baker" and "Ada is a baker" are all "A baker"; one with another subject stays whole. Cut at a word */
 export const specialityOf = (purpose: string, names: string[]): string => {
   const text = purpose.trim().replace(/\s+/g, ' ')
   const who = names.filter(Boolean).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')

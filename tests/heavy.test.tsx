@@ -15,7 +15,7 @@ const items = [
 const feed = (title: string, o: any = {}) => ({ feed: title.toLowerCase(), title, blurb: '', problem: null, status: 'done', phase: 3, pct: 0, note: '', at: Date.now() + 272 * 60_000 + 5000, ...o })
 const face = (goals: any[]) => ({ alias: 'me', name: 'Ada', specialty: '', stateId: 'fs_h', shared: [], goals })
 const change = (o: any = {}) => ({ state: 'fs_h', id: 'prp_1', kind: 'new_step', note: null, author: null, goal: 'I am strong and rested', what: 'a walk every evening', refs: [], applies: true, whyNot: null, says: [], ...o })
-const PICK = { key: 'the oven is chosen', do: 'Choose the oven', frees: 'Your agent can order it.', minutes: 5 }
+const PICK = { key: 'the oven is chosen', do: 'Choose the oven', frees: 'Agent can order it.', minutes: 5 }
 const at = (o: any = {}) => ({ ...APP0, page: 'home', stage: 4, feedsLoaded: true, feeds: [feed('Gmail'), feed('Signal')], faces: [face(goalsOf('fs_h', items))],
   next: { fs_h: { picks: [PICK], order: [PICK, { goal: 'The garden feeds us' }] } }, changes: { fs_h: [change()] }, ...(AT_BOTTOM.id = o.bottom ?? null, o) })
 // where the map starts: its first row of clouds

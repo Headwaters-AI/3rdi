@@ -67,7 +67,7 @@ test('ADD FEED says what its two lists are; a connector picked says whose place 
   const s = await page({ addFeed: true, addPick: 'connector:claude_ai_Notion' })
   expect([s.t.includes('needs you to sign in first'), s.j.includes('"feed-signin"'), s.t.includes('PERMISSIONS'), s.t.includes('═ ADD FEED ═')]).toEqual([true, true, false, true])
   const p = await page({ addFeed: true, addPick: 'connector:claude_ai_Gmail', feeds: [gmail] })
-  expect(p.t.includes('Takes the place of your Gmail feed') && p.t.includes('Agents write drafts') && p.j.includes('"feed-connect"')).toBe(true)
+  expect(p.t.includes('Takes the place of your Gmail feed') && p.t.includes('Agent writes drafts') && p.j.includes('"feed-connect"')).toBe(true)
   expect(p.t.includes('NOTION') || p.t.includes('Custom local feeds')).toBe(false)
   // the box is the same one: only what is in it changed
   expect([p.t.includes('═ ADD FEED ═'), p.t.includes('═ PERMISSIONS ═'), p.t.includes(' PERMISSIONS ')]).toEqual([true, false, true])

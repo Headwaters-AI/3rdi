@@ -62,7 +62,7 @@ test('a team that could not be made keeps its proposal; an invite that failed is
   expect([x.w.a.changes.fs_h.length, x.w.a.busy, x.w.a.error]).toEqual([1, null, 'not now'])
   const y = world(at({ teamTo: { prp_t: ['ada@example.com'] } }), ['group:invite'])
   await y.press('acc-prp_t')
-  expect(y.w.a.error).toContain('ada@example.com could not be invited')
+  expect(y.w.a.error).toContain('I could not invite ada@example.com')
   const z = world(at()); z.w.kept['team-made:prp_t'] = 'tm1'
   await z.press('acc-prp_t')
   expect(z.w.ran.some(v => v[0] === 'group:create')).toBe(false)

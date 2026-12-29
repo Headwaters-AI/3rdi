@@ -2,6 +2,15 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.28.0
+
+- **3rdI has a mark and a voice.** ⢿⡷ is its logo, and stands before anything it says. It says "I", you are "you", and the agent in your chat is "Agent": the CHAT button is now AGENT.
+- **Your map speaks in your voice.** Goals, steps and purposes are said by whoever the map belongs to: "I am strong and well" on a face's, "We have raised our seed round" on a team's. Goals you already have keep their words.
+- **A quieter top line.** The name, the menu and your account button step back, so your map stands out.
+- **Any number of mail accounts fits the window.** They stand in columns when one is not enough, then in pages, and an account keeps its addresses under it. The same in a feed's settings.
+- **BACK and CONNECT come last,** under everything there is to choose, for every feed. In a short window the explanations are shortened first, so both are always in sight.
+- **The first sync goes straight to your goals.** The moment it is done the scene turns into the clouds behind your map, and the goals are there: nothing to press, nothing to sit through.
+
 ## 0.27.9
 
 - **3rdI keeps a face's speciality the same as its purpose.** The server no longer does it, so outside 3rdI a speciality is yours to set. "You are a baker" and "Ada is a baker" both read "A baker" on the card.

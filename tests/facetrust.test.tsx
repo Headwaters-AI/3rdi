@@ -100,5 +100,5 @@ test("a feed's trust is a cog and how much, never the face's heart; its box tick
   expect(/GMAIL\s+⚙︎ ✕ /.test(open) && !open.includes('⚙︎ PERMISSIONS') && open.split(/✓ [○◐●] (?:MANUAL|EDIT|AUTO):/).length === 2).toBe(true)
   // what a level lets agents do lines up under itself as it wraps
   const ls = open.split('\n'), i = ls.findIndex(l => l.includes('EDIT:'))
-  expect(ls[i]!.indexOf('Agents')).toBe(ls[i + 1]!.search(/[a-z]/))
+  expect(ls[i]!.indexOf('Agent')).toBe(ls[i + 1]!.search(/[a-z]/))
 })

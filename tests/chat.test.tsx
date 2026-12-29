@@ -17,7 +17,7 @@ const items = [
 const feed = (title: string, o: any = {}) => ({ feed: title.toLowerCase(), title, blurb: '', problem: null, status: 'done', phase: 3, pct: 0, note: '', at: Date.now() + 272 * 60_000 + 5000, ...o })
 const face = (goals: any[]) => ({ alias: 'me', name: 'Ada', specialty: '', stateId: 'fs_h', shared: [], goals })
 const change = (o: any = {}) => ({ state: 'fs_h', id: 'prp_1', kind: 'new_step', note: null, author: null, goal: 'I am strong and rested', what: 'a walk every evening', refs: [], applies: true, whyNot: null, says: [], ...o })
-const PICK = { key: 'the oven is chosen', do: 'Choose the oven', frees: 'Your agent can order it.', minutes: 5 }
+const PICK = { key: 'the oven is chosen', do: 'Choose the oven', frees: 'Agent can order it.', minutes: 5 }
 const at = (o: any = {}) => ({ ...APP0, page: 'home', stage: 4, free: false, feedsLoaded: true, feeds: [feed('Gmail'), feed('Signal')], faces: [face(goalsOf('fs_h', items))],
   next: { fs_h: { picks: [PICK], order: [PICK, { goal: 'The garden feeds us' }] } }, changes: { fs_h: [change()] }, ...(AT_BOTTOM.id = o.bottom ?? null, o) })
 // where the map starts: its first row of clouds
@@ -130,7 +130,7 @@ test('what else it writes on the map meanwhile sends a ghost from CHAT; the box 
 test('UNBLOCK: its CHAT is yellow; unblocked in the chat, the ghost goes from its button and the box is answered', async () => {
   const done = items.map((x: any) => x.key === 'the oven is chosen' ? { ...x, truth: 'proved', await: null } : x)
   const s = await stage({ changes: { fs_h: [] }, bottom: 'step:the oven is chosen' }, lists([], done)), b = await at_(s, 'home-unblock')
-  expect([b.t, b.bg]).toEqual([' ᗣ CHAT ', '#c8ff37'])
+  expect([b.t, b.bg]).toEqual([' ᗣ AGENT ', '#c8ff37'])
   await s.press('home-unblock'); heard(s.box.text)
   expect([s.box.text.startsWith('[3rdI unblock] I want to discuss "the oven is chosen"'), (await at_(s, 'home-unblock')).t, (await at_(s, 'home-unblock')).bg]).toEqual([true, ' ᗧ CHATTING ', '#c8ff37'])
   // a note on it is no answer
@@ -194,7 +194,7 @@ test('before joining, CHAT leaves only its box lit, with END CHAT and what to do
     expect([s.sent.length, s.sent[0]!.startsWith('[3rdI discuss] '), s.box.text]).toEqual([1, true, 'half a thought'])
     const rows = await s.see(undefined, 0), t = flat(rows)
     expect(spans(rows).filter(x => x.k || x.input || x.scope || x.reveals).map(x => x.k)).toEqual(['chat-end'])
-    expect([t.includes(`${name} ᗧ`), flat(await s.see(undefined, 2)).includes(`${name} ᗣ`), t.replace(/[║\s]+/g, ' ').includes('Your agent has your message and will answer in the chat. Ask it anything, or tell it what to change.'), /ACCEPT|EDIT|CHATTING| ✕ /.test(t.split('╔').pop()!)]).toEqual([true, true, true, false])
+    expect([t.includes(`${name} ᗧ`), flat(await s.see(undefined, 2)).includes(`${name} ᗣ`), t.replace(/[║\s]+/g, ' ').includes('Agent has your message and will answer in the chat. Ask it anything, or tell it what to change.'), /ACCEPT|EDIT|CHATTING| ✕ /.test(t.split('╔').pop()!)]).toEqual([true, true, true, false])
     const end = spans(rows).find(x => x.k === 'chat-end')!
     const line = spans([rows.find((r: any) => flat([r]).includes(`${name} ᗧ`))!]).find(x => x.t === 'ᗧ')!, body = rows.slice(rows.findIndex((r: any) => flat([r]).includes('END CHAT.')) + 1, rows.findIndex((r: any, i: number) => i > rows.findIndex((q: any) => flat([q]).includes('END CHAT.')) && flat([r]).includes('╚')))
     expect([end.t, end.bg === line.fg, new Set(spans(body).filter(x => x.t.trim() && !/[║═]/.test(x.t)).map(x => x.fg)).size]).toEqual([' END CHAT ', true, 1])
@@ -212,11 +212,11 @@ test('before joining, CHAT leaves only its box lit, with END CHAT and what to do
 test('before joining, CHAT on a step blocked on the person only writes the message: their words are the answer', async () => {
   const s = await stage({ free: true, begun: ['fs_h'], awakenNo: true, working: { fs_h: 'The bakery on Elm Street is thriving' }, changes: { fs_h: [] }, bottom: 'step:the oven is chosen' })
   await s.press('home-unblock'); const draft = s.box.text, says = async () => (await s.text()).replace(/[║\s]+/g, ' ')
-  expect([s.sent.length, draft.startsWith('[3rdI unblock] '), (await says()).includes("I've drafted a message to your agent. Add notes to it, or just hit return.")]).toEqual([0, true, true])
+  expect([s.sent.length, draft.startsWith('[3rdI unblock] '), (await says()).includes("I've drafted a message to Agent. Add notes to it, or just hit return.")]).toEqual([0, true, true])
   // ended before it is sent: the message is taken back, what they typed stays
   s.box.text = `${draft}my note`; await s.press('chat-end'); expect([s.box.text, chatOf(), s.sent.length]).toEqual(['my note', null, 0])
   await s.press('home-unblock'); expect(heard(s.box.text, true)).toBe(true)
-  expect((await says()).includes('Your agent has your message')).toBe(true); await s.press('chat-end')
+  expect((await says()).includes('Agent has your message')).toBe(true); await s.press('chat-end')
   // another message sent instead: CHAT's was given up
   await s.press('home-unblock'); expect([heard('[3rdI] something of its own'), heard('hello', true)]).toEqual([false, true])
   expect(spans(await s.see()).some(x => x.k === 'chat-end')).toBe(false)

@@ -5,11 +5,13 @@
 export type Air = { text: string; color: string }
 // from the faintest to the brightest, all darker than an open step, so the map stands out
 export const SHADES = ['#2a373c', '#334248', '#3d4d54', '#485a61', '#54676e']
+/** the clouds' own grey, their fullest: for words that should be no louder than they are */
+export const CLOUD = SHADES[SHADES.length - 1]!
 const BIT = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]]
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 // a number in [0, 1) fixed by its inputs
-const hash = (a: number, b: number, k: number): number => {
+export const hash = (a: number, b: number, k: number): number => {
   let h = (a * 374761393 + b * 668265263 + k * 2147483647) | 0
   h = Math.imul(h ^ (h >>> 13), 1274126177)
   h ^= h >>> 16

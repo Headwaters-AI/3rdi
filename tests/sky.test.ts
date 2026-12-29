@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { draw, type BlockNode } from '../hooks/blocks'
-import { air } from '../hooks/sky'
+import { CLOUD, SHADES, air } from '../hooks/sky'
 import { wrap } from '../hooks/app'
 import { emptySky, grownMap } from '../hooks/start'
 
@@ -12,14 +12,14 @@ test('the clouds are braille, as wide as asked, the same in the same place, and 
   expect(new Set(air(0, 0, 200, true).map(z => z.color)).size).toBe(1)
 })
 test('a map area is clouds before anything is in it, and what is said in it stands clear of them', () => {
-  const t = text(emptySky(80, 20, 'Looking for your plans…'))
+  const t = text(emptySky(80, 20, "I\'m looking for your plans…"))
   expect([t.length, t.every(l => [...l].length === 80)]).toEqual([20, true])
-  expect(t.some(l => l.includes('   Looking for your plans…   '))).toBe(true)
+  expect(t.some(l => l.includes("   I'm looking for your plans…   "))).toBe(true)
   expect(t.filter(l => /[\u2801-\u28ff]/.test(l)).length).toBeGreaterThan(17)
   expect(text(grownMap(108, 40)).every(l => /[\u2801-\u28ff]/.test(l) && [...l].length === 108)).toBe(true)
 })
 test('what is said in the middle of an empty map breaks into lines about as long, and no more of them', () => {
-  const say = "Found so far: 1 plan, 1 booking, 2 things you're waiting on and 1 fact", word = Math.max(...say.split(' ').map(s => s.length))
+  const say = "So far I found 1 plan, 1 booking, 2 things you're waiting on and 1 fact", word = Math.max(...say.split(' ').map(s => s.length))
   for (const w of [80, 108]) {
     const ls = text(emptySky(w, 20, say)).map(l => l.replace(/[\u2800-\u28ff]/g, ' ').trim()).filter(Boolean), n = ls.map(l => l.length)
     expect([ls.join(' '), ls.length <= wrap(say, Math.min(64, w - 18)).length]).toEqual([say, true])
@@ -32,4 +32,9 @@ test('the goal in the middle of its map is empty: no pattern, and no clouds eith
   expect(cells.flat().some(z => /[\u2800-\u28ff]/.test(z.ch))).toBe(false)
   expect(cells[8]![20]).toEqual({ ch: ' ', inside: true })
   expect(cells[0]![0]).toEqual({ ch: ' ', inside: false })
+})
+
+test('words in the clouds can be as quiet as the clouds', () => {
+  const said = (...a: any[]) => (emptySky as any)(80, 20, 'Loading your goals…', undefined, ...a).flat().find((x: any) => x.t.includes('Loading')).fg
+  expect([said(CLOUD), SHADES.includes(CLOUD), said() === CLOUD]).toEqual([CLOUD, true, false])
 })

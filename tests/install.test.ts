@@ -19,17 +19,17 @@ test('a first run says hwai is being installed, before npm starts, and only then
   expect([await m.go(), m.said.length]).toEqual([null, 2])
 })
 test("an install that failed gives npm's own reason and what to run", async () => {
-  expect(await machine(async () => ({ exitCode: 243, stdout: '', stderr: EACCES })).go()).toBe("hwai could not be installed: EACCES: permission denied, mkdir '/usr/local/lib/node_modules/@headwaters-ai'. In a terminal, run: npm i -g @headwaters-ai/cli")
+  expect(await machine(async () => ({ exitCode: 243, stdout: '', stderr: EACCES })).go()).toBe("I could not install hwai: EACCES: permission denied, mkdir '/usr/local/lib/node_modules/@headwaters-ai'. In a terminal, run: npm i -g @headwaters-ai/cli")
   expect(await machine(async () => { throw new Error('timed out') }).go()).toContain('took too long')
   expect(await machine(async () => ({ exitCode: 0, stdout: '', stderr: '', lost: true })).go()).toContain("can't find it")
   expect(npmSays('npm ERR! code ENOTFOUND\nnpm ERR! network request to https://registry.npmjs.org/x failed, reason: getaddrinfo ENOTFOUND')).toContain('network request to')
   expect(npmSays('')).toBe('npm gave no reason.')
 })
 test('before CONNECT a feed says how far back it is read and what is kept', () => {
-  expect(readsWhat('connector:Gmail')).toBe("Reads the last 30 days, then what's new. Keeps only what bears on your goals.")
+  expect(readsWhat('connector:Gmail')).toBe("I read the last 30 days, then what's new. I keep only what bears on your goals.")
   expect(readsWhat('mail')).toContain('and the conversations you wrote in.')
   expect(readsWhat('sessions')).toContain('and what you wrote.')
-  expect(readsWhat('calendar')).toBe("Reads the last 30 days and the year ahead, then what's new. Keeps only what bears on your goals.")
+  expect(readsWhat('calendar')).toBe("I read the last 30 days and the year ahead, then what's new. I keep only what bears on your goals.")
 })
 test("a feed's description, cut in the list, is whole on the page after it", async () => {
   const f = { feed: 'sessions', title: 'Agent sessions', blurb: 'what you typed to Claude Code and Codex on this machine', status: 'new', mode: 'read', modes: ['read'] }

@@ -135,7 +135,7 @@ test('a feed that needs something first says what, with CHAT; once it is there, 
   const { $ } = world(a0, { 'feed:list': { feeds: [{ feed: 'telegram', title: 'Telegram', problem: null }] } })
   const filled: string[] = []; $.prompt = { fill: async (x: any) => { filled.push(x.text); return { isFilled: true } } }
   const t = flat(await see($))
-  expect([t.includes('Telegram needs setting up first.'), t.includes('Telegram Desktop'), t.includes('ᗣ CHAT'), t.includes('PERMISSIONS'), t.includes('CONNECT')]).toEqual([true, true, true, false, false])
+  expect([t.includes('Telegram needs setting up first.'), t.includes('Telegram Desktop'), t.includes('ᗣ AGENT'), t.includes('PERMISSIONS'), t.includes('CONNECT')]).toEqual([true, true, true, false, false])
   await press($, 'feed-setup')
   expect(filled[0]!.includes('Help me set up the Telegram feed')).toBe(true)
   await setUpNow($, c)
