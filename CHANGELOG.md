@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.27.2
+
+- **An answer on Home that could not be saved** says why, under the proposal. Before, REJECT and ACCEPT could look as if they did nothing.
+
 ## 0.27.1
 
 - **The first sync's film** says why it plays, and what the sync has found so far is quieter under it.

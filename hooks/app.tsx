@@ -4647,6 +4647,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(note, C) : []
     const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
+    // an answer that was not saved is said under the box, unless the box says so itself
+    if (a.error && !errInBox && !show) box1.push(...errRows(C - 6).map((r): Row => [...sp(1), ...r]))
     // the line under the map: the note, or with nothing to say what the map's marks mean; and in its place what is under the pointer on the map, with its number
     // it has two rows, right under the map: a second line fills the second, which is otherwise empty (with no box under
     // it, the first is: the page ends on its last row). So the map does not move
