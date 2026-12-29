@@ -82,7 +82,7 @@ test('ADD FEED opens over the map, on Home, and the map keeps its size below it'
   const { w, $ } = world(at()), see = async () => draw($, {} as any, 108, 'ada', 0, 48), before = await see()
   Object.assign($, { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) }, tool: { list: async () => [] }, store: { get: async () => undefined, set: async () => ({}) } })
   await spans(before).find(x => x.k === 'home-add-feed')!.on()
-  const t = flat(await see()), at0 = [' FIT ', 'BUILT BY HEADWATERS', 'The bakery on', ' UNBLOCK'].reduce((i, x) => i < 0 ? i : t.indexOf(x, i), 0)
+  const t = flat(await see()), at0 = [' FIT ', 'Custom local feeds', 'The bakery on', ' UNBLOCK'].reduce((i, x) => i < 0 ? i : t.indexOf(x, i), 0)
   expect([w.a.openFace, w.a.addFeed, at0 > 0]).toEqual([null, true, true])
   expect(t.slice(mapAt(t))).toBe(flat(before).slice(mapAt(flat(before))))
   // it takes the feeds' whole place, trust step too: only its box is there, and its ✕ brings them back

@@ -202,11 +202,11 @@ test('the connector guard: a read is a read however it is written, and a change 
   for (const t of ['getJiraIssue', 'searchConfluenceUsingCql', 'listMessages', 'get_thread', 'conversations_history', 'slack_search_public',
     'search_replace', 'find_and_replace', 'query', 'run_query', 'fetch', 'get_or_set_status', 'list_and_mark_read', 'read_then_close_issue', 'download_and_execute',
     'create_draft', 'update_draft', 'send_draft', 'draft_and_schedule', 'draft_and_submit_reply_all']) got[t] = await guard(t, 'ask')
-  for (const t of ['create_draft', 'draft_and_schedule', 'schedule_draft', 'draft_submit']) got[`SOME ${t}`] = await guard(t, 'settle')
+  for (const t of ['create_draft', 'draft_and_schedule', 'schedule_draft', 'draft_submit']) got[`EDIT ${t}`] = await guard(t, 'settle')
   const all = (ks: string[]) => [...new Set(ks.map(k => got[k]))]
   expect(all(['getJiraIssue', 'searchConfluenceUsingCql', 'listMessages', 'get_thread', 'slack_search_public', 'query', 'fetch'])).toEqual(['passes'])
   expect(all(['search_replace', 'find_and_replace', 'get_or_set_status', 'list_and_mark_read', 'read_then_close_issue', 'download_and_execute', 'create_draft', 'send_draft'])).toEqual(['refused'])
-  expect([got['SOME create_draft'], got['SOME draft_and_schedule'], got['SOME schedule_draft'], got['SOME draft_submit']]).toEqual(['passes', 'refused', 'refused', 'refused'])
+  expect([got['EDIT create_draft'], got['EDIT draft_and_schedule'], got['EDIT schedule_draft'], got['EDIT draft_submit']]).toEqual(['passes', 'refused', 'refused', 'refused'])
 })
 
 test('Mail connected with its one account names it: one added to the Mac later is not read until it is ticked', async () => {

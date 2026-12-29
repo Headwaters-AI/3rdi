@@ -28,7 +28,7 @@ const world = (o: { trust?: string; items?: any[]; page?: boolean; github?: any;
 }
 let day = 10
 const next = () => new Date(2026, 5, day++, 9).getTime()
-test('the goals are looked after once a night, only at SOME or FULL and with a goal taken', async () => {
+test('the goals are looked after once a night, only at EDIT or AUTO and with a goal taken', async () => {
   const w = world(), now = next()
   expect(await tendNightly(w.$, now)).toBe(true)
   expect(w.spawned[0].prompt.includes('/skills/headwaters-ai/references/tend-goals.md')).toBe(true)

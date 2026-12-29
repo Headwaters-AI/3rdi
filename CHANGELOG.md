@@ -2,6 +2,14 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.27.7
+
+- **The first screen** says what 3rdI does as it works: ingesting your feeds, mapping your information, understanding you, learning your goals. Its flowers are brighter, and the clouds thin out where they stand, on Home too.
+- **Sign-up is only what it asks for:** the fields, and nothing to read above them.
+- **Choosing your first feed** is calmer: no box, a cloud that rains, and flowers that grow and wilt at the bottom. Our feeds and Claude's stand side by side, names only, with search under them.
+- **PERMISSIONS, in place of trust levels:** MANUAL, EDIT and AUTO, wherever you choose what agents may do. What each allows is the same, and so is what you had chosen.
+- **A feed's page before CONNECT** asks for what there is to choose on it: what agents may do, and which accounts or calendars they read.
+
 ## 0.27.6
 
 - **CONNECT is always in view.** In a window too short for a feed's whole page, BACK and CONNECT stand at its top, beside the feed's name.

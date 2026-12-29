@@ -70,6 +70,15 @@ export function dropsAt(now: number, w: number, h: number): Drop[] {
 export const raining = (now: number): boolean =>
   [...RAIN.values()].some(c => c.to === null || now - c.to < 60 * ROW_MS + RIPPLE) || AIMED.length > 0 || [...GLOW.values()].some(t => now < t + GLOW_MS)
 
+/** plain rain from a cloud over a clear sky, w by h: where a drop is now, and how bright */
+export function shower(now: number, w: number, h: number): Map<number, Required<Wet>> {
+  const out = new Map<number, Required<Wet>>(), step = Math.max(40, 5400 / w), fall = 80
+  for (let n = Math.floor((now - (h + 4) * fall) / step); n * step <= now; n++) {
+    const x = Math.floor(rnd('shower', n) * w), y = Math.floor((now - n * step) / fall), end = h - Math.floor(rnd('lands', n) * 3)
+    for (let i = 0; i < 4; i++) if (y - i >= 0 && y - i < end) out.set((y - i) * w + x, { ch: '⡇⠇⠃⠁'[i]!, k: 1 - i * 0.24 })
+  }
+  return out
+}
 export type Wet = { ch?: string; k: number }
 /** what the rain does to each cell of a window w by h whose corner on the map is at ox, oy */
 export function wetCells(now: number, w: number, h: number, ox: number, oy: number): Map<number, Wet> {

@@ -208,7 +208,7 @@ test('ABOUT stands left of JOIN; its film takes the place of the page under the 
     expect(text(await d())).toEqual(text(before))
   }
   // another page closes it. On JOIN's page the top row has only JOIN ✕, at the far right, and ABOUT is in the page
-  const y = world(at({ film: true })), page = async () => await draw(y.$, {} as any, 108, 'ada', 0, 48)
+  const y = world(at({ film: true })), page = async () => await draw(y.$, {} as any, 108, 'ada', 0, 48, 1_000_000)
   await spans(await page()).find(q => q.k === 'join')!.on()
   expect([y.w.a.page, y.w.a.film]).toEqual(['join', false])
   const j = await page(), jt = text(j), h = jt.findIndex(l => l.includes('JOIN HEADWATERS'))
@@ -228,7 +228,7 @@ test('ABOUT stands left of JOIN; its film takes the place of the page under the 
   // on every page, whoever it is: before the first goal, once joined, on My Account, choosing a feed, and who you are
   const none = { ...face(), goals: face().goals.map((g: any) => ({ ...g, proposed: true })) }
   for (const o of [{ faces: [none] }, { free: false, working: {} }, { free: false, working: {}, page: 'account' }, { page: 'account' }, { stage: 1, page: 'feeds', addFeed: true }, { stage: 0, page: 'about' }]) for (const cols of [80, 108]) {
-    const z = world(at(o)), d = async () => await draw(z.$, {} as any, cols, 'ada', 0, 48), rows = await d(), b = rows[0]!.find((q: any) => q.k === 'about-film') as any
+    const z = world(at(o)), d = async () => await draw(z.$, {} as any, cols, 'ada', 0, 48, 1_000_000), rows = await d(), b = rows[0]!.find((q: any) => q.k === 'about-film') as any
     expect([o, !!b, Math.max(...text(rows).map(l => [...l].length)) <= cols]).toEqual([o, true, true])
     await b.on()
     const open = await d()

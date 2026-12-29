@@ -90,7 +90,7 @@ test('a list of states that cannot be read empties no team, and makes no second 
   expect([...x.w.calls, ...y.w.calls].some((z: string) => z.startsWith('state:create'))).toBe(false)
   await deleteTeam(y.$, c, 'g1'); expect(y.w.calls.some((z: string) => z.startsWith('group:delete g1 --yes'))).toBe(true)
 })
-test('what an agent of ours may do through a connector: only what is known to read, and drafts at SOME', async () => {
+test('what an agent of ours may do through a connector: only what is known to read, and drafts at EDIT', async () => {
   let raw = 'not json', agents: any = async () => [{ id: 'ag', spawnedBy: '3rdi' }]
   const x = world('fs_g', {}); x.$.agent.list = () => agents(); x.$.process.run = async () => ({ exitCode: 0, stdout: raw, stderr: '' })
   const may = async (server: string, tool: string) => !(await connectorGuard(x.$, { tool: `mcp__${server}__${tool}`, agentId: 'ag' }))

@@ -50,11 +50,11 @@ test('a feed with one account, or an hwai that does not say, asks nothing', asyn
     expect(flat(await see($)).includes('ACCOUNTS')).toBe(false)
   }
 })
-test("a feed's settings tick and untick its accounts, between TRUST LEVEL and SYNC EVERY", async () => {
+test("a feed's settings tick and untick its accounts, between PERMISSIONS and SYNC EVERY", async () => {
   const on = { ...mail, status: 'done', phase: 3, goals: 'settle', mode: 'read', every: 14400 }
   const { w, $, a } = world({ page: 'home', stage: 4, openFace: 'me', filter: 'faces', faceTab: 'feeds', stateId: 'fs_s', feeds: [on], feedsLoaded: true, faces: me([]), modePick: 'mail', face: { specialty: '', description: '', attributes: {} } })
   const t = flat(await see($))
-  expect(t.indexOf('TRUST LEVEL') < t.indexOf('ACCOUNTS') && t.indexOf('ACCOUNTS') < t.indexOf('SYNC EVERY') && t.includes('ACCOUNTS')).toBe(true)
+  expect(t.indexOf('PERMISSIONS') < t.indexOf('ACCOUNTS') && t.indexOf('ACCOUNTS') < t.indexOf('SYNC EVERY') && t.includes('ACCOUNTS')).toBe(true)
   await press($, 'acct-mail-ada@work.example')
   expect(w.calls).toEqual(['feed:accounts mail --remove ada@work.example --face me --json', 'feed:accounts mail --texts --face me --json'])
   expect(a().feeds[0].accounts.map((x: any) => x.read)).toEqual([false, true])
@@ -129,18 +129,18 @@ test("in a feed's settings, leaving out the last address leaves out its account"
   await press($, `acct-mail-${W}/${W}`)
   expect([a().feeds[0].accounts.map((x: any) => x.read), w.calls[0]]).toEqual([[false, false, false, true], `feed:accounts mail --remove ${W}/${W} --face me --json`])
 })
-test('a feed that needs something first says what, with CHAT; once it is there, the page goes on to the trust level', async () => {
+test('a feed that needs something first says what, with CHAT; once it is there, the page goes on to the permissions', async () => {
   const tg = { ...gmail, feed: 'telegram', title: 'Telegram', problem: 'No Telegram export yet.' }
   const a0 = { page: 'home', stage: 4, stateId: 'fs_s', homeFeed: null, addFeed: true, addPick: 'telegram', addTrust: 'some', feeds: [tg], feedsLoaded: true, faces: me([]) }
   const { $ } = world(a0, { 'feed:list': { feeds: [{ feed: 'telegram', title: 'Telegram', problem: null }] } })
   const filled: string[] = []; $.prompt = { fill: async (x: any) => { filled.push(x.text); return { isFilled: true } } }
   const t = flat(await see($))
-  expect([t.includes('Telegram needs setting up first.'), t.includes('Telegram Desktop'), t.includes('ᗣ CHAT'), t.includes('TRUST LEVEL'), t.includes('CONNECT')]).toEqual([true, true, true, false, false])
+  expect([t.includes('Telegram needs setting up first.'), t.includes('Telegram Desktop'), t.includes('ᗣ CHAT'), t.includes('PERMISSIONS'), t.includes('CONNECT')]).toEqual([true, true, true, false, false])
   await press($, 'feed-setup')
   expect(filled[0]!.includes('Help me set up the Telegram feed')).toBe(true)
   await setUpNow($, c)
   const u = flat(await see($))
-  expect([u.includes('needs setting up'), u.includes('TRUST LEVEL'), u.includes('CONNECT')]).toEqual([false, true, true])
+  expect([u.includes('needs setting up'), u.includes('PERMISSIONS'), u.includes('CONNECT')]).toEqual([false, true, true])
 })
 
 test('of an account with several addresses only its main one starts ticked, and CONNECT names what is ticked', async () => {

@@ -11,7 +11,7 @@ const page = async (o: any = {}, cols = 72) => {
 const repos = [{ repo: 'acme/oven', private: true }, { repo: 'acme/shop', private: false }]
 test('ADD FEED lists GITHUB with the built-in feeds, and says what it needs when gh is missing', async () => {
   const ok = await page({ addFeed: true, github: { problem: null } })
-  expect(ok.t.includes('BUILT BY HEADWATERS') && ok.j.includes('"pick-github"') && !ok.t.includes('ON THIS MAC')).toBe(true)
+  expect(ok.t.includes('Custom local feeds') && ok.j.includes('"pick-github"') && !ok.t.includes('ON THIS MAC')).toBe(true)
   const need = await page({ addFeed: true, addPick: 'github', github: { problem: 'Sign in' } })
   expect([need.t.includes('GitHub needs setting up first.'), need.j.includes('"feed-setup"')]).toEqual([true, true])
   expect((await page({ addFeed: true, github: null })).t.includes('GITHUB')).toBe(false)
@@ -24,8 +24,8 @@ test('the picker: a repository already connected is not offered, and any owner/r
 })
 test('one picked: only it, the accepted goals, its trust, BACK and CONNECT', async () => {
   const p = await page({ addFeed: true, github: { problem: null, open: true, repos, pick: 'acme/oven', goal: { key: 'the bakery is on solid ground', state: 'fs_m' } } })
-  expect(p.t.includes('● the bakery is on solid ground') && p.t.includes('○ Any goal') && p.t.includes('TRUST LEVEL')).toBe(true)
-  expect(p.t.includes('○ an idea') || p.j.includes('"repo-acme/shop"') || p.t.includes('BUILT BY HEADWATERS')).toBe(false)
+  expect(p.t.includes('● the bakery is on solid ground') && p.t.includes('○ Any goal') && p.t.includes('PERMISSIONS')).toBe(true)
+  expect(p.t.includes('○ an idea') || p.j.includes('"repo-acme/shop"') || p.t.includes('Custom local feeds')).toBe(false)
   expect(p.j.includes('"repo-connect"') && p.j.includes('"repo-back"')).toBe(true)
 })
 test('BACK is on both GitHub pages while the first feed is chosen: to the repositories, then to every feed', async () => {

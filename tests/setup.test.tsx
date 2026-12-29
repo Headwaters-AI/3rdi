@@ -109,7 +109,7 @@ test('the agent\'s tool: what is left, a place opened with its button lit, and n
     const r = await ask(p)
     expect(r.result.startsWith('Shown: ')).toBe(true)
     // where a level is chosen, the agent gets the box's own words for each
-    expect(/ SOME: .+ FULL: ./.test(r.result)).toBe(p === 'live' || p === 'files')
+    expect(/ EDIT: .+ AUTO: ./.test(r.result)).toBe(p === 'live' || p === 'files')
     expect([w.a.openFace, w.a.faceTab, w.a.lit.includes(k), /Only the person/.test(r.result)]).toEqual(['me', there, true, p === 'live' || p === 'files'])
   }
   await ask('chatgpt'); expect([w.a.page, w.a.accountTab, w.a.lit]).toEqual(['account', 'links', ['chat-link']])
