@@ -169,6 +169,6 @@ test('in a short window each permission is one line', async () => {
   const s = stand({ feeds: [{ feed: 'mail', title: 'Apple Mail', blurb: 'mail on this Mac', status: 'new', mode: 'read', modes: ['read', 'drafts', 'full'], accounts: boxes(30) }], addPick: 'mail', addTrust: 'some' })
   for (const cols of [60, 74, 80, 100]) {
     const rows = await s.rows(cols, 24), y = ['none', 'some', 'full'].map(t => rows.findIndex(r => r.some(x => x.k === `trust-new-mail-${t}`)))
-    expect([cols, y[1]! - y[0]!, y[2]! - y[1]!, s.text(rows[y[2]! + 1]!).trim()]).toEqual([cols, 1, 1, 'ACCOUNTS'])
+    expect([cols, y[1]! - y[0]!, y[2]! - y[1]!, s.text(rows[y[2]! + 1]!).trim().replace(/\s+/g, ' ')]).toEqual([cols, 1, 1, 'ACCOUNTS ALL NONE'])
   }
 })

@@ -35,9 +35,10 @@ test('a feed with several accounts asks which to read before it is connected, an
   expect(w.calls.some(x => x.startsWith('feed:connect') || x.startsWith('feed:pull'))).toBe(false)
   await press($, 'acct-new-mail-ada@work.example')
   expect(flat(await see($)).includes('✓ Work')).toBe(false)
-  // the last one stays
+  // with the last one unticked too there is nothing to connect, until one is ticked again
   await press($, 'acct-new-mail-ada@home.example')
-  expect(flat(await see($)).includes('✓ Home')).toBe(true)
+  expect([flat(await see($)).includes('✓ Home'), spans(await see($)).some((x: any) => x.k === 'feed-connect')]).toEqual([false, false])
+  await press($, 'acct-new-mail-ada@home.example')
   await press($, 'feed-connect')
   for (let i = 0; i < 40 && !w.calls.some(x => x.startsWith('feed:connect')); i++) await Promise.resolve()
   expect(w.calls.find(x => x.startsWith('feed:connect'))!.includes('--account ada@home.example')).toBe(true)
@@ -160,6 +161,23 @@ test('of an account with several addresses only its main one starts ticked, and 
   for (let i = 0; i < 40 && !w.calls.some(x => x.startsWith('feed:connect')); i++) await Promise.resolve()
   const call = w.calls.find(x => x.startsWith('feed:connect'))!
   expect([call.includes('--account ada@work.example/ada@work.example'), call.includes('--account ada@home.example'), call.includes('team@')]).toEqual([true, true, false])
+})
+test('NONE unticks every account and ALL brings back what was ticked at the start; CONNECT waits until one is ticked', async () => {
+  const at = (n: string, more = {}) => ({ id: `w/${n}`, name: `${n}@work.example`, read: true, in: 'w', ...more })
+  const accounts = [{ id: 'w', name: 'Work', read: true }, at('ada', { main: true }), at('team'), { id: 'h', name: 'Home', read: true }, { id: 'x', name: 'Choir', read: true }]
+  const open = { stage: 1, page: 'feeds', stateId: 'fs_s', addFeed: true, addPick: 'mail', addTrust: 'some', feedsLoaded: true, faces: me([]) }
+  const { w, $, a } = world({ ...open, feeds: [{ ...mail, accounts }] }); await fresh($)
+  await $.state.set({ key: 'app' }, { ...APP0, ...open, feeds: [{ ...mail, accounts }] })
+  const has = async (k: string) => spans(await see($)).some((x: any) => x.k === k), ticked = async () => spans(await see($)).filter((x: any) => /^acct-/.test(x.k ?? '') && x.t.startsWith('✓')).map((x: any) => x.k.slice(14))
+  expect([await ticked(), await has('accts-all'), await has('accts-none')]).toEqual([['w', 'w/ada', 'h', 'x'], false, true])
+  await press($, 'accts-none'); expect([await ticked(), await has('feed-connect'), await has('feed-back'), await has('accts-none'), flat(await see($)).includes('CONNECT')]).toEqual([[], false, true, false, true])
+  // one account ticked: its own address with it, never the team's
+  await press($, 'acct-new-mail-w'); expect([await ticked(), await has('feed-connect')]).toEqual([['w', 'w/ada'], true])
+  await press($, 'acct-new-mail-w/team'); expect(await ticked()).toEqual(['w', 'w/ada', 'w/team'])
+  await press($, 'accts-all'); expect(await ticked()).toEqual(['w', 'w/ada', 'h', 'x'])
+  await press($, 'accts-none'); await press($, 'acct-new-mail-h'); await press($, 'feed-connect')
+  for (let i = 0; i < 40 && !w.calls.some(x => x.startsWith('feed:connect')); i++) await Promise.resolve()
+  expect(w.calls.find(x => x.startsWith('feed:connect'))!.match(/--account \S+/g)).toEqual(['--account h'])
 })
 test('an hwai that does not say which address is the main one leaves all ticked', async () => {
   const accounts = [{ id: 'w', name: 'Work', read: true }, { id: 'w/a', name: 'ada@work.example', read: true, in: 'w' }, { id: 'w/t', name: 'team@work.example', read: true, in: 'w' }]

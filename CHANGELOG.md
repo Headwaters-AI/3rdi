@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.28.2
+
+- **ALL and NONE beside ACCOUNTS.** With many mail accounts, press NONE and tick the few you want. CONNECT waits until at least one is ticked.
+- **CONNECT is white,** like every other main button. Yellow is for what waits on you.
+
 ## 0.28.1
 
 - **"Looking for feeds on this computer…" no longer stays.** If that read is lost or fails, I ask again a few seconds later.

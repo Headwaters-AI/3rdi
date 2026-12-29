@@ -4117,8 +4117,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const WHAT: Record<string, string> = { 'On My Mac': '  mail saved only on this Mac', iCloud: "  your Apple account's mail" }
   // the accounts of a feed that holds several, a line each, ticked when it is read, and under one the addresses it
   // writes from when it has several; nothing for a feed with only one
-  const accountList = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: Account) => Row[]): Listed | null => (xs ?? []).length < 2 ? null : {
-    id: `accts-${key}`, head: [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', key.startsWith('new-') ? K.dark : K.text, true)],
+  const accountList = (key: string, xs: FeedRow['accounts'], inner: number, pick: (id: string, on: boolean) => unknown, under?: (x: Account) => Row[], every: Row = []): Listed | null => (xs ?? []).length < 2 ? null : {
+    id: `accts-${key}`, head: [...sp(1), ...g(/calendar/i.test(key) ? 'CALENDARS' : 'ACCOUNTS', key.startsWith('new-') ? K.dark : K.text, true), ...(every.length ? [...sp(2), ...every] : [])],
     note: /calendar/i.test(key) ? [] : [...ptext('Tick only the ones that are just you. What they send counts as your words.', inner, K.dark), []],
     groups: w => xs!.reduce<Row[][]>((all, x) => {
       const name = clip(x.name, w - (x.in ? 9 : 5)), line: Row = [...sp(x.in ? 5 : 1),
@@ -5214,7 +5214,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         about: ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dark),
         list: { id: 'goals-new-github', head: [...sp(1), ...g('FOR THE GOAL', K.dark, true)], note: [], groups: w => goalGroups('new-github', gh.goal ?? null, w, x => setGithub($, { goal: x })) }, listFirst: true,
         perms: short => trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }, short),
-        bs: a.busy ? g(`◷ ${a.busy}`, K.dim) : [...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c), 'Connect', false, K.ink, K.wait)] }, inner, tallOf(chooseBox(COMFORT, [], undefined, GH_SAYS))))
+        bs: a.busy ? g(`◷ ${a.busy}`, K.dim) : [...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))] }, inner, tallOf(chooseBox(COMFORT, [], undefined, GH_SAYS))))
     } else {
       const q = (a.addFilter ?? '').trim(), on = new Set(a.feeds.filter(f => f.status !== 'new').map(f => f.feed.toLowerCase()))
       const found = (gh.repos ?? []).filter(r => !on.has(`github:${r.repo}`.toLowerCase()) && r.repo.toLowerCase().includes(q.toLowerCase()))
@@ -5256,21 +5256,21 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const id = a.addPick!, ours = con && a.feeds.find(f => f.feed === TAKES_OVER[con.server] && f.status !== 'new' && f.status !== 'skipped')
       const back = async () => { if (!a.busy) await set($, { addPick: null, addTrust: null }) }
       const kind = con ? (MAIL.test(id) ? 'send' : 'read') : (own!.modes ?? []).length > 1 ? 'send' : 'read'
-      // one stays: nothing is read before CONNECT
-      const left = leftOut(a, own), accts = own?.accounts?.map(x => ({ ...x, read: !left.includes(x.id) }))
-      const tick = async (x: string, on: boolean) => {
-        const next = tickAccount(accts!, x, on)
-        if (!next.some(y => y.read)) { $.ui.toast('Keep at least one'); return }
-        await set($, { addLeft: { feed: id, ids: next.filter(y => !y.read).map(y => y.id) } })
-      }
+      // nothing is read before CONNECT, which waits until one is ticked. An account ticked again has the addresses it started with
+      const left = leftOut(a, own), start = leftOut({ addLeft: null }, own), accts = own?.accounts?.map(x => ({ ...x, read: !left.includes(x.id) }))
+      const leave = (xs: Account[]) => set($, { addLeft: { feed: id, ids: xs.filter(y => !y.read).map(y => y.id) } })
+      const tick = (x: string, on: boolean) => leave(tickAccount(accts!, x, on).map(y => on && y.in === x && start.includes(y.id) ? { ...y, read: false } : y))
+      const none = !!accts?.length && !accts.some(x => x.read)
+      const every: Row = [...(left.every(x => start.includes(x)) ? offBtn('All') : muted('accts-all', 'All', () => set($, { addLeft: null }))), ...sp(1),
+        ...(none ? offBtn('None') : muted('accts-none', 'None', () => leave(accts!.map(x => ({ ...x, read: false })))))]
       const name: Row = [...sp(1), ...g((con?.name ?? own!.title).toUpperCase(), K.dark, true), ...g(whose, K.dark)]
-      const list = accountList(`new-${id}`, accts, inner, tick), named = first ? COMFORT : title
+      const list = accountList(`new-${id}`, accts, inner, tick, undefined, every), named = first ? COMFORT : title
       const says = `Please choose what Agent may do${list ? `, and which ${/calendar/i.test(id) ? 'calendars' : 'accounts'} I read` : ''}. Then connect.`
       return chooseBox(named, feedPage({ name, list, about: [
         ...(own?.blurb ? ptext(whole(own.blurb), inner, K.dark) : []),
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : [[], ...ptext(readsWhat(id), inner, K.dark)])],
         perms: short => trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }, short),
-        bs: [...muted('feed-back', 'Back', back), ...sp(2), ...btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id), 'Connect', false, K.ink, K.wait)] }, inner, tallOf(chooseBox(named, [], shut, says))), shut, says)
+        bs: [...muted('feed-back', 'Back', back), ...sp(2), ...(none ? offBtn('Connect') : btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id)))] }, inner, tallOf(chooseBox(named, [], shut, says))), shut, says)
     }
     const q = (a.addFilter ?? '').trim().toLowerCase(), hit = (t: string) => !q || t.toLowerCase().includes(q)
     // a row: the name, which is the button, and what it reads; one connected has a ✓ and nothing to press
