@@ -90,7 +90,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; regrow(); AT_BOTTOM.id = null; AT_BOTTOM.paid = undefined; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
+export async function resetApp($: Api) { LISTED = null; FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; regrow(); AT_BOTTOM.id = null; AT_BOTTOM.paid = undefined; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -1213,32 +1213,54 @@ const nextSync = (at: number | null) => {
 const TAKES_OVER: Record<string, string> = { claude_ai_Gmail: 'gmail' }
 // feeds of ours that a Claude connector reads too (Microsoft 365 has Outlook): offered no more, kept where connected
 const COVERED = new Set([...Object.values(TAKES_OVER), 'outlook'])
+// how many reads of the feeds are under way here, and what the last one to fail said
+let FEED_READS = 0, FEED_ERROR: string | null = null
 export async function loadFeeds($: Api, c: Ctx, face?: string) {
+  FEED_READS++
+  try { await readFeeds($, c, face) } finally { FEED_READS-- }
+}
+// the feeds this computer can read: hwai's own list, which needs neither the server nor an account. Read as the app is
+// entered, so it is there before the page that shows it
+let LISTED: Hw | null = null
+async function listFeeds($: Api): Promise<Hw> { const l = await hwai($, ['feed:list']); if (l.ok) LISTED = l; return l }
+async function readFeeds($: Api, c: Ctx, face?: string) {
   void loadConnectors($)
   const at = await atFace($, face)
-  const [l, s] = await Promise.all([hwai($, ['feed:list']), hwai($, ['feed:status', '--face', at.face])])
   const shown = async () => shownFace(await read($, app)) === at.face
-  if (!l.ok) { if (await shown()) await set($, { error: l.error }); return }
-  if (await shown()) await set($, { feedsLoaded: true })
+  const listing = listFeeds($), asked = hwai($, ['feed:status', '--face', at.face])
+  // choosing the first feed: nothing is connected yet, so what there is to choose from shows before the server answers
+  const a0 = await read($, app)
+  if (a0.stage < STAGES && !a0.feedsLoaded) {
+    const l0 = LISTED ?? await listing
+    if (l0.ok && await shown()) { await layFeeds($, at, l0, null); await set($, { feedsLoaded: true }) }
+  }
+  const [l, s] = await Promise.all([listing, asked])
+  if (!l.ok) { if (await shown()) { FEED_ERROR = l.error; await set($, { error: l.error }) } return }
+  if (await shown()) await update($, app, x => ({ ...x, feedsLoaded: true, error: x.error === FEED_ERROR ? null : x.error }))
   await readKept($, failures, at).catch(() => undefined)
   await readKept($, checks, at).catch(() => undefined)
+  await layFeeds($, at, l, s)
+}
+/** the feeds as rows: what this computer can read (`l`), and what the server holds of it (`s`, null: not known yet) */
+async function layFeeds($: Api, at: At, l: Hw, s: Hw | null) {
+  const shown = async () => shownFace(await read($, app)) === at.face
   // a feed whose only lack is its sign-in ("run hwai feed:connect <feed>") is what CONNECT does: offer it,
   // never "not readable here"
   const all = (l.data?.feeds as { feed: string; title: string; from?: string; problem: string | null; modes?: string[]; each?: string; accounts?: { id: string; name: string; in?: string }[] }[] | undefined) ?? []
   // GitHub is not a feed but one for each repository: ADD FEED's picker connects them
   const gh = all.find(f => f.feed === 'github' && f.each)
   await update($, app, x => ({ ...x, github: gh ? { ...x.github, problem: gh.problem } : null }))
-  const held = new Set(((s.data?.feeds as { feed: string }[] | undefined) ?? []).map(x => x.feed))
+  const held = new Set(((s?.data?.feeds as { feed: string }[] | undefined) ?? []).map(x => x.feed))
   const list = all.filter(f => !f.each && (held.has(f.feed) || !COVERED.has(f.feed)))
     .map(f => f.problem && /run hwai feed:connect\b/.test(f.problem) ? { ...f, problem: null } : f)
   const modes = await feedModes($)
-  const on = ((s.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; every_seconds?: number | null; folders?: Folder[]; accounts?: { id: string; name: string; read: boolean }[]; goal?: { key: string; state: string } | null; counts?: Record<string, number> | null }[] | undefined) ?? [])
+  const on = ((s?.data?.feeds as { feed: string; status?: string; verified_until?: string | null; last_pull?: string | null; disabled?: boolean; goals?: string; every_seconds?: number | null; folders?: Folder[]; accounts?: { id: string; name: string; read: boolean }[]; goal?: { key: string; state: string } | null; counts?: Record<string, number> | null }[] | undefined) ?? [])
   // what agents may do to the goals with what a feed shows: the CLI says (0.3.20 on); an older one, the defaults
   const goalsOf = (feed: string) => on.find(x => x.feed === feed)?.goals ?? (feed === 'files' ? 'ask' : 'settle')
   const folders = on.find(x => x.feed === 'files')?.folders
   if (folders && await shown()) await set($, { folders })
   // a connector feed is not one this machine reads: it is listed from what the face's state holds
-  const onTitles = ((s.data?.feeds as { feed: string; title?: string }[] | undefined) ?? [])
+  const onTitles = ((s?.data?.feeds as { feed: string; title?: string }[] | undefined) ?? [])
   for (const x of on) if (x.feed.startsWith('connector:') && !list.some(f => f.feed === x.feed))
     list.push({ feed: x.feed, title: onTitles.find(y => y.feed === x.feed)?.title ?? x.feed.slice(10), from: 'its connector', problem: null, modes: ['read'] })
   for (const x of on) if (x.feed.startsWith('github:'))
@@ -3687,7 +3709,7 @@ export async function enterApp($: Api, c: Ctx) {
   // nothing an earlier account left, or a read of it that ended late, comes along
   await set($, { ...SHUT, film: false, entering: true, unread: false, error: null, stage: 0, stateId: null, faces: [], goals: [], feeds: [], feedsLoaded: false, teams: undefined, account: null, accountTab: null, inbox: undefined, changes: {}, welcome: false })
   STEP_AT = Date.now()
-  void loadAlerts($); void loadFacesFilter($)
+  void loadAlerts($); void loadFacesFilter($); void listFeeds($).catch(() => undefined)
   try {
     void loadFree($)
     const known = await loadAbout($, c)
@@ -3833,6 +3855,8 @@ async function stepAgain($: Api, c: Ctx) {
 async function look($: Api, c: Ctx) {
   {
     const x = await read($, app), want = pageFor(x)
+    // a read of the feeds that was lost (3rdI reloaded under it) or failed is made again: the list is never waited for in vain
+    if (!x.feedsLoaded && !FEED_READS && !x.entering && !x.unread && (x.page === 'feeds' || x.page === 'home')) void loadFeeds($, c).catch(() => undefined)
     if (x.stage <= STAGES && !x.unread && !x.entering) await stepAgain($, c)
     if (x.page !== want) {
       await set($, { page: want })
@@ -5165,7 +5189,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // on the way in there is no box: what is chosen from hangs at the top of the pane like a cloud, and it rains from it
   const COMFORT = 'Your comfort level matters to me.'
   const chooseBox = (title: string, rows: Row[], shut?: Row, ask = "Please choose one connection and we'll get started together."): Row[] => setupDone ? panel(C, addSize, rows, K.line, g(` ${title} `, K.bright, true), shut)
-    : [[], ...[g(voice(title), K.white, true), ...wrap(ask, panelW(C, addSize) - 3).map(l => g(l, K.text))].map((r): Row => [...sp(panelIn(addSize) + 2), ...r]), [], ...rows.map((r): Row => [...sp(panelIn(addSize) + 1), ...r])]
+    : [[], ...[g(title, K.white, true), ...wrap(ask, panelW(C, addSize) - 3).map(l => g(l, K.text))].map((r): Row => [...sp(panelIn(addSize) + 2), ...r]), [], ...rows.map((r): Row => [...sp(panelIn(addSize) + 1), ...r])]
   // a feed's page: its name, what it says, what there is to choose, and BACK and CONNECT under it all, always in the window.
   // Where they would be cut, what explains goes first: the feed's text, then the permissions' second lines, then the rest
   const feedPage = (o: { name: Row; about: Row[]; perms: (short: boolean) => Row[]; list?: Listed | null; listFirst?: boolean; bs: Row }, inner: number, frame: number): Row[] => {

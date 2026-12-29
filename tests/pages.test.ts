@@ -60,7 +60,7 @@ test('choosing the first feed: no box, a cloud at the top, rain from it, and flo
   const T0 = Date.now() + 9e8, at = (w: number, h: number, ms: number) => showerRows(w, h, T0 + ms), str = (rs: any[]) => rs.map(r => r.map((x: any) => x.t).join(''))
   for (const [w, h] of [[110, 48], [80, 42], [60, 34]] as const) {
     const s = stand({ connectors: connectors(6) }), rows = await s.rows(w, h), t = rows.map(s.text)
-    expect([t.length, t[2]!.trim(), t.join('').includes('╔'), t.slice(3, 5).map(l => l.trim()).join(' ').trim()]).toEqual([h, '⢿⡷ Help me get to know you', false, "Please choose one connection and we'll get started together."])
+    expect([t.length, t[2]!.trim(), t.join('').includes('╔'), t.slice(3, 5).map(l => l.trim()).join(' ').trim()]).toEqual([h, 'Help me get to know you', false, "Please choose one connection and we'll get started together."])
     expect([t[2], t[3]].map(l => l!.search(/\S/))).toEqual([t[2]!.search(/\S/), t[2]!.search(/\S/)])
   }
   const first = at(80, 20, 0), later = at(80, 20, 9000)

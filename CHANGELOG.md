@@ -2,6 +2,12 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.28.1
+
+- **"Looking for feeds on this computer…" no longer stays.** If that read is lost or fails, I ask again a few seconds later.
+- **The feeds to choose from are there at once.** Your computer's own list is read while you say who you are, and no longer waits for the server.
+- **My mark stands only where I speak among other things,** under your map or in a box. A page's own heading goes without it: the logo above already says who is talking.
+
 ## 0.28.0
 
 - **3rdI has a mark and a voice.** ⢿⡷ is its logo, and stands before anything it says. It says "I", you are "you", and the agent in your chat is "Agent": the CHAT button is now AGENT.
