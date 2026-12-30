@@ -2,6 +2,14 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.29.0
+
+- **I show you what I do, in three short scenes.** They are drawn live in your own window, whatever its size. While your first feed syncs, I open the black box. When you accept your first goal, I map it, starting from its own flower. LEARN MORE on AWAKEN ~ME shows what your ~me is for.
+- **Your first goals come one at a time,** each with its place among them: "1 of 3".
+- **A goal you write yourself is mapped too.** It starts with one yellow step: saying what it means to you. Agent then breaks it into steps.
+- **AWAKEN ~ME comes after your first task,** with one button, LEARN MORE. It ends on JOIN FORCES or LATER. Either way it then waits behind everything else, and its brown flower, in the middle of your map, brings it back.
+- **In a narrow window, an accepted goal's ghost flies again.** It stayed away when the buttons stood on two rows.
+
 ## 0.28.4
 
 - **"Custom local feeds" and "Claude managed plugins"** are in sentence case.

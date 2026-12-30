@@ -11,7 +11,7 @@ import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending a
 import { viewAnswer, viewBack, watched } from './view'
 import { personOnly, chatOf, closeChat, heard } from './chat'
 import { filmOpen, play as playFilm, stop as stopFilm } from './film'
-import { grow, isGrowing, rest } from './grows'
+import { grow, isGrowing, rest, SCENES } from './grows'
 import { rowH, REST, keysIn, heldRows, doneInChat, checkViewed, endTask, setUpNow, resetApp, xBtn, K as AK, drew, rests, draw as drawApp, fitEditor, clearStale, enterApp, paint, poll as pollApp, cancelEdit } from './app'
 import { btn, g, pad, wrap, movedToSide, moveToSide, stayHere, type Ctx, type Row } from './app'
 import { askPage, loginButtons, opening, playing, replay, sidePage, welcomePage, wide } from './start'
@@ -414,7 +414,8 @@ export const register: Register = on => {
       // what held the focus is gone (a field that was saved): it goes to rest, unless something new takes it first
       KEYS = keysIn(rs)
       if (KEYS.has('about-close') || KEYS.has('film-play')) playFilm($, PANE); else stopFilm()
-      if (rs.some(r => r.some(s => s.raster?.key === 'grows'))) grow($, PANE); else rest()
+      const scene = rs.flatMap(r => r.flatMap(s => s.raster && SCENES.has(s.raster.key) ? [s.raster.key] : []))[0]
+      if (scene) grow($, PANE, scene); else rest()
       if (ring && ring !== REST && !KEYS.has(ring) && e.props.isFocused !== false) void $.clock.sleep(60).then(async () => {
         const at = await read($, ringOn)
         if (at === ring && !KEYS.has(at)) await $.ui.focus({ requestId: PANE, key: REST })

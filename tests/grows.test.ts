@@ -31,19 +31,19 @@ const withClock = async (f: () => Promise<void>) => { const real = CLOCK.now; CL
 
 test('while the first feed is read it fills the pane under the feed line, down to the last row, at any size', () => withClock(async () => {
   for (const [cols, rows] of [[94, 50], [54, 44], [130, 40], [42, 60], [80, 24]] as const) {
-    const o = begin(); await o.see(cols, rows); o.at(12)
+    const o = begin(); await o.see(cols, rows); o.at(18.5)
     const rs = await o.see(cols, rows), [p, more] = pics(rs), top = rs.findIndex((r: any[]) => r.some(x => x.raster?.key === 'grows'))
     expect([cols, rows, p.w, more, tall(rs), rs.length - 1]).toEqual([cols, rows, cols, undefined, rows, top])
     // the one feed being read is named over it, once; nothing to pause, no time, and nothing else said
     const over = text(rs.slice(0, top)); expect([over.split('MAIL').length - 1, over.includes('syncing feed'), read(p).join('').includes('I am mapping your information')]).toEqual([1, true, true])
     // it is said from the ground: under the sky, with ground over it, under it and beside it
     const ls = read(p), y = ls.findIndex(l => l.includes('I am mapping')); expect([y > ls.length / 2, y < ls.length - 1, ls.slice(y - 3).every((l, i) => i === 3 || l.replace(/[^⠁-⣿]/g, '').length > cols / 4)]).toEqual([true, true, true])
-    for (const no of ['PAUSE', 'SKIP', '0:12', 'So far I found', 'explainer', 'GMAIL']) expect(text(rs)).not.toContain(no)
+    for (const no of ['PAUSE', 'SKIP', '0:18', 'So far I found', 'explainer', 'GMAIL']) expect(text(rs)).not.toContain(no)
   }
 }))
 test('it says each thing in its time, and goes round until the sync is done', () => withClock(async () => {
   const o = begin(); await o.see()
-  for (const [s, words] of [[4.5, 'I AM 3rdI'], [18, 'I am learning your goals, taste, and judgment'], [24, 'I am understanding you'], [30, 'Setting up specialized intelligence for you'], [38, 'I am continuing to map your information'], [62, 'I am continuing to map your information']] as const) { o.at(s); expect([s, text(await o.see()).includes(words)]).toEqual([s, true]) }
+  for (const [s, words] of [[4.5, 'I AM 3rdI'], [9.5, 'I help you see inside the black box of AI.'], [24.5, 'I am learning your goals, taste, and judgment'], [30.5, 'I am understanding you'], [36.5, 'Setting up specialized intelligence for you'], [44.5, 'I am continuing to map your information'], [68.5, 'I am continuing to map your information']] as const) { o.at(s); expect([s, text(await o.see()).includes(words)]).toEqual([s, true]) }
 }))
 test('the moment the sync is done it turns into the clouds, cell by cell, and the goals are there: no button, no wait', () => withClock(async () => {
   for (const done of [3, 20, 50]) {
@@ -60,7 +60,7 @@ test('the moment the sync is done it turns into the clouds, cell by cell, and th
   const o = begin(); await o.see(); grow(o.$, 'pane'); o.at(20); o.end([goal]); await o.see(); o.at(21.25); const n = o.w.drawn; await o.tick(); expect(o.w.drawn).toBe(n + 1); rest()
 }))
 test('more to read as it turns, and it goes on as it was', () => withClock(async () => {
-  const o = begin(); await o.see(); o.at(20); const was = o.w.a; o.end([goal]); await o.see(); o.at(20.5); FIRST_SYNC.on = true; o.w.a = was; o.at(25)
+  const o = begin(); await o.see(); o.at(20); const was = o.w.a; o.end([goal]); await o.see(); o.at(20.5); FIRST_SYNC.on = true; o.w.a = was; o.at(31)
   await o.see(); const rs = await o.see(); expect([pics(rs).length, text(rs).includes('I am understanding you'), PREMIERE.over]).toEqual([1, true, false])
 }))
 test('a feed that fails gives the page back at once; one that finds nothing, as soon as it is done', () => withClock(async () => {
@@ -74,11 +74,21 @@ test('it is repainted in place, once a frame, and the page only once a second; o
   o.at(0.1); await o.tick(); expect([o.w.blits.length, o.w.drawn]).toEqual([4, 1])
   o.at(1.1); await o.tick(); expect([o.w.blits.length, o.w.drawn]).toEqual([6, 2])
   rest(); expect([isGrowing(), o.w.ticks.size]).toEqual([false, 0])
-  o.at(12); expect(text(await o.see())).toContain('I am mapping your information')
+  o.at(18.5); expect(text(await o.see())).toContain('I am mapping your information')
 }))
 test('a frame is made well within its time, in a large window too', () => withClock(async () => {
-  const o = begin(); await o.see(130, 50); o.at(31); const from = performance.now(); for (let i = 0; i < 8; i++) { o.at(31 + i / 12); await o.see(130, 50) }
-  expect((performance.now() - from) / 8).toBeLessThan(80)
+  for (const s of [12.5, 14, 37]) {
+    const o = begin(); await o.see(130, 50); o.at(s); const from = performance.now(); for (let i = 0; i < 8; i++) { o.at(s + i / 12); await o.see(130, 50) }
+    expect((performance.now() - from) / 8).toBeLessThan(80)
+  }
+}))
+test('the black box pokes up from the last row, black, and is the white ground once the light has filled it', () => withClock(async () => {
+  for (const [cols, rows] of [[94, 50], [54, 44], [150, 36]] as const) {
+    const o = begin(); await o.see(cols, rows)
+    const at = async (s: number) => { o.at(s); const p = pics(await o.see(cols, rows))[0], c = cellsOf(p), last = (p.h - 1) * p.w; return { black: Array.from({ length: p.w }, (_, x) => c[(last + x) * 3 + 2]!).filter(g => g < 0x151d21).length / p.w, full: read(p).at(-1)!.replace(/[^\u2801-\u28ff]/g, '').length / p.w, sky: Array.from({ length: p.w }, (_, x) => c[(5 * p.w + x) * 3 + 2]!).every(g => g === 0x01000000) } }
+    const box = await at(9.5), ground = await at(17)
+    expect([cols, box.black > 0.5, box.sky, ground.black, ground.full > 0.95]).toEqual([cols, true, true, 0, true])
+  }
 }))
 
 const line = (rs: any[]) => rs[rs.findIndex((r: any[]) => r.some(x => x.raster?.key === 'grows')) - 2]
@@ -106,7 +116,7 @@ test('its line says only syncing feed, its bar never goes back, and is whole and
 test('its bar is dots: all of it breathes while it rains, and its edge is never still, whole on the left and never on the right', () => withClock(async () => {
   const o = begin(), done = new Set<number>(), left = new Set<number>(), edge = new Set<number>(), after = [new Set<number>(), new Set<number>()], inks = new Set<number>(); await o.see()
   for (let i = 0; i < 24; i++) {
-    o.at(12 + i / 12); const b = barOf(line(await o.see())), at = b.findIndex(x => x.ch !== 0x28ff)
+    o.at(18.5 + i / 12); const b = barOf(line(await o.see())), at = b.findIndex(x => x.ch !== 0x28ff)
     expect([b.length, b.slice(at + 1).every(x => [1, 2, 4, 8, 16, 32, 64, 128].includes(x.ch - 0x2800)), (b[at]!.ch & 0x47) === 0x47, lum(b[0]!.fg) > lum(b.at(-1)!.fg)]).toEqual([48, true, true, true])
     expect(lum(b[at]!.fg) <= lum(b[0]!.fg) && lum(b[at]!.fg) >= lum(b.at(-1)!.fg)).toBe(true)
     done.add(b[0]!.fg); left.add(b.at(-1)!.fg); edge.add(b[at]!.ch); after[0]!.add(b[at + 1]!.ch); after[1]!.add(b.at(-1)!.ch); inks.add(b[at]!.fg)

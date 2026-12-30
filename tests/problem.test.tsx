@@ -1,3 +1,4 @@
+import { CLOCK } from '../hooks/film'
 import { closeChat } from '../hooks/chat'
 import { test, expect } from 'claude-code/testing'
 import { APP0, AT_BOTTOM, draw, feedDone, isNew, loadGoals, onboarding, poll, syncFailed, syncNow } from '../hooks/app'
@@ -113,7 +114,10 @@ test('a free account is offered an update only once it accepted a proposal that 
   const press = async (k: RegExp) => { const b = spans(await see(x.$)).find((s: any) => k.test(s.k ?? '')); expect(!!b).toBe(true); await b.on() }
   await press(/^join$/); expect([x.a().page, onboarding(x.a())]).toEqual(['join', true])
   x.w.held.app.page = 'home'; expect(await offered(x)).toBe(false)
-  await press(/^awaken-go$/); expect([x.a().page, onboarding(x.a()), kept['join.taken']]).toEqual(['join', false, ['fs_o']])
+  await press(/^awaken-learn$/); expect([x.a().page, onboarding(x.a())]).toEqual(['home', true])
+  const real = CLOCK.now; CLOCK.now = () => real() + 43_000      // Together, at its buttons
+  try { await press(/^together-join-/) } finally { CLOCK.now = real }
+  expect([x.a().page, onboarding(x.a()), kept['join.taken']]).toEqual(['join', false, ['fs_o']])
   x.w.held.app.page = 'home'; expect(await offered(x)).toBe(true)
   // the next session reads it back
   const y = world('fs_o', { free: true }, free(kept)); await poll(y.$, c); await settle()

@@ -26,6 +26,8 @@ export type Hold = {
   /** the first task is behind them (done, rejected, or none was found): from then on, what needs a plan and what is free
    *  take turns, ~me's awakening first */
   begun?: boolean
+  /** they know what ~me is and chose to go on without it for now: it waits behind all else, until its flower is pressed */
+  later?: boolean
   /** the entry the person is looking at: it stays where it is, whatever the ranking says */
   open?: string | null
   /** whether the entry they looked at last needed a plan: the next one is of the other kind */
@@ -86,7 +88,8 @@ export function hopper(h: Hold): Entry[] {
   let out = [...new Set([...ranked, ...all.values()])]
   // what is open stands apart: what follows it is of the other kind
   const turns = (xs: Entry[]): Entry[] => { const now = xs.find(e => e.id === h.open); return [...(now ? [now] : []), ...inTurn(xs.filter(e => e !== now), !(now?.paid ?? h.openPaid))] }
-  if (h.working !== undefined) out = h.begun ? turns([...new Set([...(h.own ?? []), ...out])]) : [...out.filter(e => !e.paid), ...out.filter(e => e.paid)]
+  if (h.working !== undefined) out = h.begun ? turns([...new Set([...(h.later ? [] : h.own ?? []), ...out])]) : [...out.filter(e => !e.paid), ...out.filter(e => e.paid)]
+  if (h.later) out = [...out.filter(e => !h.own?.includes(e)), ...out.filter(e => h.own?.includes(e))]
   // a team comes right before the goal it was proposed for, so the goal can then go to it. Not where it needs a plan:
   // the goal does not wait for one
   for (const t of out.filter(e => e.eyebrow === 'CREATE TEAM' && !e.paid)) {

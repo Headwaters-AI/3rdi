@@ -1,3 +1,5 @@
+import { CLOCK } from '../hooks/film'
+import { unmap } from '../hooks/mapped'
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
 import { clearGarden } from '../hooks/flowers'
@@ -173,16 +175,17 @@ test('editing a proposal: Return keeps what was typed; in the goal it goes on to
   const [name3, about2] = await inputs()
   expect([name3.value, about2.value, about2.key !== about.key, !!w.a.editing]).toEqual(['The garden feeds all of us', 'Seeds, three times.', true, true])
 })
-test('the first goals: all of them at once, each whole, under one line, until each is answered', async () => {
+test('the first goals: one at a time, each whole, with its place among them, until all are answered', async () => {
   const NAMES = ['The bakery on Elm Street is thriving', 'I am strong and rested', 'The garden feeds us']
   const first = (accepted: number, stateId: string | null = null) => at({ next: {}, changes: {}, feeds: [feed('Gmail')], faces: [{ ...face([]), stateId, goals: goalsOf('fs_h', NAMES.map((k, i) =>
     P(i < accepted ? `${i + 1}` : null, k, { role: 'goal', status: i < accepted ? 'stated' : 'proposed', description: `Why ${i}.` })) as any) }] })
   const say = ['I found three goals in Gmail. Edit to align them or ✕ to dismiss.', 'Address the remaining goals to advance to the next step.', 'Address the remaining goal to advance to the next step.']
   const boxes = (p: string) => p.split('CREATE GOAL').length - 1
   for (const [accepted, left] of [[0, 3], [1, 2], [2, 1]] as const) {
+    AT_BOTTOM.id = null
     const p = await page(first(accepted)), ks = spans(await rowsOf(first(accepted))).map(x => x.k)
-    expect([p.includes(say[accepted]!), boxes(p), p.split(' ACCEPT ').length - 1, ks.includes('home-more'), ks.includes('home-skip')]).toEqual([true, left, left, false, false])
-    expect([0, 1, 2].slice(accepted).every(i => p.includes(NAMES[i]!) && p.includes(`Why ${i}.`))).toBe(true)
+    expect([p.includes(say[accepted]!), boxes(p), p.split(' ACCEPT ').length - 1, ks.includes('home-more'), ks.includes('home-skip')]).toEqual([true, 1, 1, false, false])
+    expect([left, [0, 1, 2].slice(accepted).filter(i => p.includes(`Why ${i}.`)).length, p.includes(`${accepted + 1} of 3`)]).toEqual([left, 1, true])
   }
   // later goals come one at a time again
   const later = await page({ ...first(1, 'fs_h'), begun: ['fs_h'] })
@@ -354,6 +357,8 @@ test('an accepted first goal: its tall box goes, and the map fills the room it l
   const first = [P1({}), P(null, 'a second goal', { role: 'goal', status: 'proposed' })], none = { next: {}, changes: {} }
   const calm = await drawAt(at({ ...none, faces: [face(goalsOf('fs_h', first as any))] }), t0)
   launch(`spawn-fs_h-${key}`, 'fs_h', key, true, t0)
+  // We map your goals has played (mapped.test.ts)
+  const real = CLOCK.now, then = real() + 41_000; CLOCK.now = () => then
   const a = at({ ...none, faces: [face(goalsOf('fs_h', withTaken(new Set([key]), first as any)))] })
   for (const ms of [700, 3000, 6000]) {
     const rs = await drawAt(a, t0 + ms), ls = flat(rs).split('\n'), sky = ls.map(l => /[\u2801-\u28ff]/.test(l.replaceAll('⢿⡷', ''))), from = sky.indexOf(true), to = sky.lastIndexOf(true)
@@ -361,6 +366,7 @@ test('an accepted first goal: its tall box goes, and the map fills the room it l
     // nothing empty between the clouds and what is said under them
     expect(ls.slice(to + 1).filter(l => !l.replace('│', '').trim()).length).toBeLessThanOrEqual(2)
   }
+  CLOCK.now = real; unmap()
   clearWeather(); clearGarden()
 })
 test('what a sync finds for a goal makes it glow; the same proposals seen again do not', async () => {

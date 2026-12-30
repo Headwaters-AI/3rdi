@@ -1,4 +1,4 @@
-// @ts-nocheck From Headwaters-AI/videos, release grows-v1.0.1, as it is there: change it there.
+// @ts-nocheck From Headwaters-AI/videos, videos/grows/scene.ts, as it is there: change it there.
 /**
  * The third I grows: what a new person sees while their first feed is read.
  *
@@ -21,7 +21,13 @@ export const FPS = 12;
 /** When each part begins. */
 export const AT = { dot: 0, sink: 5, rain: 9, flowers: 15, face: 21, specialists: 27, wait: 34 };
 const GATHER = 3.2; // the loose dots are one dot
-const HOLD = 1.5; // it stays there, breathing, while it says who it is: all that follows comes this much later
+const STAY = 1.5; // it stays there, breathing, while it says who it is
+/** Then the black box, in its own seconds: they count from when it has said who it is. */
+export const BOX = { comes: [0, 2], words: [1.4, 4.2], drops: [3.9, 4.9], seams: [4.8, 5.9], fills: [5.4, 7], melts: [6.5, 9.4], late: 6.3 };
+export const HOLD = STAY + BOX.late; // all that follows comes this much later
+const TURN = 0.4; // how fast the box turns, radians a second
+const TILT = 0.25; // how far from above it is seen
+const SIDES = [0x0b1012, 0x000000, 0x11181b], RIM = 0x5a6a72; // its top, its left side, its right side; its edges
 /** It has been seen through once. */
 export const ONCE = AT.wait + HOLD;
 const BREATH = [3.4, 4.9]; // it breathes, once every 1.5 while it stays
@@ -32,6 +38,7 @@ const DART = 1.7; // a colour in the ground
 const SWAY = 5.5; // there and back
 
 const NAME = "I AM 3rdI"; // under the dot
+const SEE = "I help you see inside the black box of AI."; // under the dot, over the box
 const SAID: [number, string][] = [
   [AT.rain, "I am mapping your information"],
   [AT.flowers, "I am learning your goals, taste, and judgment"],
@@ -63,7 +70,7 @@ export const PREVIEW: Sync = {
 
 // ---- Colours ----
 
-const BG = 0x1c262a, WHITE = 0xf2f2f2, LIME = 0xc8ff37, BROWN = 0xb08d7a, MASK = 0xe6cfc0, GREEN = 0x8fc1a9, VIOLET = 0x9a8fd1;
+export const BG = 0x1c262a, WHITE = 0xf2f2f2, LIME = 0xc8ff37, BROWN = 0xb08d7a, MASK = 0xe6cfc0, GREEN = 0x8fc1a9, VIOLET = 0x9a8fd1;
 const DARTS = [LIME, BROWN, GREEN, VIOLET, 0xc77fa8, 0xd9a86c];
 const SHADES = [0x2a373c, 0x334248, 0x3d4d54, 0x485a61, 0x54676e];
 const UNDERSIDE = [0x8a9ba3, 0x71828a, 0x5a6a72];
@@ -103,14 +110,14 @@ const YELLOW_FIRST = 1.4; // the yellow ones' size until the face comes
 
 // ---- Small things ----
 
-const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
-const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+export const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
+export const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 /** 0 before `a`, 1 after `b`, and gently between. */
-function ease(t: number, a: number, b: number) {
+export function ease(t: number, a: number, b: number) {
   const k = clamp((t - a) / (b - a));
   return k * k * (3 - 2 * k);
 }
-function along(t: number, points: [number, number][]) {
+export function along(t: number, points: [number, number][]) {
   if (t <= points[0][0]) return points[0][1];
   for (let i = 1; i < points.length; i++) {
     const [a, x] = points[i - 1];
@@ -120,25 +127,25 @@ function along(t: number, points: [number, number][]) {
   return points[points.length - 1][1];
 }
 /** 0 to 1, the same for the same three whole numbers. */
-function hash(a: number, b: number, seed: number) {
+export function hash(a: number, b: number, seed: number) {
   let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(seed | 0, 0x9e3779b1);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-function noise(x: number, y: number, seed: number) {
+export function noise(x: number, y: number, seed: number) {
   const i = Math.floor(x), j = Math.floor(y);
   let a = x - i, b = y - j;
   a = a * a * (3 - 2 * a);
   b = b * b * (3 - 2 * b);
   return mix(mix(hash(i, j, seed), hash(i + 1, j, seed), a), mix(hash(i, j + 1, seed), hash(i + 1, j + 1, seed), a), b);
 }
-function blend(a: number, b: number, k: number) {
+export function blend(a: number, b: number, k: number) {
   const part = (s: number) => Math.round(mix((a >> s) & 255, (b >> s) & 255, k)) << s;
   return part(16) | part(8) | part(0);
 }
 /** The top and the bottom of an outline at `x`, or null where it is not. */
-function span(outline: number[], x: number): [number, number] | null {
+export function span(outline: number[], x: number): [number, number] | null {
   let lo = Infinity, hi = -Infinity;
   for (let i = 0, j = outline.length - 2; i < outline.length; j = i, i += 2) {
     const ax = outline[j], ay = outline[j + 1], bx = outline[i], by = outline[i + 1];
@@ -167,6 +174,7 @@ interface Kept {
   chars: Uint16Array;
   inks: Uint32Array;
   steps: Int32Array; // how far each column of it has drifted
+  grain: { rows: number; run: Float32Array; away: Float32Array; dots: Float32Array; edge: Float32Array } | null;
   field: Map<number, Float32Array>; // the clouds' thickness, and how lit, in a column of the sky
   air: Float32Array; // hash(x, y, 5), and the ground's hash(x, y, 2)
   soil: Float32Array;
@@ -175,16 +183,28 @@ interface Kept {
   masks: Map<string, number[][]>;
 }
 let kept: Kept | null = null;
-function keep(cols: number, rows: number, S: number): Kept {
+export function keep(cols: number, rows: number, S: number): Kept {
   if (kept && kept.cols === cols && kept.rows === rows) return kept;
   const w = cols * 2, h = rows * 4, n = w * h;
   const air = new Float32Array(n), soil = new Float32Array(n), rough = new Float32Array(w);
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) (air[i] = hash(x, y, 5)), (soil[i] = hash(x, y, 2));
   for (let x = 0; x < w; x++) rough[x] = 6 * S * (noise(x / (7 * S) + 50, 0, 20) - 0.5);
-  return (kept = { cols, rows, on: new Uint8Array(n), ink: new Uint32Array(n), layer: new Uint8Array(n), chars: new Uint16Array(cols * rows), inks: new Uint32Array(cols * rows), steps: new Int32Array(w).fill(-1), field: new Map(), air, soil, rough, heads: [], masks: new Map() });
+  return (kept = { cols, rows, on: new Uint8Array(n), ink: new Uint32Array(n), layer: new Uint8Array(n), chars: new Uint16Array(cols * rows), inks: new Uint32Array(cols * rows), steps: new Int32Array(w).fill(-1), field: new Map(), air, soil, rough, grain: null, heads: [], masks: new Map() });
+}
+/** What makes the light uneven, and the clouds' edge round the box. It never changes, so it is worked out once: some rows of it with each picture, and all of them by the time `row` is needed. */
+function grainOf(k: Kept, row: number) {
+  const w = k.cols * 2, h = k.rows * 4;
+  const g = (k.grain ??= { rows: 0, run: new Float32Array(w * h), away: new Float32Array(w * h), dots: new Float32Array(w * h), edge: new Float32Array(w * h) });
+  for (const to = Math.min(h, Math.max(row, g.rows + 8)); g.rows < to; g.rows++) for (let x = 0, y = h - 1 - g.rows, i = y * w; x < w; x++, i++) {
+    g.run[i] = 0.25 * noise(x / 7, y / 7, 70);
+    g.away[i] = 0.55 * noise(x / 13, y / 13, 71) + 0.2 * noise(x / 4, y / 4, 72);
+    g.dots[i] = hash(x, y, 73);
+    g.edge[i] = noise(x / 6, y / 6, 73) - 0.5;
+  }
+  return g;
 }
 /** One column of the sky: the clouds, and the underside of the one they chose, below the feed. */
-function sky(k: Kept, x: number, step: number) {
+export function sky(k: Kept, x: number, step: number) {
   const w = k.cols * 2, h = k.rows * 4, u = x + step;
   let f = k.field.get(u);
   if (!f) {
@@ -207,7 +227,7 @@ function sky(k: Kept, x: number, step: number) {
 }
 const BITS = [0x01, 0x08, 0x02, 0x10, 0x04, 0x20, 0x40, 0x80];
 /** A cell of dots as a character and one ink: the ink most of its foremost dots have. */
-function cell(on: Uint8Array, ink: Uint32Array, layer: Uint8Array, w: number, row: number, col: number, chars: Uint16Array, inks: Uint32Array, at: number) {
+export function cell(on: Uint8Array, ink: Uint32Array, layer: Uint8Array, w: number, row: number, col: number, chars: Uint16Array, inks: Uint32Array, at: number) {
   let bits = 0, front = 0, first = 0, same = true;
   const from = row * 4 * w + col * 2;
   for (let a = 0, i = from; a < 8; a++, i += a & 1 ? 1 : w - 1) {
@@ -283,33 +303,93 @@ export function draw(now: number, cols: number, rows: number, sync: Sync = PREVI
   const groundBulge = (at: number) => S * along(at, [[15, 14], [21, 12], [26, 9]]);
   /** The ground without its roughness. */
   const level = (x: number, at: number) => groundTop(at) + groundBulge(at) * share(x) ** 2;
-  const growth = clamp((t - AT.sink) / (AT.rain - AT.sink));
-  const breath = now > BREATH[0] && now < BREATH[1] + HOLD ? 1 + 0.13 * Math.sin((Math.PI * (now - BREATH[0])) / (BREATH[1] - BREATH[0])) ** 2 : 1;
-  const small = 26 * S;
-  const wide = small * breath * ((3.2 * w) / small) ** (growth ** 1.15);
-  const rest = h * 0.55;
-  const middle = mix(rest, h * 0.66 + (DOT_TALL * wide) / 2, ease(t, AT.sink, 7.6));
-  const settled = ease(t, SUNK, AT.rain + 0.3);
-  const top = new Float64Array(w), foot = new Float64Array(w);
-  for (let x = 0; x < w; x++) {
-    const at = settled < 1 ? span(DOT[0], (x + 0.5 - mid) / wide) : null;
-    const asDot = at ? middle + at[0] * wide : h + 60;
-    top[x] = settled ? mix(asDot, level(x, t) + known.rough[x], settled) : asDot;
-    foot[x] = settled ? h : at ? middle + at[1] * wide : -1;
+  const breath = now > BREATH[0] && now < BREATH[1] + STAY ? 1 + 0.13 * Math.sin((Math.PI * (now - BREATH[0])) / (BREATH[1] - BREATH[0])) ** 2 : 1;
+  const small = 26 * S, rest = h * 0.55;
+  const box = now - AT.sink - STAY; // the box's own time
+  const during = (span: number[]) => ease(box, span[0], span[1]);
+  const wide = small * breath, settled = ease(t, SUNK, AT.rain + 0.3), melted = during(BOX.melts);
+
+  // ---- The black box ----
+
+  // It comes up from under the screen, and stays partly there. It gives a little as the dot goes in, and swells as it fills with light.
+  const gulp = Math.max(0, box - BOX.drops[1] + 0.12), dip = 4 * S * Math.sin(gulp * 7) * Math.exp(-gulp * 3);
+  const size0 = Math.min(w * 0.34, h * 0.55), corner = Math.SQRT2 * Math.sin(TILT), poke = 0.12; // how far its lid reaches from its middle, and how much of its sides is seen
+  const crown = h - (2 * corner + poke) * size0, base = h * 1.12;
+  const half = size0 * (1 + 0.07 * during(BOX.fills));
+  const boxY = h + (Math.cos(TILT) - corner - poke) * size0 + 1.1 * (h - crown) * (1 - during(BOX.comes)) + dip, lidY = boxY - half * Math.cos(TILT);
+  const stops = BOX.melts[0], left = stops - box, turn = 0.5 - TURN * (left <= 0 ? 0 : left > 2 ? left - 1 : (left * left) / 4);
+  const net = new Uint8Array(box >= 0 && settled <= 0 ? w * h : 0), shade = new Int32Array(net.length).fill(-1); // 1: light, 2: an edge, 3: black
+  const lit = during(BOX.seams), filled = during(BOX.fills);
+  const top = new Float64Array(w).fill(h + 60), foot = new Float64Array(w).fill(-1), crest = new Float64Array(w);
+  if (net.length) {
+    const cs = Math.cos(turn), sn = Math.sin(turn), ct = Math.cos(TILT), st = Math.sin(TILT);
+    const seen = (p: number[]) => { const x = p[0] * cs + p[2] * sn, z = p[2] * cs - p[0] * sn; return [x, z * st - p[1] * ct, z * ct + p[1] * st]; };
+    const line = 1.6 / half, uneven = grainOf(known, Math.ceil(h - (lidY - half * corner)) + 3);
+    for (const out of [[0, 1, 0], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1]]) {
+      const C = seen(out);
+      if (C[2] <= 0.001) continue;
+      const lid = out[1] > 0, A = seen(lid ? [1, 0, 0] : [out[2], 0, -out[0]]), B = seen(lid ? [0, 0, 1] : [0, -1, 0]), det = A[0] * B[1] - A[1] * B[0];
+      if (Math.abs(det) < 1e-3) continue;
+      const X = mid + C[0] * half, Y = boxY + C[1] * half, rx = (Math.abs(A[0]) + Math.abs(B[0])) * half, ry = (Math.abs(A[1]) + Math.abs(B[1])) * half;
+      const tone = lid ? SIDES[0] : C[0] < 0 ? SIDES[1] : SIDES[2], grain = mix(lid ? 0.97 : C[0] < 0 ? 0.72 : 0.86, 0.97, melted ** 0.5);
+      for (let y = Math.max(12, Math.floor(Y - ry)); y <= (lid ? Math.min(h - 1, Y + ry) : h - 1); y++) for (let x = Math.max(0, Math.floor(X - rx)); x <= Math.min(w - 1, X + rx); x++) {
+        const dx = (x + 0.5 - X) / half, dy = (y + 0.5 - Y) / half, u = (dx * B[1] - dy * B[0]) / det, v = (dy * A[0] - dx * A[1]) / det;
+        if (Math.abs(u) > 1 || v < -1 || (lid && v > 1)) continue; // its sides go on under the screen
+        const i = y * w + x, seam = 1 - Math.max(Math.abs(u), lid ? Math.abs(v) : -v), deep = lid ? 0 : Math.min(1, (v + 1) / 2);
+        // Light runs down the seams from the lid, then creeps in over the sides from them, unevenly.
+        const run = lit * 1.5 - deep - uneven.run[i];
+        const creep = run <= 0 ? 0 : 0.07 * Math.min(1, run * 3) + 1.75 * filled - 0.35 * deep * filled * (1 - filled) * 4;
+        const away = seam + filled * uneven.away[i];
+        const light = run > 0 && uneven.dots[i] < clamp((creep - away) / (0.06 + 0.22 * filled));
+        net[i] = light ? (known.soil[i] < grain ? 1 : 4) : seam < line ? 2 : 3;
+        shade[i] = light && filled > 0.3 ? -1 : tone;
+      }
+    }
+    for (let x = 0; x < w; x++) for (let y = 12; y < h; y++) if (net[y * w + x]) { top[x] = crest[x] = y; foot[x] = h; break; }
+    // Then it loses its corners, slumps and runs out to both sides: what is high flows to what is low, until it is the ground.
+    if (melted > 0) {
+      let mass = Float64Array.from(top, (y) => Math.max(0, base - y));
+      const reach = Math.round(w * 0.34 * melted ** 1.6);
+      for (let pass = 0; pass < 3 && reach > 0; pass++) {
+        const next = new Float64Array(w);
+        let sum = 0;
+        const at = (x: number) => mass[Math.min(w - 1, Math.max(0, x))];
+        for (let x = -reach; x <= reach; x++) sum += at(x);
+        for (let x = 0; x < w; x++) (next[x] = sum / (2 * reach + 1)), (sum += at(x + reach + 1) - at(x - reach));
+        mass = next;
+      }
+      const rise = ease(melted, 0.35, 1), loose = 7 * S * Math.sin(Math.PI * melted);
+      for (let x = 0; x < w; x++) {
+        const y = mix(base - mass[x], level(x, t), rise) + loose * (noise(x / (15 * S) + 0.4 * box, box * 0.7, 74) - 0.5);
+        top[x] = y;
+        foot[x] = h;
+      }
+    }
+  } else for (let x = 0; x < w; x++) {
+    const dot = box < 0 ? span(DOT[0], (x + 0.5 - mid) / wide) : null;
+    if (dot) (top[x] = rest + dot[0] * wide), (foot[x] = rest + dot[1] * wide);
+    if (settled) (top[x] = level(x, t) + known.rough[x] * settled), (foot[x] = h);
   }
 
   // ---- The clouds ----
 
   const gathered = ease(t, 0.3, GATHER);
-  const hole = 24 * S * ease(t, 1, GATHER) * (1 - ease(t, AT.sink, AT.sink + 1.4));
+  const hole = 24 * S * ease(t, 1, GATHER) * (1 - ease(box, 0, 1.2));
   for (let y = Math.max(12, Math.ceil(rest - hole)); y < Math.min(h, rest + hole); y++) {
     for (let x = Math.ceil(mid - hole); x < mid + hole; x++) if (Math.hypot(x - mid, y - rest) < hole) clear(x, y);
   }
-  // They part before the dot as it comes.
-  const aside = 8 * S * ease(t, AT.sink, AT.sink + 1) * (1 - settled);
-  if (aside > 0) for (let x = 0; x < w; x++) for (let y = Math.max(28, Math.ceil(top[x] - aside)); y < Math.min(h, foot[x] + aside); y++) clear(x, y);
+  // They part round the box, and close in again as it melts.
+  const apart = 1.55 * size0 * during(BOX.comes) * (1 - melted);
+  if (apart > 1) {
+    const from = Math.max(12, Math.floor(boxY - apart)), { edge } = grainOf(known, h - from), sure = apart - 4.5 * S, maybe = apart + 4.5 * S;
+    for (let y = from; y < Math.min(h, boxY + apart); y++) for (let x = Math.max(0, Math.floor(mid - apart * 1.15)); x < Math.min(w, mid + apart * 1.15); x++) {
+      if (!melted && net[y * w + x]) continue;
+      const u = (x - mid) / 1.15, d = Math.sqrt(u * u + (y - boxY) * (y - boxY));
+      if (d < sure || (d < maybe && d + 9 * S * edge[y * w + x] < apart)) clear(x, y);
+    }
+  }
   // Some of them stay round the dot, and leave as it grows.
-  const round = gathered * (1 - ease(t, AT.sink, AT.sink + 0.9));
+  const round = gathered * (1 - ease(box, 0, 0.9));
   if (round > 0) {
     const reach = Math.ceil(27 * S);
     for (let y = -reach; y <= reach; y++) {
@@ -367,10 +447,47 @@ export function draw(now: number, cols: number, rows: number, sync: Sync = PREVI
         put(Math.round(px + far * Math.cos(turn)), Math.round(py + far * Math.sin(turn)), blend(SHADES[4], WHITE, k * k), 5);
       }
     }
+  } else if (net.length) {
+    // It shines over its edges.
+    const shine = lit * (1 - ease(melted, 0.2, 0.8)), tall = mix(9, 30, filled) * S * (0.9 + 0.1 * Math.sin(box * 4));
+    if (shine > 0) for (let x = 0; x < w; x++) {
+      const over = Math.max(0, Math.abs(x - mid) - 1.25 * half) / tall;
+      if (over >= 1) continue;
+      const from = Math.min(h, foot[x] > 0 ? top[x] : lidY + half * 0.5);
+      for (let y = Math.max(12, Math.floor(from - tall)); y < from; y++) {
+        const k = 1 - Math.hypot((from - y) / tall, over);
+        if (k > 0 && hash(x, y, 75) < 0.6 * k * k * shine) put(x, y, blend(SHADES[4], WHITE, k), 4);
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      const down = melted > 0 ? Math.round(top[x] - crest[x]) : 0;
+      for (let y = Math.max(12, Math.ceil(top[x])); y < h; y++) {
+        // As it slumps, what was on its sides goes with it.
+        const from = y - down, i = from * w + x, was = crest[x] && from >= 12 && from < h ? net[i] : melted > 0 ? 1 : 0;
+        if (!was) continue;
+        if (melted > 0) shade[y * w + x] = -1;
+        if (was === 2) put(x, y, RIM, 6);
+        else if (was === 1 && (melted === 0 || known.soil[y * w + x] < 0.97)) put(x, y, WHITE, 5);
+        else clear(x, y);
+      }
+    }
+    // the dot rises to make room, then goes in through the lid
+    const high = Math.max(12 + 15 * S, 0.42 * crown), fall = clamp((box - BOX.drops[0]) / (BOX.drops[1] - BOX.drops[0]));
+    const y0 = mix(rest, high, ease(box, 0, 1.6)), drop = fall <= 0 ? 0 : fall < 0.3 ? -5 * S * Math.sin((fall / 0.3) * Math.PI / 2) : mix(-5 * S, lidY - high + small * 0.62, ((fall - 0.3) / 0.7) ** 2);
+    const dotY = y0 + drop, over = (lidY - dotY) / Math.cos(TILT), r = small / 2, cut = Math.sqrt(Math.max(0, r * r - over * over));
+    if (fall < 1) for (let x = Math.floor(mid - r - 2); x <= mid + r + 2; x++) {
+      const at = span(DOT[0], (x + 0.5 - mid) / small), dx = Math.abs(x + 0.5 - mid);
+      if (!at) continue;
+      const low = over >= r ? Infinity : dx < cut ? lidY + Math.sin(TILT) * Math.sqrt(cut * cut - dx * dx) : over > 0 ? Infinity : -Infinity;
+      for (let y = Math.ceil(dotY + at[0] * small); y < Math.min(dotY + at[1] * small, low); y++) if (y > 0 && y < h && x >= 0 && x < w) {
+        if (net[y * w + x]) shade[y * w + x] = SIDES[0];
+        if (known.soil[y * w + x] < 0.98) put(x, y, WHITE, 9); else clear(x, y);
+      }
+    }
   } else {
     for (let x = 0; x < w; x++) {
       for (let y = Math.max(0, Math.ceil(top[x])); y < Math.min(h, foot[x]); y++) {
-        const solid = mix(1 - 0.04 * growth, clamp(0.55 + (y - top[x]) / 14, 0, 0.97), settled);
+        const solid = mix(0.97, clamp(0.55 + (y - top[x]) / 14, 0, 0.97), settled);
         if (known.soil[y * w + x] < solid) put(x, y, WHITE, 5);
         else clear(x, y);
       }
@@ -511,6 +628,13 @@ export function draw(now: number, cols: number, rows: number, sync: Sync = PREVI
   const frame: Frame = { cols, rows, chars: known.chars.slice(), inks: known.inks.slice(), grounds: new Uint32Array(cols * rows).fill(BG), bold: new Uint8Array(cols * rows) };
   for (let row = 0, at = 0; row < rows; row++) for (let col = 0; col < cols; col++, at++) if (touched[at]) cell(on, ink, layer, w, row, col, frame.chars, frame.inks, at);
 
+  // The black of the box: the cells it has most of.
+  if (net.length) for (let row = 3, at = 3 * cols; row < rows; row++) for (let col = 0; col < cols; col++, at++) {
+    let n = 0, c = 0;
+    for (let y = row * 4; y < row * 4 + 4; y++) for (let x = col * 2; x < col * 2 + 2; x++) { const z = shade[y * w + x]; if (z >= 0) n++, (c = z); }
+    if (n >= 6) frame.grounds[at] = c;
+  }
+
   // ---- The words ----
 
   const write = (text: string, row: number, col: number, c: number, ground = BG, bold = false) => {
@@ -523,17 +647,23 @@ export function draw(now: number, cols: number, rows: number, sync: Sync = PREVI
       frame.bold[at] = bold ? 1 : 0;
     }
   };
-  const say = (text: string, row: number, c: number, ground = BG) => {
+  const say = (text: string, row: number, c: number, ground = BG, open = 1) => {
     const col = (cols - text.length) >> 1;
-    for (let c2 = Math.max(0, col - 3); c2 < Math.min(cols, col + text.length + 3); c2++) frame.chars[row * cols + c2] = 32;
-    write(text, row, col, c, ground, true);
+    const shut = (1 - open) * (text.length / 2 + 3); // as wide as the ground has parted
+    for (let c2 = Math.max(0, Math.ceil(col - 3 + shut)); c2 < Math.min(cols, col + text.length + 3 - shut); c2++) frame.chars[row * cols + c2] = 32;
+    if (open > 0.6) write(text, row, col, c, ground, true);
     return col;
   };
-  if (now < AT.sink + HOLD) {
-    const seen = ease(now, GATHER, GATHER + FADE) * (1 - ease(now, AT.sink + HOLD - FADE, AT.sink + HOLD - 0.05));
+  if (now < AT.sink + STAY) {
+    const seen = ease(now, GATHER, GATHER + FADE) * (1 - ease(now, AT.sink + STAY - FADE, AT.sink + STAY - 0.05));
     if (seen > 0.02) say(NAME, Math.min(rows - 2, Math.ceil((rest + 0.6 * 1.13 * small) / 4) + 1), blend(BG, WHITE, seen));
   }
-  if (shown > 0.02) lines.forEach((line, i) => say(line, row + i, blend(BG, WHITE, shown)));
+  const told = ease(box, BOX.words[0], BOX.words[0] + FADE) * (1 - ease(box, BOX.words[1] - FADE, BOX.words[1]));
+  if (told > 0.02) {
+    const two = SEE.length + 6 > cols ? [SEE.slice(0, 22), SEE.slice(23)] : [SEE], under = Math.ceil((Math.max(12 + 15 * S, 0.42 * crown) + small * 0.55) / 4) + 1;
+    two.forEach((line, i) => say(line, under + i, blend(BG, WHITE, told)));
+  }
+  if (shown > 0.02) lines.forEach((line, i) => say(line, row + i, blend(BG, WHITE, clamp((shown - 0.6) / 0.4)), BG, shown));
 
   // ---- The feed's own line ----
 

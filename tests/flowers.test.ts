@@ -20,6 +20,14 @@ test('nineteen at most, none over another, all of them inside the pane', () => {
     expect(new Set(at.map(p => `${p.row}:${p.x}`)).size).toBe(at.length)
   }
 })
+test('the one that belongs in the middle stands there, on any width, whatever else waits', () => {
+  for (const w of [108, 90, 61, 50]) {
+    clearGarden(); tend('s', [...ps(30), { id: 'own', color: '#b08d7a', mark: '♥', mid: true }], new Set(['prp:0']), w, T)
+    expect([Math.abs(standsAt('own')! - (w - 1) / 2) <= 1, roomFor(w) % 2]).toEqual([true, 1])
+  }
+  // and stays when the others go
+  tend('s', [{ id: 'own', color: '#b08d7a', mark: '♥', mid: true }], none, 50, T + 9000); expect(here(T + 12000)).toEqual(new Set(['own']))
+})
 test('one that comes in sprouts, one that is answered wilts and goes; the others stay where they are', () => {
   clearGarden(); tend('s', ps(5), new Set(['prp:0']), 108, T)
   const was = ps(5).map(p => standsAt(p.id))

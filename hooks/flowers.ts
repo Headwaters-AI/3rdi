@@ -11,7 +11,8 @@ const FADED = '#60676a'
 /** a colour as bright as it can stand out from the ground, still itself */
 export const vivid = (c: string): string => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), k = 250 / Math.max(...v, 1); return k <= 1 ? c : mix(c, `#${v.map(x => Math.round(x * k).toString(16).padStart(2, '0')).join('')}`, 0.75) }
 /** a proposal that waits: its lasting id, its box's colour, and what accepting it sets off, shown in the bloom */
-export type Plant = { id: string; color: string; mark: string }
+/** `mid`: it stands in the very middle, where the map's own way in is */
+export type Plant = { id: string; color: string; mark: string; mid?: true }
 export type Bed = Plant & { look?: string; slot: number; born: number; open: boolean; left?: number }
 type Garden = { state: string; n: number; w: number; seen: number; beds: Bed[] }
 export type Petal = { row: number; x: number; ch: string; color: string; bold?: true; id: string; there: boolean }
@@ -56,8 +57,8 @@ const hash = (s: string) => { let h = 2166136261; for (const c of s) h = Math.im
 /** which of the kinds a proposal is, and which way round: the same every time it is drawn */
 export const kindOf = (id: string) => { const h = hash(id); return { kind: h % KINDS.length, flip: (h >>> 8) % 2 } }
 
-/** how many fit a pane w wide */
-export const roomFor = (w: number) => Math.max(1, Math.min(MOST, Math.floor((w - 4) / 5)))
+/** how many fit a pane w wide: always odd, so there is a middle */
+export const roomFor = (w: number) => { const n = Math.max(1, Math.min(MOST, Math.floor((w - 4) / 5))); return n - 1 + n % 2 }
 let G: Garden | null = null
 export const clearGarden = () => { G = null }
 /** the column of a place, of the n on a pane w wide */
@@ -80,6 +81,9 @@ export function tend(state: string, plants: readonly Plant[], open: ReadonlySet<
   let k = 0
   const sow = (p: Plant, slot: number) => { g.beds.push({ ...p, slot, open: open.has(p.id), born: fresh || open.has(p.id) ? -Infinity : now + 220 * k++ }) }
   const absent = () => plants.filter(p => !g.beds.some(b => b.id === p.id))
+  // the middle is kept for the one that belongs there, unless another already stands in it
+  const heart = absent().find(p => p.mid), mid = (n - 1) / 2
+  if (heart && !g.beds.some(b => b.slot === mid)) sow(heart, mid)
   // what is in a box always has its flower: with no place free it takes that of the last in line
   for (const p of absent().filter(x => open.has(x.id))) {
     let slot = freeSlot(g.beds, n)
