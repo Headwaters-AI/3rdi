@@ -3,7 +3,7 @@
 // page; on EDIT and AUTO the mask's colours drift, as it goes on learning. Drawn from the time alone, for any window.
 import { blend, clamp, hash, mix, type Frame } from './grows/scene'
 import { FACE } from './grows/shapes'
-import { fill, GREEN, LILAC, patch, ROSE, VIOLET } from './goals/stage'
+import { fill, GREEN, patch, patches, worn } from './goals/stage'
 import { pack, SCENES, TOP, type Part } from './grows'
 import { CLOCK } from './film'
 
@@ -13,15 +13,10 @@ export type Flower = { things: number; levels: number; grown: number; mask: numb
 export type Bed = { w: number; h: number; edge: number }
 
 const BG = 0x1c262a, BROWN = 0xb08d7a, CREAM = 0xf0dfd2, DARK = 0x6f5a50, RINGS = [0xb08d7a, 0x8c6652, 0xcfa68e], WHITE = 0xf2f2f2
-/** the colours it earns, one for each thing it learns from. Never yellow, which means a person is needed */
-export const EARNED: readonly number[] = [GREEN, ROSE, 0x86b9c9, 0xe2917c, VIOLET, 0xa9c48a, LILAC]
 const MOST = 24, SOIL = 3
 export const petalsOf = (f: Flower): number => f.things ? Math.min(f.things, Math.floor(MOST / f.levels)) * f.levels : 0
 /** where it stands: how much ground is under its edge, and how many of its rows are off the top of the page */
 export const standing = ({ h, edge }: Bed) => { const soil = Math.max(SOIL, h - edge); return { soil, off: Math.max(0, edge + soil - h) } }
-
-// the mask is large patches: each has its place among the colours, and is brown until that one is earned
-const SEEDS = Array.from({ length: 21 }, (_, i): [number, number] => [((i * 0.618) % 1) - 0.5, (Math.floor(i / 3) + 0.2 + 0.6 * hash(i, 3, 45)) / 7 * 1.3 - 0.65])
 
 /** its shape, dot by dot, all but the mask: drawn again only when something of it changes */
 type Shape = { key: string; ink: Int32Array; cy: number; r0: number }
@@ -74,15 +69,13 @@ export function flower(f: Flower, bed: Bed, t = 0, petals = petalsOf(f), opened:
   const over = new Map<number, number>()
   if (petals && f.mask > 0) {
     const wide = Math.round(r0 * 1.62), lines = fill('me', FACE, wide), reach = (lines.length - 1) / 2, sway = f.levels > 1 ? 0.035 * f.levels : 0
-    const seeds = SEEDS.map(([x, y], i): [number, number] => [x + sway * Math.sin(t * 0.5 + i * 1.7), y + sway * Math.cos(t * 0.4 + i * 2.3)])
+    const at = patches(t, sway)
     for (let v = -reach; v <= reach; v++) {
       const cuts = lines[v + reach]!
       for (let i = 0; i + 1 < cuts.length; i += 2) for (let x = Math.ceil(cuts[i]!); x <= cuts[i + 1]!; x++) {
         if (hash(x, v, 98) > mix(0.35, 1.01, f.mask)) continue
-        let near = 9, one = 0
-        for (let q = 0; q < seeds.length; q++) { const d = Math.hypot(x / wide - seeds[q]![0], v / wide - seeds[q]![1]); if (d < near) { near = d; one = q } }
-        const c = one % EARNED.length < f.things ? EARNED[one % EARNED.length]! : BROWN, y = Math.round(cy + v), px = Math.round(mid + x)
-        if (y >= 0 && px >= 0 && px < w) over.set(y * w + px, blend(BG, blend(c, hash(one, 5, 45) < 0.4 ? DARK : CREAM, 0.05 + 0.2 * hash(one, 6, 45)), mix(0.6, 1, f.mask)))
+        const y = Math.round(cy + v), px = Math.round(mid + x)
+        if (y >= 0 && px >= 0 && px < w) over.set(y * w + px, blend(BG, worn(x / wide, v / wide, f.things, at), mix(0.6, 1, f.mask)))
       }
     }
   }

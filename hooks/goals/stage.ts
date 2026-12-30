@@ -49,6 +49,21 @@ export function patch(c: number, x: number, y: number, size = 5, bright = 0.5) {
   return blend(c, one < 0.3 ? BG : WHITE, clamp((one < 0.3 ? 0.22 : bright * one) + 0.16 * run));
 }
 
+/** ~me's mask is large patches: each has its place among the colours it can earn, and is brown until that one is earned. Never yellow: that means a person is needed. */
+export const EARNED: readonly number[] = [GREEN, ROSE, 0x86b9c9, 0xe2917c, VIOLET, 0xa9c48a, LILAC];
+const CREAM = 0xf0dfd2, DARK = 0x6f5a50;
+const SEEDS = Array.from({ length: 21 }, (_, i): [number, number] => [((i * 0.618) % 1) - 0.5, ((Math.floor(i / 3) + 0.2 + 0.6 * hash(i, 3, 45)) / 7) * 1.3 - 0.65]);
+/** Where the patches are at `t`: they drift by `sway`. */
+export const patches = (t: number, sway: number): [number, number][] => SEEDS.map(([x, y], i) => [x + sway * Math.sin(t * 0.5 + i * 1.7), y + sway * Math.cos(t * 0.4 + i * 2.3)]);
+/** One of the colours, once `earned` of them are: a part of one is on its way from brown. */
+export const colour = (n: number, earned: number) => blend(BROWN, EARNED[n], clamp(earned - n));
+/** The mask's colour at a place on it, both ways in its own widths. */
+export function worn(x: number, y: number, earned: number, at: [number, number][]) {
+  let near = 9, one = 0;
+  for (let i = 0; i < at.length; i++) { const dx = x - at[i][0], dy = y - at[i][1], d = dx * dx + dy * dy; if (d < near) (near = d), (one = i); }
+  return blend(colour(one % EARNED.length, earned), hash(one, 5, 45) < 0.4 ? DARK : CREAM, 0.05 + 0.2 * hash(one, 6, 45));
+}
+
 /** One of the app's flowers, the way round it stands. */
 export const turned = (o: { flip?: boolean }, rows_: string[]) => (o.flip ? rows_.map((l) => [...l].reverse().join("")) : rows_);
 
