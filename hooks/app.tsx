@@ -154,13 +154,14 @@ async function tellPaid($: Api, paid: boolean) {
   if (!ME_NAME) return
   const was = (await $.store.get(welcomeKey())) as Welcome | undefined, now = welcomeNext(was, paid)
   if (now && now !== was) await $.store.set(welcomeKey(), now)
-  if (((await read($, app)).welcome ?? false) !== (now === 'due')) await set($, { welcome: now === 'due' })
+  const at = now === 'due' || now === 'begun' ? now : null
+  if (((await read($, app)).welcome ?? null) !== at) await set($, { welcome: at })
 }
-async function welcomed($: Api) { await set($, { welcome: false }); if (ME_NAME) await $.store.set(welcomeKey(), 'seen') }
+async function keepWelcome($: Api, w: 'begun' | 'seen') { await set($, { welcome: w === 'seen' ? null : w }); if (ME_NAME) await $.store.set(welcomeKey(), w) }
 // ---- bringing ~me to life, in five steps (awake.ts). They open by themselves once an account has paid, and from FINISH
 // SET-UP. Which are done is read from what ~me has; only where the person is in them is kept, while 3rdI is open
 const SYNC = 'Let me keep you in sync.'
-const WAKE_ASK: Record<Step, string> = { purpose: 'my purpose', slogan: 'a slogan for ~me', feeds: 'connecting my feeds', learn: 'my agent sessions and folders', live: 'how live ~me should be', wake: 'waking ~me' }
+const WAKE_ASK: Record<Step, string> = { hello: 'the start', purpose: 'my purpose', slogan: 'a slogan for ~me', feeds: 'connecting my feeds', learn: 'my agent sessions and folders', live: 'how live ~me should be', wake: 'waking ~me' }
 type Waking = NonNullable<App['awake']>
 const isRead = (f: FeedRow) => f.status !== 'new' && f.status !== 'skipped'
 /** ~me's feeds that keep it in sync: not its agent sessions and files, which have a step of their own */
@@ -177,12 +178,15 @@ export const agentsOf = (a: App): { id: string; name: string; on: boolean }[] =>
 }
 const foldersOf = (a: App): string[] => a.folders?.map(x => x.path) ?? a.filePaths ?? []
 const nextLeft = (a: App): Step | null => stepLeft({ line: !!meOf(a)?.specialty || !!purposeOf(a), feeds: inSync(a).length, learns: a.feeds.some(f => (f.feed === 'sessions' || f.feed === 'files') && isRead(f)), trust: meOf(a)?.trust ?? 'none', woken: !!a.woke || a.sources.some(hasBegun) })
-/** the step on the page, or null: the one they are on, or for an account that has just paid the first one left. Whoever
- *  joined before a first task was done sees them once it is, unless they came to join for ~me */
+/** where an account that has just paid is: the welcome, until BEGIN is pressed there, then the first step left */
+const dueNow = (a: App): Step | null => { const left = a.welcome ? nextLeft(a) : null; return left && a.welcome === 'due' ? 'hello' : left }
+/** the steps are not over: the top line stays the one they know, and what a plan adds to it comes once they are */
+const inSteps = (a: App): boolean => !!a.awake || !!a.welcome && (!a.feedsLoaded || !!dueNow(a))
+/** the step on the page, or null: the one they are on, or the one that is due */
 export const wakingNow = (a: App): Waking | null => {
   if (a.stage < STAGES || onlyHome(a) || a.page !== 'home' || a.open || a.openFace || a.newFace || a.newPick || a.search || homeView(a) !== 'home') return null
   if (a.awake) return a.awake
-  const sid = meState(a), step = a.welcome && a.feedsLoaded && (!isNew(a) || !!sid && !!a.metMe?.includes(sid)) ? nextLeft(a) : null
+  const step = a.feedsLoaded ? dueNow(a) : null
   return step && { step }
 }
 async function toStep($: Api, c: Ctx, step: Step) {
@@ -198,13 +202,16 @@ export async function openAwake($: Api, c: Ctx, step?: Step) {
   if ((await read($, app)).openFace) await openFaceAt($, c, null)
   await set($, { page: 'home', filter: 'home', open: null, openTeam: null, openSource: null, newPick: null, newFace: false, search: null, topFilterOpen: false, addFeed: false })
   await loadFeeds($, c); await loadSources($, c)
-  await toStep($, c, step ?? nextLeft(await read($, app)) ?? 'wake')
+  const a = await read($, app)
+  await toStep($, c, step ?? dueNow(a) ?? nextLeft(a) ?? 'wake')
 }
+/** BEGIN, on the welcome: from here on they come back to the step they are at */
+async function begin($: Api, c: Ctx) { await keepWelcome($, 'begun'); await toStep($, c, nextLeft(await read($, app)) ?? 'wake') }
 async function leaveAwake($: Api) {
   await setGithub($, { open: false, pick: null, goal: null })
   await set($, { awake: null, addFeed: false, addPick: null, addTrust: null, addFilter: '', folderPick: null, trustPick: null, error: null })
   endAlive()
-  await welcomed($)
+  await keepWelcome($, 'seen')
 }
 /** the purpose of ~me's state, as they wrote it: its goals go under it, and its words become the line on ~me's card */
 async function savePurpose($: Api, c: Ctx, text: string): Promise<boolean> {
@@ -3823,7 +3830,7 @@ async function cancelLink($: Api) { halt(LINKING); LINKING = null; await setLink
 // entering the app: a face with goals already goes Home; otherwise set-up starts (or goes on)
 export async function enterApp($: Api, c: Ctx) {
   // nothing an earlier account left, or a read of it that ended late, comes along
-  await set($, { ...SHUT, film: false, entering: true, unread: false, error: null, stage: 0, stateId: null, faces: [], goals: [], feeds: [], feedsLoaded: false, teams: undefined, account: null, accountTab: null, inbox: undefined, changes: {}, welcome: false })
+  await set($, { ...SHUT, film: false, entering: true, unread: false, error: null, stage: 0, stateId: null, faces: [], goals: [], feeds: [], feedsLoaded: false, teams: undefined, account: null, accountTab: null, inbox: undefined, changes: {}, welcome: null })
   STEP_AT = Date.now()
   void loadAlerts($); void loadFacesFilter($); void listFeeds($).catch(() => undefined)
   try {
@@ -4104,7 +4111,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // MY ACCOUNT ✕: says what is open, and closes it
     ? xBtn('close-account', async () => { await go(a.prev ?? (a.stage >= STAGES ? 'home' : SETUP_PAGES[a.stage]!))() }).map(x => ({ ...x, t: ' My Account ✕ ', name: 'Close my account' }))
     : muted('account', `@${who ?? '…'}`, async () => { await set($, { prev: a.page, accountTab: null }); await go('account')() }).map(x => ({ ...x, t: ` @${who ?? '…'} `, name: `Account @${who ?? ''}` }))
-  const setupDone = a.stage >= STAGES, free = isFree(a), only = onlyHome(a)
+  const setupDone = a.stage >= STAGES, free = isFree(a), only = onlyHome(a) || inSteps(a)
   const joinBtn: Row = a.page === 'join' ? xBtn('close-join', () => leaveJoin($, c), K.faceText, K.face).map(x => ({ ...x, t: ' JOIN ✕ ', name: 'Close, and carry on for free' }))
     : btn('join', 'Join', false, () => goJoin($), 'What a plan gives', false, K.faceText, K.face)
   // dim at the top of every page; on JOIN's own it is in the page, bright
@@ -4129,7 +4136,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }, `${n} proposal${n === 1 ? '' : 's'} for ~me`, false, K.ink, K.wait), ...sp(1)]
   }
   const top: Row = only
-    // before joining there is one place to be, with no FACES or TEAMS to go to: it carries 3rdI's name, and is the way back to it
+    // before joining, and until ~me's steps are over, there is one place to be, with no FACES or TEAMS to go to: it carries 3rdI's name, and is the way back to it
     ? right([...sp(1), ...(atHome || !setupDone ? g(` ${MARK} 3rdI`, K.dark, true) : [...g(` ${MARK}`), ...link('back-home', ' 3rdI ', K.dark, async () => { if (a.page === 'join') await leaveJoin($, c); await set($, { openTeam: null, openSource: null, newPick: null }); await openFaceAt($, c, null); await go('home', { filter: 'home', open: null })() }, true)]), ...firstBack],
       a.page === 'join' ? [...joinBtn, ...sp(1)] : [...aboutBtn, ...sp(1), ...(free && begunMap ? [...joinBtn, ...sp(1)] : []), ...meBtn, ...sp(1)], C)
     // after it, the filter at the left, then home and the account
@@ -5365,7 +5372,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     if (!f.isFilled) $.ui.toast(voice('I could not reach the chat box'))
   }), ...sp(2)] : []
   /** one step's words: what I ask, and what to choose from right under it */
-  const wakeBox = (title: string, rows: Row[], ask: string): Row[] => [right([...sp(4), ...g(title, K.white, true)], [...g(`${numberOf(waking!.step)} of 5`, K.dark), ...sp(4)], C),
+  const wakeBox = (title: string, rows: Row[], ask: string): Row[] => [right([...sp(4), ...g(title, K.white, true)], [...(waking!.step === 'hello' ? [] : g(`${numberOf(waking!.step)} of 5`, K.dark)), ...sp(4)], C),
     ...wrap(ask, Math.min(100, C - 10)).map((l): Row => [...sp(4), ...g(l, K.text)]), ...rows.map((r): Row => [...sp(3), ...r])]
   // on the way in there is no box: what is chosen from hangs at the top of the pane like a cloud, and it rains from it
   const COMFORT = 'Your comfort level matters to me.'
@@ -5492,7 +5499,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const wakeEnd = (bs: Row, left: Row = []): Row[] => width(left) && width(left) + 4 + width(bs) + 2 > addIn ? [[], [...sp(1), ...left], [], pbtns([], bs, addIn), []] : [[], pbtns(width(left) ? [...sp(1), ...left] : [], bs, addIn), []]
   const stepBack = (s: Step): Row => muted('wake-back', 'Back', () => a.busy ? undefined : toStep($, c, before(s) ?? s))
   const stepOn = (on: () => unknown): Row => a.busy ? g(`◷ ${a.busy}`, K.dim) : btn('wake-next', 'Next', true, on)
-  const later: Row = muted('wake-later', 'Later', () => leaveAwake($))
+  const later: Row = muted('wake-later', 'Later', async () => { await leaveAwake($); $.ui.toast(voice('Your new features are in the header now: press HOME to look around. FINISH SET-UP, in your account, brings these steps back.')) })
   // every feed and plugin there is, over the whole width
   const wakeFeeds = (q: string): Row[] => {
     type One = { key: string; name: string; on: boolean; pick: () => unknown }
@@ -5544,6 +5551,11 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   }
   const liveNow = () => { const t = meOf(a)?.trust; return waking?.trust ?? (t === 'some' || t === 'full' ? t : 'some') }
   const wakeStep = (step: Step): Row[] => {
+    if (step === 'hello') {
+      const name = (meOf(a)?.name || a.about.name).trim().split(/\s+/)[0]
+      return wakeBox(name ? `Welcome, ${name}.` : 'Welcome.', wakeEnd(a.busy ? g(`◷ ${a.busy}`, K.dim) : btn('wake-begin', 'Begin', true, () => begin($, c))),
+        "I'll walk you through setting up the most essential features you just unlocked, one at a time. We start by awakening ~me: an AI that chooses, decides and writes the way you do.")
+    }
     if (step === 'feeds') return chooser()
     if (step === 'learn') return wakeLearn()
     const text = (k: string, value: string, lead: string, hint: string, max: number, on: () => Promise<unknown>): Row =>
@@ -5584,8 +5596,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const { step } = waking!, rows = wakeStep(step), said = errRows(C - 10).map((r): Row => [...sp(4), ...r])
     if (said.length) rows.splice(-2, 0, ...said, [])
     // the flower has what is left above the words. Its ground begins on the same row on every step, until they need the room
-    const h = paneRows - tallOf(out) - tallOf(rows) - 1, things = inSync(a).length + (step === 'purpose' || step === 'slogan' ? 0 : agentsOf(a).filter(x => x.on && (step !== 'feeds' || a.feeds.some(f => f.feed === 'sessions' && isRead(f)))).length + foldersOf(a).length)
-    if (h >= 6) out.push([{ t: '', raster: alive(flowerOf(step, step === 'purpose' || step === 'slogan' ? 0 : things, liveNow()), { w: C, h, edge: Math.round(paneRows * 0.52) - 1 }) }], [])
+    const h = paneRows - tallOf(out) - tallOf(rows) - 1, first = numberOf(step) < 2, things = inSync(a).length + (first ? 0 : agentsOf(a).filter(x => x.on && (step !== 'feeds' || a.feeds.some(f => f.feed === 'sessions' && isRead(f)))).length + foldersOf(a).length)
+    if (h >= 6) out.push([{ t: '', raster: alive(flowerOf(step, first ? 0 : things, liveNow()), { w: C, h, edge: Math.round(paneRows * 0.52) - 1 }) }], [])
     else for (let i = 0; i <= h; i++) out.push([])
     out.push(...rows)
     return out

@@ -128,11 +128,11 @@ export type App = {
   rejected?: number; begun?: string[]; awakenNo?: boolean; metMe?: string[]
   /** states whose person accepted a proposal that needs a plan and was taken to JOIN; whose first goal was accepted in 3rdI */
   joined?: string[]; fresh?: string[]
-  /** paid for the first time and not yet shown ~me's steps. `lit`: the button the agent points at (the first of these on the page) */
-  welcome?: boolean; lit?: string[] | null
+  /** paid for the first time: the welcome is due, or its steps have begun and are not over. `lit`: the button the agent points at (the first of these on the page) */
+  welcome?: 'due' | 'begun' | null; lit?: string[] | null
   /** bringing ~me to life (hooks/awake.ts): the step they are on, LIVE as chosen there, the agents left out, and what the
    *  first texts are paid from */
-  awake?: { step: 'purpose' | 'slogan' | 'feeds' | 'learn' | 'live' | 'wake'; trust?: string; off?: string[]; means?: { limit: number; left: number } | { usd: number; per: number } | null } | null
+  awake?: { step: 'hello' | 'purpose' | 'slogan' | 'feeds' | 'learn' | 'live' | 'wake'; trust?: string; off?: string[]; means?: { limit: number; left: number } | { usd: number; per: number } | null } | null
   /** its first texts are being compiled, or are in; 'met' once they have been told. Absent until it is read */
   woke?: 'waking' | 'awake' | 'met' | null
   /** when an agent was sent to look for the first move on ~me's map; 1 once that is over, found or not */

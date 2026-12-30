@@ -31,6 +31,7 @@ test('an account is told once, the first time it pays; one that had already paid
   expect(welcomeNext(undefined, false)).toBe('free')
   expect(welcomeNext('free', true)).toBe('due')
   expect(welcomeNext('due', true)).toBe('due')
+  expect(welcomeNext('begun', true)).toBe('begun')
   expect(welcomeNext('seen', true)).toBe('seen')
   expect(welcomeNext(undefined, true)).toBe(undefined)
   expect(welcomeNext('seen', false)).toBe('seen')
@@ -111,7 +112,7 @@ test('the agent\'s tool: what is left, a place opened with its button lit, and n
 test('before a feed and a first goal, 3rdI is the way in and nothing else, however the account was made and paid', async () => {
   const me = (goals: any[]) => [{ alias: 'me', name: 'Ada', specialty: '', stateId: 'fs_s', shared: [], goals }], mine = goalsOf('fs_s', items)
   const offered = goalsOf('fs_s', items.map((x: any) => x.role === 'goal' ? { ...x, status: 'proposed' } : x) as any)
-  const deep = { openFace: 'me', faceTab: 'sources', filter: 'faces', openTeam: 't', search: { q: '', busy: false, faces: null, fit: null }, newPick: { kind: 'pick' }, welcome: true }
+  const deep = { openFace: 'me', faceTab: 'sources', filter: 'faces', openTeam: 't', search: { q: '', busy: false, faces: null, fit: null }, newPick: { kind: 'pick' }, welcome: 'begun' }
   const account = { sub: { plan: 'free', status: 'active', allowances: {} }, conn: [], cards: [], setup: setupSteps({ ...all, sources: { waiting: 1, tokens: 9, started: 0 } }) }
   for (const free of [true, false]) for (const [stage, goals] of [[0, mine], [1, []], [1, mine], [2, []], [2, offered]] as [number, any[]][]) {
     const o = { free, stage, faces: me(goals) }, on = stage < 2 ? ['about', 'feeds'][stage] : 'home'
