@@ -1,3 +1,5 @@
+import { CLOCK } from '../hooks/film'
+import { unmap } from '../hooks/mapped'
 import { test, expect } from 'claude-code/testing'
 import { clearWeather } from '../hooks/weather'
 import { clearGarden } from '../hooks/flowers'
@@ -354,6 +356,8 @@ test('an accepted first goal: its tall box goes, and the map fills the room it l
   const first = [P1({}), P(null, 'a second goal', { role: 'goal', status: 'proposed' })], none = { next: {}, changes: {} }
   const calm = await drawAt(at({ ...none, faces: [face(goalsOf('fs_h', first as any))] }), t0)
   launch(`spawn-fs_h-${key}`, 'fs_h', key, true, t0)
+  // We map your goals has played (mapped.test.ts)
+  const real = CLOCK.now, then = real() + 41_000; CLOCK.now = () => then
   const a = at({ ...none, faces: [face(goalsOf('fs_h', withTaken(new Set([key]), first as any)))] })
   for (const ms of [700, 3000, 6000]) {
     const rs = await drawAt(a, t0 + ms), ls = flat(rs).split('\n'), sky = ls.map(l => /[\u2801-\u28ff]/.test(l.replaceAll('⢿⡷', ''))), from = sky.indexOf(true), to = sky.lastIndexOf(true)
@@ -361,6 +365,7 @@ test('an accepted first goal: its tall box goes, and the map fills the room it l
     // nothing empty between the clouds and what is said under them
     expect(ls.slice(to + 1).filter(l => !l.replace('│', '').trim()).length).toBeLessThanOrEqual(2)
   }
+  CLOCK.now = real; unmap()
   clearWeather(); clearGarden()
 })
 test('what a sync finds for a goal makes it glow; the same proposals seen again do not', async () => {

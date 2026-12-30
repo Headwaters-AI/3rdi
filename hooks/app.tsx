@@ -9,7 +9,7 @@ import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, Go
 import { draw as drawBlocks, TRUTH_COLOR } from './blocks'
 import { goalLike, MARK, runs, voice, WORDED } from './voice'
 import { becauseOf, eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked, teamOffer, whoIn } from './hopper'
-import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, ZOOM_MAX, ZOOM_MIN, type Cell, type Tapestry, type View } from './tapestry'
+import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, nameLines, ZOOM_MAX, ZOOM_MIN, type Cell, type Tapestry, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath, type Hw } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
 import { behind, checkVersions, findSkill, runUpdate, short, skillShort, NEEDS_HWAI, SKILL_REF, LEARN_REF, TEND_REF, TOOL_REF, NEXT_REF } from './update'
@@ -17,10 +17,11 @@ import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines, showering, showerRows, thinRow } from './start'
 import { underFilm, filmFailed, filmNow, isPaused, restart, sizeFor, toggle } from './film'
 import { garden, melted, regrow, type Part, syncBar, upTo } from './grows'
+import { isMapped, mapFirst, mapped, sheet, unmap, type Sheet, type Shown } from './mapped'
 import { bar, DONE } from './bar'
 import { CLOUD, isAir } from './sky'
 import { actsOf, askedOf, chatOf, chatting, chatWord, closeChat, openChat, failedIn, askChat, proposedIn } from './chat'
-import { type Petal, became, cleared, GROUND, growing, leftFrom, petals, standsAt, stir, tend } from './flowers'
+import { type Petal, became, cleared, GROUND, growing, kindOf, leftFrom, petals, standsAt, stir, tend, vivid } from './flowers'
 import { alongAt, breath, flightMs, glowOf, landOn, mix, BITE_MS, rainFrom, raining, SPREAD_MS, typed, wayTo, wetAir, wetCells, WET, type Bite, type Spot } from './weather'
 
 type Api = Parameters<Hook<'ui.focus'>>[0]
@@ -90,7 +91,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { LISTED = null; FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; regrow(); AT_BOTTOM.id = null; AT_BOTTOM.paid = undefined; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
+export async function resetApp($: Api) { LISTED = null; FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; regrow(); unmap(); AT_BOTTOM.id = null; AT_BOTTOM.paid = undefined; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -790,6 +791,8 @@ let BROUGHT: { id: string; was: string | null } | null = null
 let UNDER = 0                                         // how many rows that was
 const moving = () => !!FLIGHT || !!REDO || BUILDS.length > 0
 let LOW: Row[] = []                                   // what Home last drew under its map
+// Home while the first goals wait, no goal being on the map yet: the page We map your goals starts from
+let FIRSTS: { state: string; flowers: Map<string, string>; page: () => Sheet } | null = null
 // the map moved by a flight to show its step, for as long as nobody moves it again
 let LOOK: { was: View | null | undefined; v: View } | null = null
 // the proposals already seen, and when a sync (reading, then writing goals) was last under way
@@ -798,6 +801,9 @@ export const launch = (btn: string, state: string, key: string, goal: Flight['go
   // `chat`: the agent did it there. A proposal it settled goes from its flower, in the box or not; a step it unblocked has
   // none and goes from CHAT's button, as does what it writes beside (the chat, and its box, then go on)
   if (chat === 'settled' ? !LOW.length : !LOW.some(r => r.some(x => x.k === btn))) return
+  // the very first goal: all of it is shown, once
+  const flower = goal === true && FIRSTS?.state === state ? FIRSTS.flowers.get(key) : undefined
+  if (flower && mapFirst(state, key, FIRSTS!.page(), flower)) { FIRSTS = null; return }
   if (!moving()) UNDER = LOW.length
   if (FLIGHT?.goal === true) BUILDS.push({ state: FLIGHT.state, key: FLIGHT.key, t0: now })      // one still on its way builds from now
   REDO = goal === 'redo' ? { state, key, asked: now } : null                                     // an update still being drawn is done at once
@@ -2241,7 +2247,7 @@ async function proposalAct($: Api, c: Ctx, y: GoalInfo, act: 'spawn' | 'dismiss'
     ? await hwaiPressed($, ['state:edit', y.key, '--state-id', y.state, '--status', 'stated'])  // spawning takes no --said (the server refuses one on a proposal)
     : await hwaiPressed($, ['state:delete', y.key, '--state-id', y.state]))
   await update($, app, x => ({ ...x, busy: null, error: r.ok ? null : r.error, ...(r.ok && act === 'dismiss' ? { rejected: (x.rejected ?? 0) + 1 } : {}) }))
-  if (act === 'spawn' && !r.ok) { FLIGHT = null; BUILDS = BUILDS.filter(b => b.key !== y.key); await take(false) }
+  if (act === 'spawn' && !r.ok) { FLIGHT = null; if (isMapped(y.state) === y.key) unmap(); BUILDS = BUILDS.filter(b => b.key !== y.key); await take(false) }
   await reloadGoals($, c, y.state)
   TAKEN.get(y.state)?.delete(y.key)
 }
@@ -4869,7 +4875,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // pressed while the first goals wait
     const early = free && awakening && !held && me.goals.length > 0 && !all.some(x => x.id === awakening.id) ? [awakening] : []
     const waits = show ? [] : [...all.filter(x => !x.help), ...early], blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
-    tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, ...(x.eyebrow === 'AWAKEN ~ME' ? { mid: true as const } : {}), color: l.line === K.face ? K.bloom : l.line === K.line ? K.text : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
+    const plants = waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, ...(x.eyebrow === 'AWAKEN ~ME' ? { mid: true as const } : {}), color: l.line === K.face ? K.bloom : l.line === K.line ? K.text : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } })
+    tend(sid ?? '', plants, new Set(blooms.map(x => x.id)), C, now)
     // a press brings its proposal into the box; with the first goals every one of them is there already
     // pressed again, what was in the box before comes back (or, answered since, what is first in the hopper)
     const bring = (id: string) => async () => {
@@ -4888,7 +4895,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const H = rowsFor(Math.max(paneRows, layRows), under) - GROUND, shown = rowsFor(paneRows) - GROUND, W = C, tall = Math.max(H, shown)
     const goals = [...live].sort((p, q) => parseInt(p.number, 10) - parseInt(q.number, 10) || p.key.localeCompare(q.key)), makers: (Spot & { i: number })[] = []
     const z0 = a.homeZoom ?? 1, map = mapNow(goals, tick, W, Math.max(1, H), z0)
-    let mapTop = out.length
+    let mapTop = out.length, shownGoal: Shown | null = null
     if (!goals.length) {
       const loading = !!sid && !goalsRead(sid), say = loading ? 'Loading your goals…' : finding
       if (show) {
@@ -5048,6 +5055,12 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         return row
       })
       mapTop = out.length
+      const firstKey = isMapped(sid), firstAt = firstKey ? goals.findIndex(y => y.key === firstKey) : -1
+      if (firstAt >= 0) {
+        const own = win.flatMap((r, y) => r.flatMap((z, x) => z.goal === firstAt && !isAir(z) ? [{ x, y, z }] : [])), p = map.places[firstAt]!
+        const mx = p.x + (p.w >> 1) - corner.x, my = p.y + (p.h >> 1) - corner.y
+        shownGoal = { name: nameLines(firstKey!), at: [mx, mapTop - top + my], cells: own.map(({ x, y, z }) => [x - mx, y - my, z.text.codePointAt(0) ?? 32, parseInt((z.color ?? K.text).slice(1), 16), z.bg ? parseInt(z.bg.slice(1), 16) : -1]) }
+      }
       out.push(...drawn.slice(0, shown), ...Array.from({ length: GROUND }, (_, i) => thinRow(sky(0, shown + i, W), corner.x, shown + i + corner.y, i)))
       const most = head.length, says = (text: string, mark: Row): Row[][] => {
         const key = JSON.stringify([W, most, box1.length > 0, text, mark, K.bright]), had = SAID.get(key)
@@ -5106,6 +5119,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       for (const p of own) { const y = m0 - GROUND + p.row; if (y >= 0 && out[y]) out[y] = overAt(out[y]!, p.x, g(p.ch, p.color, p.bold)) }
       if (stemAt !== null && blooms[0]!.id === lit.id && own[0]) for (let y = m0; y < edge; y++) if ([...(out[y] ?? []).map(x => x.t).join('')][stemAt] === '│') out[y] = overAt(out[y]!, stemAt, g('│', own[0].color))
     }
+    // the first goal: the page they press ACCEPT on is where We map your goals starts, and this one is behind it until it is over
+    const behind = out.slice(top), page = (): Sheet => {
+      const h = Math.max(8, paneRows - top)
+      return { w: cols, h, cells: sheet(behind, cols, h, K.text), foot: m0 - top, beds: plants.flatMap(p => { const x = standsAt(p.id), { kind, flip } = kindOf(p.id); return x === null ? [] : [{ id: p.id, x, ink: parseInt(vivid(p.color).slice(1), 16), kind, flip: !!flip }] }) }
+    }
+    FIRSTS = sid && !live.length && firsts.length ? { state: sid, flowers: new Map(firsts.map(x => [x.goal!.key, x.id])), page } : null
+    if (isMapped(sid)) out.splice(top, out.length, [{ t: '', raster: mapped(page(), shownGoal) }])
   }
   // a step blocked on the person, and the goal it is in
   const waitAt = (key: string) => eachGoal(a.faces.flatMap(f => f.goals)).flatMap(y => y.waits.filter(q => q.what === key).map(q => ({ y, q })))[0]

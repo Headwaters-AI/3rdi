@@ -1,5 +1,4 @@
-// @ts-nocheck From Headwaters-AI/videos, videos/story/open.ts, as it is there: change it there.
-// @ts-nocheck From Headwaters-AI/videos, release grows-v1.0.1, as it is there: change it there.
+// @ts-nocheck From Headwaters-AI/videos, videos/grows/scene.ts, as it is there: change it there.
 /**
  * The third I grows: what a new person sees while their first feed is read.
  *
@@ -71,7 +70,7 @@ export const PREVIEW: Sync = {
 
 // ---- Colours ----
 
-const BG = 0x1c262a, WHITE = 0xf2f2f2, LIME = 0xc8ff37, BROWN = 0xb08d7a, MASK = 0xe6cfc0, GREEN = 0x8fc1a9, VIOLET = 0x9a8fd1;
+export const BG = 0x1c262a, WHITE = 0xf2f2f2, LIME = 0xc8ff37, BROWN = 0xb08d7a, MASK = 0xe6cfc0, GREEN = 0x8fc1a9, VIOLET = 0x9a8fd1;
 const DARTS = [LIME, BROWN, GREEN, VIOLET, 0xc77fa8, 0xd9a86c];
 const SHADES = [0x2a373c, 0x334248, 0x3d4d54, 0x485a61, 0x54676e];
 const UNDERSIDE = [0x8a9ba3, 0x71828a, 0x5a6a72];
@@ -111,14 +110,14 @@ const YELLOW_FIRST = 1.4; // the yellow ones' size until the face comes
 
 // ---- Small things ----
 
-const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
-const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+export const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
+export const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 /** 0 before `a`, 1 after `b`, and gently between. */
-function ease(t: number, a: number, b: number) {
+export function ease(t: number, a: number, b: number) {
   const k = clamp((t - a) / (b - a));
   return k * k * (3 - 2 * k);
 }
-function along(t: number, points: [number, number][]) {
+export function along(t: number, points: [number, number][]) {
   if (t <= points[0][0]) return points[0][1];
   for (let i = 1; i < points.length; i++) {
     const [a, x] = points[i - 1];
@@ -128,25 +127,25 @@ function along(t: number, points: [number, number][]) {
   return points[points.length - 1][1];
 }
 /** 0 to 1, the same for the same three whole numbers. */
-function hash(a: number, b: number, seed: number) {
+export function hash(a: number, b: number, seed: number) {
   let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(seed | 0, 0x9e3779b1);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-function noise(x: number, y: number, seed: number) {
+export function noise(x: number, y: number, seed: number) {
   const i = Math.floor(x), j = Math.floor(y);
   let a = x - i, b = y - j;
   a = a * a * (3 - 2 * a);
   b = b * b * (3 - 2 * b);
   return mix(mix(hash(i, j, seed), hash(i + 1, j, seed), a), mix(hash(i, j + 1, seed), hash(i + 1, j + 1, seed), a), b);
 }
-function blend(a: number, b: number, k: number) {
+export function blend(a: number, b: number, k: number) {
   const part = (s: number) => Math.round(mix((a >> s) & 255, (b >> s) & 255, k)) << s;
   return part(16) | part(8) | part(0);
 }
 /** The top and the bottom of an outline at `x`, or null where it is not. */
-function span(outline: number[], x: number): [number, number] | null {
+export function span(outline: number[], x: number): [number, number] | null {
   let lo = Infinity, hi = -Infinity;
   for (let i = 0, j = outline.length - 2; i < outline.length; j = i, i += 2) {
     const ax = outline[j], ay = outline[j + 1], bx = outline[i], by = outline[i + 1];
@@ -184,7 +183,7 @@ interface Kept {
   masks: Map<string, number[][]>;
 }
 let kept: Kept | null = null;
-function keep(cols: number, rows: number, S: number): Kept {
+export function keep(cols: number, rows: number, S: number): Kept {
   if (kept && kept.cols === cols && kept.rows === rows) return kept;
   const w = cols * 2, h = rows * 4, n = w * h;
   const air = new Float32Array(n), soil = new Float32Array(n), rough = new Float32Array(w);
@@ -205,7 +204,7 @@ function grainOf(k: Kept, row: number) {
   return g;
 }
 /** One column of the sky: the clouds, and the underside of the one they chose, below the feed. */
-function sky(k: Kept, x: number, step: number) {
+export function sky(k: Kept, x: number, step: number) {
   const w = k.cols * 2, h = k.rows * 4, u = x + step;
   let f = k.field.get(u);
   if (!f) {
@@ -228,7 +227,7 @@ function sky(k: Kept, x: number, step: number) {
 }
 const BITS = [0x01, 0x08, 0x02, 0x10, 0x04, 0x20, 0x40, 0x80];
 /** A cell of dots as a character and one ink: the ink most of its foremost dots have. */
-function cell(on: Uint8Array, ink: Uint32Array, layer: Uint8Array, w: number, row: number, col: number, chars: Uint16Array, inks: Uint32Array, at: number) {
+export function cell(on: Uint8Array, ink: Uint32Array, layer: Uint8Array, w: number, row: number, col: number, chars: Uint16Array, inks: Uint32Array, at: number) {
   let bits = 0, front = 0, first = 0, same = true;
   const from = row * 4 * w + col * 2;
   for (let a = 0, i = from; a < 8; a++, i += a & 1 ? 1 : w - 1) {
