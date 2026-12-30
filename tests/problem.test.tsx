@@ -99,6 +99,11 @@ test('no update is offered before onboarding is over; what 3rdI cannot go on wit
   expect(await shows({ upd: { ...upd, cli: { have: '0.3.1', latest: '9.0.1' } } })).toBe(true)
   expect(await shows({ upd: { ...upd, skill: null } })).toBe(true)
 })
+test('while it updates, the popup says so without the mark', async () => {
+  const popup = async (o: any) => { const p = flat(await see(world('fs_u', { free: false, upd: { ...upd, ...o } }).$)); return p.slice(p.indexOf(' UPDATE ')).split('\n').slice(0, 5).join('\n') }
+  const busy = await popup({ busy: 'Updating…' })
+  expect([(await popup({})).includes('⢿⡷'), busy.includes('Updating…'), busy.includes('⢿⡷')]).toEqual([true, true, false])
+})
 // ~me's state as hwai gives it: a goal, proposed or accepted, and one step of it, tasked or done
 const stateOf = (status: string, step: any = {}) => [
   { type: 'premise', number: '1', key: 'The bakery is thriving', role: 'goal', status, truth: 'open', op: 'and', children: ['the oven is chosen'], parent: null, await: null, tasked_to: null },
@@ -116,7 +121,7 @@ test('a free account is offered an update only once it accepted a proposal that 
   x.w.held.app.page = 'home'; expect(await offered(x)).toBe(false)
   await press(/^awaken-learn$/); expect([x.a().page, onboarding(x.a())]).toEqual(['home', true])
   const real = CLOCK.now; CLOCK.now = () => real() + 43_000      // Together, at its buttons
-  try { await press(/^together-join-/) } finally { CLOCK.now = real }
+  try { await press(/^together-join$/) } finally { CLOCK.now = real }
   expect([x.a().page, onboarding(x.a()), kept['join.taken']]).toEqual(['join', false, ['fs_o']])
   x.w.held.app.page = 'home'; expect(await offered(x)).toBe(true)
   // the next session reads it back
@@ -124,14 +129,14 @@ test('a free account is offered an update only once it accepted a proposal that 
   expect(onboarding(y.a())).toBe(false)
   expect(onboarding({ ...y.a(), joined: [], free: undefined })).toBe(true)
 })
-test('whoever pays first is new until an agent finished their first task: no update and none of the steps for ~me before that', async () => {
-  const kept: any = {}, now = { items: stateOf('proposed') as any }, x = world('fs_n', { upd, welcome: true, stage: 4 }, { kept, hw: (v: string[]) => v[0] === 'state:get' ? { data: now.items } : undefined })
-  const read = async (y: any = x) => { const g = await loadGoals(y.$, c, 'fs_n'); await settle(); y.w.held.app.faces[0].goals = g!.goals; const p = flat(await see(y.$)); return [isNew(y.a()), p.includes(' UPDATE '), p.includes('What is your purpose?')] }
-  await read(); now.items = stateOf('stated'); expect(await read()).toEqual([true, false, false])
+test('whoever pays first is new until an agent finished their first task, and is offered no update before that; the welcome does not wait', async () => {
+  const kept: any = {}, now = { items: stateOf('proposed') as any }, x = world('fs_n', { upd, welcome: 'due', stage: 4 }, { kept, hw: (v: string[]) => v[0] === 'state:get' ? { data: now.items } : undefined })
+  const read = async (y: any = x) => { const g = await loadGoals(y.$, c, 'fs_n'); await settle(); y.w.held.app.faces[0].goals = g!.goals; const p = flat(await see(y.$)); return [isNew(y.a()), p.includes(' UPDATE '), p.includes('Welcome, Ada.')] }
+  await read(); now.items = stateOf('stated'); expect(await read()).toEqual([true, false, true])
   // kept: the next session still knows
-  const y = world('fs_n', { upd, welcome: true, stage: 4 }, { kept, hw: (v: string[]) => v[0] === 'state:get' ? { data: now.items } : undefined }); expect(await read(y)).toEqual([true, false, false])
-  now.items = stateOf('stated', { tasked_to: { author: 'an agent' } }); expect(await read()).toEqual([true, false, false])
-  now.items = stateOf('stated', { status: 'verified', truth: 'proved' }); expect((await read())[0]).toBe(false); expect(flat(await see(x.$)).includes('What is your purpose?')).toBe(true)
+  const y = world('fs_n', { upd, welcome: 'due', stage: 4 }, { kept, hw: (v: string[]) => v[0] === 'state:get' ? { data: now.items } : undefined }); expect(await read(y)).toEqual([true, false, true])
+  now.items = stateOf('stated', { tasked_to: { author: 'an agent' } }); expect(await read()).toEqual([true, false, true])
+  now.items = stateOf('stated', { status: 'verified', truth: 'proved' }); expect((await read())[0]).toBe(false)
 })
 test('someone who had goals before is not new', async () => {
   const x = world('fs_old', { upd, stage: 4 }, { hw: (v: string[]) => v[0] === 'state:get' ? { data: stateOf('stated') } : undefined })

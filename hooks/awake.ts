@@ -1,10 +1,10 @@
 // Bringing ~me to life, after the first payment: five steps. What is done is read from the account and never kept, so
-// they open at the first one left, wherever it was done. Pure: nothing here reads or writes anything.
+// they open at the first one left, wherever it was done. Before them, once, 'hello' says what is about to happen. Pure: nothing here reads or writes anything.
 import type { Flower } from './alive'
 
-export type Step = 'purpose' | 'slogan' | 'feeds' | 'learn' | 'live' | 'wake'
+export type Step = 'hello' | 'purpose' | 'slogan' | 'feeds' | 'learn' | 'live' | 'wake'
 export const STEPS: readonly Step[] = ['purpose', 'feeds', 'learn', 'live', 'wake']
-/** which of the five it is: the slogan is what the first asks for when the purpose is left open */
+/** which of the five it is, 0 for the hello before them: the slogan is what the first asks for when the purpose is left open */
 export const numberOf = (s: Step): number => STEPS.indexOf(s === 'slogan' ? 'purpose' : s) + 1
 export const before = (s: Step): Step | null => s === 'slogan' ? 'purpose' : STEPS[numberOf(s) - 2] ?? null
 
@@ -20,7 +20,7 @@ const LEVELS: Record<string, number> = { none: 1, some: 2, full: 3 }
 /** the flower of a step: `things` to learn from so far */
 export function flowerOf(s: Step, things: number, trust: string): Flower {
   const levels = s === 'live' || s === 'wake' ? LEVELS[trust] ?? 1 : 1, more = Math.min(1, things / 6)
-  const [grown, mask] = ({ purpose: [0.12, 0], slogan: [0.38, 0], feeds: [0.52 + 0.24 * more, 0.25 + 0.4 * more], learn: [0.76 + 0.1 * more, 0.55 + 0.17 * more], live: [0.85 + 0.05 * levels, 0.8 + 0.05 * levels], wake: [1, 1] } as Record<Step, [number, number]>)[s]
+  const [grown, mask] = ({ hello: [0.12, 0], purpose: [0.12, 0], slogan: [0.38, 0], feeds: [0.52 + 0.24 * more, 0.25 + 0.4 * more], learn: [0.76 + 0.1 * more, 0.55 + 0.17 * more], live: [0.85 + 0.05 * levels, 0.8 + 0.05 * levels], wake: [1, 1] } as Record<Step, [number, number]>)[s]
   return { things, levels, grown, mask }
 }
 

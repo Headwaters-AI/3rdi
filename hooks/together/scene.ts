@@ -34,7 +34,7 @@ const SAYS: [number, number, string][] = [
   [34.8, 39.8, "You set the vision. I multiply your capabilities."],
   [40.3, 1e9, "Together, we go further."],
 ];
-const JOIN = "JOIN FORCES", LATER = "LATER";
+const JOIN = "JOIN", LATER = "LATER", WHY = ["Subscribe to Headwaters to", "unlock many more features."];
 const CREAM = 0xf0dfd2, DARK = 0x6f5a50;
 /** Those that come, their colour, and the place each goes to: across and down, from the mask. */
 const FACES = [
@@ -250,11 +250,13 @@ export function draw(now: number, cols: number, rows: number, home: Home): Frame
   let buttons: Buttons | undefined;
   const lit = ease(t, AT.buttons, AT.buttons + 0.6);
   if (lit > 0) {
-    const tall = rows > 34 ? 3 : 1, a = JOIN.length + 6, b = LATER.length + 6, gap = 2, left = (cols - a - b - gap) >> 1, row = Math.min(Math.floor(level(mid) / 4) - tall - 2, Math.round((my + wide * 0.62) / 4) + 1);
-    const box = (text: string, x: number, n: number, c: number, g: number) => { for (let y = 0; y < tall; y++) for (let i = 0; i < n; i++) { const j = (row + y) * cols + x + i, ch = y === tall >> 1 ? text[i - 3] : undefined; (frame.chars[j] = ch ? ch.charCodeAt(0) : 32), (frame.inks[j] = blend(BG, c, lit)), (frame.grounds[j] = blend(BG, g, lit)), (frame.bold[j] = 1); } };
-    box(JOIN, left, a, BG, LIME);
-    box(LATER, left + a + gap, b, 0x9aa5aa, 0x2b373c);
-    if (lit === 1) buttons = { join: [left, row, a, tall], later: [left + a + gap, row, b, tall] };
+    // two buttons the size of any other, and under them why
+    const a = JOIN.length + 2, b = LATER.length + 2, gap = 2, left = (cols - a - b - gap) >> 1, row = Math.min(Math.floor(level(mid) / 4) - 5, Math.round((my + wide * 0.62) / 4) + 1);
+    const line = (text: string, x: number, y: number, c: number, g: number, bold: number) => { for (let i = 0; i < text.length; i++) { const j = y * cols + x + i; (frame.chars[j] = text.charCodeAt(i)), (frame.inks[j] = blend(BG, c, lit)), (frame.grounds[j] = blend(BG, g, lit)), (frame.bold[j] = bold); } };
+    line(` ${JOIN} `, left, row, 0xcbc8c7, 0x534c4c, 1);
+    line(` ${LATER} `, left + a + gap, row, 0x82888a, 0x334248, 1);
+    WHY.forEach((text, i) => line(text, (cols - text.length) >> 1, row + 2 + i, 0x60676a, BG, 0));
+    if (lit === 1) buttons = { join: [left, row, a, 1], later: [left + a + gap, row, b, 1] };
   }
   G.top();
   return { ...frame, buttons };

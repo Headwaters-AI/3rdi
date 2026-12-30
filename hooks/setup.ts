@@ -30,8 +30,9 @@ export const PLACES: Record<Place, { keys: string[]; says: string; theirs?: true
 }
 export const isPlace = (x: unknown): x is Place => typeof x === 'string' && Object.keys(PLACES).includes(x)
 
-// what this account has been told: 'free' until it pays, 'due' from then until ~me's steps were shown, then 'seen'
-export type Welcome = 'free' | 'due' | 'seen'
+// where this account is, kept across restarts and sign-ins: 'free' until it pays, 'due' until BEGIN is pressed on the
+// welcome, 'begun' while ~me's steps are open, then 'seen'
+export type Welcome = 'free' | 'due' | 'begun' | 'seen'
 export const welcomeNext = (was: Welcome | undefined, paid: boolean): Welcome | undefined => !paid ? was ?? 'free' : was === 'free' ? 'due' : was
 
 export const SETUP_TOOL = {

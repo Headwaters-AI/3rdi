@@ -2,6 +2,13 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.30.2
+
+- **A welcome after you join.** I say what comes next, and BEGIN starts the five steps for ~me. Leave at any point, and you come back to where you were.
+- **One new thing at a time.** The HOME menu, search and NEW come into the header once the steps are over, and I tell you when they do.
+- **A plainer "Updating…"** in the popup, without my mark beside it.
+- **LEARN MORE ends more quietly.** JOIN and LATER are the size of every other button, with a line on what joining brings.
+
 ## 0.30.1
 
 - **In LEARN MORE, your ~me earns its colors.** Its mask starts brown and takes on more colors each time light goes through it, the same ones it earns when you wake it.

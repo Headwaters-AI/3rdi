@@ -31,9 +31,10 @@ test('LEARN MORE plays Together over the page, and it stays, with two buttons, u
     expect([isTogether(SID), pics(await x.see()).map(p => p.key)]).toEqual([true, ['together']])
     for (const s of [4, 20, AT.buttons + 2, END + 60]) {
       t = s * 1000; const rs = await x.see(), end = s > AT.buttons
-      expect([cols, s, rs.reduce((n, r) => n + rowH(r), 0), pics(rs).length, rs.flat().filter((y: any) => /^together-(join|later)-/.test(y.k ?? '')).length > 0]).toEqual([cols, s, rows, end ? 2 : 1, end])
+      expect([cols, s, rs.reduce((n, r) => n + rowH(r), 0), pics(rs).length, rs.flat().filter((y: any) => /^together-(join|later)$/.test(y.k ?? '')).length > 0]).toEqual([cols, s, rows, end ? 2 : 1, end])
       for (const r of rs) expect(r.reduce((n: number, y: any) => n + (y.raster ? y.raster.w : y.t.length), 0)).toBeLessThanOrEqual(cols)
-      if (end) expect(rs.map(r => r.map((y: any) => y.t).join('')).filter(l => l.includes('JOIN FORCES') && l.includes('LATER')).length).toBe(1)
+      if (end) expect(rs.map(r => r.map((y: any) => y.t).join('')).filter(l => l.trim() === 'JOIN    LATER').length).toBe(1)
+      if (end) expect(pics(rs).map(read).join('\n').replace(/\s+/g, ' ').includes('Subscribe to Headwaters to unlock many more features.')).toBe(true)
     }
   }
 }))
@@ -43,8 +44,8 @@ test('it says its lines in their time', () => withClock(async () => {
     t = s * 1000; expect([s, pics(await x.see()).map(read).join('\n').replace(/\s+/g, ' ').includes(words.split(' ').slice(0, 3).join(' '))]).toEqual([s, true])
   }
 }))
-test('LATER gives the page back, JOIN FORCES opens JOIN; either way AWAKEN ~ME then waits behind the rest', () => withClock(async () => {
-  for (const [k, page] of [['together-later-0', 'home'], ['together-join-0', 'join']] as const) {
+test('LATER gives the page back, JOIN opens JOIN; either way AWAKEN ~ME then waits behind the rest', () => withClock(async () => {
+  for (const [k, page] of [['together-later', 'home'], ['together-join', 'join']] as const) {
     t = 0; endTogether(); clearGarden(); AT_BOTTOM.id = null; AT_BOTTOM.paid = undefined
     const x = world(); expect((await x.box()).includes('AWAKEN ~ME')).toBe(true)
     await x.press('awaken-learn'); t = (AT.buttons + 2) * 1000; await x.press(k)

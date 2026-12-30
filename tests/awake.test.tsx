@@ -1,7 +1,7 @@
 // Bringing ~me to life: five steps after the first payment, pressed through the way a person does.
 // hwai is a stand-in here: nothing is read from or written to a real account
 import { test, expect } from 'claude-code/testing'
-import { APP0, AT_BOTTOM, draw, goalsOf, loadGoals, loadHome, openAwake, wakingNow } from '../hooks/app'
+import { APP0, AT_BOTTOM, draw, goalsOf, loadGoals, loadHome, openAwake, poll, resetApp, setMeName, wakingNow } from '../hooks/app'
 import { endAlive, petalsOf, standing } from '../hooks/alive'
 import { before, costOf, firstTexts, flowerOf, iAm, numberOf, spread, stepLeft } from '../hooks/awake'
 
@@ -71,7 +71,7 @@ test('pressed through: a purpose, a feed, one agent left out, EDIT, and ~me wake
   expect(x.w.calls.some((v: string) => /:make/.test(v))).toBe(false)              // nothing is spent before the button
   await press(x, 'wake-go')
   expect(x.w.calls.filter((v: string) => v.startsWith('face:doc:make')).length).toBe(4)
-  expect([x.a().awake, x.a().welcome, x.a().woke]).toEqual([null, false, 'waking'])
+  expect([x.a().awake, x.a().welcome, x.a().woke]).toEqual([null, null, 'waking'])
 })
 test('no purpose: a slogan is asked for, saved on the card; left empty too, it goes on', async () => {
   const x = world(at({ awake: { step: 'purpose' } }))
@@ -88,8 +88,29 @@ test('a purpose that could not be saved stays on the page and says why', async (
   expect(x.a().awake.step).toBe('purpose')
   expect(flat(await page(x)).includes('the server said no')).toBe(true)
 })
+test('the welcome comes first, and whoever leaves comes back to where they were', async () => {
+  // each signs out and starts 3rdI anew, on the same account and computer: only the store is kept
+  const kept: any = { 'welcome.ada': 'free' }, start = async (o: any = {}) => { const x = world(at()); x.w.kept = kept; setMeName('ada'); await resetApp(x.$); x.w.held.app = at({ about: { name: 'Ada Bell', age: '34', gender: 'woman' }, ...o }); await poll(x.$, c); await settle(); await loadHome(x.$, c); await settle(); return x }
+  const top = (p: string) => p.split('\n')[0]!, plain = (p: string) => ['3rdI', 'HOME', ' NEW ', '⌕', '@ada'].map(t => top(p).includes(t))
+  for (let i = 0; i < 2; i++) {
+    const p = flat(await page(await start()))
+    expect([p.includes('Welcome, Ada.'), p.includes('BEGIN'), p.includes(' of 5'), p.includes('What is your purpose?'), kept['welcome.ada']]).toEqual([true, true, false, false, 'due'])
+    expect(plain(p)).toEqual([true, false, false, false, true])
+  }
+  let x = await start(); await press(x, 'wake-begin'); expect(flat(await page(x))).toMatch(/What is your purpose\? +1 of 5/)
+  x = await start(); let p = flat(await page(x)); expect([p.includes('What is your purpose?'), kept['welcome.ada'], ...plain(p)]).toEqual([true, 'begun', true, false, false, false, true])
+  // My Account keeps the plain top line too, and 3rdI leads back to the step
+  x.w.held.app.page = 'account'; expect(plain(flat(await page(x)))).toEqual([true, false, false, false, false])
+  await press(x, 'back-home'); expect(flat(await page(x)).includes('What is your purpose?')).toBe(true)
+  // over, what the plan opened is in the top line, and it stays so
+  await press(x, 'wake-later'); for (const y of [x, await start()]) expect([kept['welcome.ada'], ...plain(flat(await page(y)))]).toEqual(['seen', false, true, true, true, true])
+  setMeName(null)
+})
+test('once ~me wakes, the line under the map says where the new features are', async () => {
+  for (const w of [60, 110]) { const x = world(at({ woke: 'waking' })); await loadGoals(x.$, c, 'fs_s'); const p = flat(await page(x, w)).replace(/\s+/g, ' '); expect([w, p.includes("I'm waking ~me. Your new features are in the header now: press HOME to look around."), p.includes('HOME ▽')]).toEqual([w, true, true]) }
+})
 test('they open by themselves once an account has paid, and stay on the step they opened at', async () => {
-  const x = world(at({ welcome: true }))
+  const x = world(at({ welcome: 'begun' }))
   await loadHome(x.$, c); await settle()
   expect(x.a().awake?.step).toBe('purpose')
   x.w.held.app = { ...x.a(), faces: x.a().faces.map((f: any) => ({ ...f, specialty: 'A baker' })) }
@@ -99,8 +120,8 @@ test('they open by themselves once an account has paid, and stay on the step the
   expect(wakingNow(at() as any)).toBe(null)
 })
 test('LATER puts them away, and FINISH SET-UP opens the first one left', async () => {
-  const x = world(at({ welcome: true, awake: { step: 'purpose' } }))
-  await press(x, 'wake-later'); expect([x.a().awake, x.a().welcome]).toEqual([null, false])
+  const x = world(at({ welcome: 'begun', awake: { step: 'purpose' } }))
+  await press(x, 'wake-later'); expect([x.a().awake, x.a().welcome]).toEqual([null, null])
   expect(flat(await page(x)).includes(' of 5')).toBe(false)
   await openAwake(x.$, c); await settle(); expect(x.a().awake.step).toBe('purpose')
 })
@@ -110,7 +131,7 @@ test('AGENT tells the agent which step they are on', async () => {
 })
 test('once its texts are compiled ~me is awake: said once, on the map', async () => {
   const x = world(at({ woke: 'waking' }), v => v[0] === 'face:sources' ? docs(2, 'compiled') : undefined)
-  await loadGoals(x.$, c, 'fs_s'); expect(flat(await page(x)).includes("I'm waking ~me. Its flower opens when it is ready.")).toBe(true)
+  await loadGoals(x.$, c, 'fs_s'); expect(flat(await page(x)).includes("I'm waking ~me. Your new features are in the header now")).toBe(true)
   await loadHome(x.$, c); await settle(); expect(x.a().woke).toBe('awake')
   expect(flat(await page(x))).toMatch(/~ME IS AWAKE[\s\S]*MEET ~ME/)
   await press(x, 'awake-meet'); expect([x.a().woke, x.a().openFace]).toEqual(['met', 'me'])
@@ -120,14 +141,14 @@ test('a compile the server refuses puts ~me back to sleep and says why', async (
   await press(x, 'wake-go'); expect(x.a().woke).toBe(null); expect(x.a().error).toBe('I could not wake ~me: out of credits')
 })
 test('every step fits its window, at any size, with its buttons on it', async () => {
-  for (const step of ['purpose', 'slogan', 'feeds', 'learn', 'live', 'wake']) for (const [w, h] of [[160, 45], [110, 50], [80, 40], [60, 34]] as const) {
+  for (const step of ['hello', 'purpose', 'slogan', 'feeds', 'learn', 'live', 'wake']) for (const [w, h] of [[160, 45], [110, 50], [80, 40], [60, 34]] as const) {
     const x = world(at({ awake: { step } })), rows = flat(await page(x, w, h)).split('\n')
-    expect([step, w, rows.length <= h, Math.max(...rows.map(l => [...l].length)) <= w, spans(await page(x, w, h)).some(s => s.k === 'wake-agent')]).toEqual([step, w, true, true, true])
+    expect([step, w, rows.length <= h, Math.max(...rows.map(l => [...l].length)) <= w, spans(await page(x, w, h)).some(s => s.k === (step === 'hello' ? 'wake-begin' : 'wake-agent'))]).toEqual([step, w, true, true, true])
   }
 })
 test('the pure parts', () => {
   expect(["a baker", "I'm a baker.", 'i am  a baker', '  '].map(iAm)).toEqual(['I am a baker', 'I am a baker', 'I am a baker', ''])
-  expect([numberOf('slogan'), numberOf('wake'), before('purpose'), before('slogan'), before('feeds')]).toEqual([1, 5, null, 'purpose', 'purpose'])
+  expect([numberOf('hello'), numberOf('slogan'), numberOf('wake'), before('purpose'), before('slogan'), before('feeds')]).toEqual([0, 1, 5, null, 'purpose', 'purpose'])
   const has = { line: true, feeds: 2, learns: true, trust: 'some', woken: false }
   expect([has, { ...has, line: false }, { ...has, feeds: 1 }, { ...has, learns: false }, { ...has, trust: 'none' }, { ...has, line: false, woken: true }].map(stepLeft)).toEqual(['wake', 'purpose', 'feeds', 'learn', 'live', null])
   const t = (n: number) => ({ tokens: n })

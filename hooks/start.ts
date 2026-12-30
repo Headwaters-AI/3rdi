@@ -451,7 +451,7 @@ export const homeNote = (n: Now): string | null => {
   if (e === 'CREATE FACE') return 'A face is specialized intelligence. This one would work on a goal you already have.'
   if (e === 'CREATE TEAM') return 'You share this work with others. A team gives it a map of its own.'
   if (e === '~ME IS AWAKE') return `~me read its first ${n.texts === 1 ? 'text' : `${n.texts ?? ''} texts`.replace('  ', ' ')}.`
-  if (n.waking) return "I'm waking ~me. Its flower opens when it is ready."
+  if (n.waking) return "I'm waking ~me. Your new features are in the header now: press HOME to look around."
   if (n.compiling) return '~me is learning how you make the call.'
   if (e === 'AWAKEN ~ME') return n.finished ? 'Agent made its move. The result is in the chat, and the next call is yours.' : 'Next: an AI that chooses, decides and writes the way you do.'
   if (n.reading && !n.live) return "I'm reading your feed and mapping your goals. Give me a few minutes."
