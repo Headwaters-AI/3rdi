@@ -2,8 +2,8 @@
 // hwai is a stand-in here: nothing is read from or written to a real account
 import { test, expect } from 'claude-code/testing'
 import { APP0, AT_BOTTOM, draw, goalsOf, loadGoals, loadHome, openAwake, poll, resetApp, setMeName, wakingNow } from '../hooks/app'
-import { endAlive, petalsOf, standing } from '../hooks/alive'
-import { before, costOf, firstTexts, flowerOf, iAm, numberOf, spread, stepLeft } from '../hooks/awake'
+import { endAlive, flower, petalsOf, standing } from '../hooks/alive'
+import { before, costOf, firstTexts, flowerOf, iAm, monthOf, numberOf, spread, stepLeft } from '../hooks/awake'
 
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.raster ? '\n'.repeat(x.raster.h - 1) : x.block ? flat(x.block.rows) : x.input ? (x.input.value || x.input.hint).padEnd(x.input.w) : x.t).join('')).join('\n')
 const spans = (rows: any[]): any[] => rows.flatMap(r => r.flatMap((x: any) => x.block ? spans(x.block.rows) : [x]))
@@ -129,6 +129,11 @@ test('AGENT tells the agent which step they are on', async () => {
   const x = world(at({ awake: { step: 'live' } })); await press(x, 'wake-agent')
   expect(x.w.filled.startsWith('[3rdI setup]') && x.w.filled.includes('step 4 of 5')).toBe(true)
 })
+test('a plan with no monthly limit wakes ~me on every text', async () => {
+  const x = world(at({ awake: { step: 'live' } }), v => v[0] === 'account:subscription' ? { allowances: { compile_month: { limit: -1, used: 0, remaining: null } }, rates: { compile_usd_per_million_source_tokens: 16 } } : undefined)
+  await press(x, 'wake-next'); expect(flat(await page(x))).toMatch(/4 texts, 12k tokens +included in your plan/)
+  await press(x, 'wake-go'); expect([x.a().woke, x.w.calls.filter((v: string) => v.startsWith('face:doc:make')).length]).toEqual(['waking', 4])
+})
 test('once its texts are compiled ~me is awake: said once, on the map', async () => {
   const x = world(at({ woke: 'waking' }), v => v[0] === 'face:sources' ? docs(2, 'compiled') : undefined)
   await loadGoals(x.$, c, 'fs_s'); expect(flat(await page(x)).includes("I'm waking ~me. Your new features are in the header now")).toBe(true)
@@ -155,9 +160,14 @@ test('the pure parts', () => {
   expect(firstTexts([t(30), t(30), t(10)], { limit: 100, left: 100 }).tokens).toBe(40)     // half of what is left, in order
   expect(firstTexts([t(90)], { limit: 100, left: 100 }).take.length).toBe(1)                // one that can be paid for is never kept back
   expect(firstTexts([t(90)], { limit: 100, left: 50 }).take.length).toBe(0)
+  expect([monthOf({ limit: -1, used: 0 }), monthOf({ limit: 100, used: 130 })]).toEqual([{ unlimited: true }, { limit: 100, left: 0 }])       // -1 is no limit, not nothing left
+  expect(firstTexts([t(30), t(90)], monthOf({ limit: -1, used: 0 })).tokens).toBe(120)
   expect(costOf(38000, { usd: 5, per: 16 })).toBe('costs $0.61 of your $5.00 in credits')
   // petals: one for each thing, times how live it is, 24 at most
   expect([['learn', 3, 'full'], ['live', 3, 'none'], ['live', 3, 'some'], ['wake', 3, 'full'], ['wake', 20, 'full']].map(([s, n, l]) => petalsOf(flowerOf(s as any, n as number, l as string)))).toEqual([3, 3, 6, 9, 24])
+  // two petals lie side to side, not one over the other: more on the flower's own row at either side, nothing over it
+  const reach = (n: number) => { const f = flower({ things: n, levels: 1, grown: 1, mask: 0 }, { w: 110, h: 38, edge: 25 }), at = [...f.chars].flatMap((c, i) => c > 0x2800 && Math.floor(i / 110) < 22 ? [[i % 110, Math.floor(i / 110)]] : []); return { wide: Math.max(...at.map(x => x[0]!)) - Math.min(...at.map(x => x[0]!)), top: Math.min(...at.map(x => x[1]!)) } }
+  expect([reach(2).wide > reach(1).wide, reach(2).top > reach(1).top, reach(3).top === reach(1).top]).toEqual([true, true, true])
   // the ground begins on the same row until the words need the room
   expect(standing({ w: 110, h: 38, edge: 25 }).off).toBe(standing({ w: 110, h: 34, edge: 25 }).off)
   for (const wide of [50, 70, 102, 152]) { const s = spread(wide, { n: 6, w: 20 }, { n: 27, w: 13 }, 14); expect(s.a + s.cols * s.b + (s.cols - 1) * s.gap <= wide && s.a - 20 > (s.cols > 1 ? s.gap : 0)).toBe(true) }

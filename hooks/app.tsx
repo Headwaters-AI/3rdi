@@ -4,7 +4,7 @@
 import { specialityOf } from './speciality'
 import { PLACES, setupLeft, setupSteps, welcomeNext, type Place, type SetupStep, type Welcome } from './setup'
 import { alive, endAlive } from './alive'
-import { before, costOf, firstTexts, flowerOf, iAm, numberOf, short as tokens, spread, stepLeft, type Means, type Step } from './awake'
+import { before, costOf, firstTexts, flowerOf, iAm, monthOf, numberOf, short as tokens, spread, stepLeft, type Means, type Step } from './awake'
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
@@ -244,7 +244,7 @@ async function readAgents($: Api, c: Ctx) {
 async function loadMeans($: Api) {
   const [sub, bal] = await Promise.all([hwai($, ['account:subscription']), hwai($, ['account:balance'])])
   const m = (sub.data?.allowances as Record<string, { limit: number; used: number }> | null | undefined)?.compile_month, per = Number((sub.data?.rates as Record<string, unknown> | undefined)?.compile_usd_per_million_source_tokens)
-  const means: Means | null = m ? { limit: m.limit, left: Math.max(0, m.limit - m.used) } : bal.ok && per > 0 ? { usd: Number(bal.data?.balance_usd ?? 0), per } : null
+  const means: Means | null = m ? monthOf(m) : bal.ok && per > 0 ? { usd: Number(bal.data?.balance_usd ?? 0), per } : null
   await update($, app, x => x.awake ? { ...x, awake: { ...x.awake, means } } : x)
 }
 const WOKE = () => `home.woke.${ME_NAME ?? ''}`
@@ -6759,6 +6759,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       sect('ALLOWANCES')
       for (const [k, label, unit] of [['upstream_5h', 'Inference* · 5 hours', 'tokens'], ['upstream_week', 'Inference* · week', 'tokens'], ['upstream_month', 'Inference* · month', 'tokens'], ['compile_month', 'Compile · month', 'source tokens']] as const) {
         const x = al[k]; if (!x) continue
+        // below zero is no limit: what was used, and no bar to fill
+        if (x.limit < 0) { out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} ${unit} · no limit   `, K.dim), C), []); continue }
         out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} of ${tok(x.limit)} ${unit}${x.resets_at ? ` · resets ${k === 'upstream_5h' ? new Date(x.resets_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : day(x.resets_at)}` : ' · rolling'}   `, K.dim), C), bar(x.used, x.limit), [])
       }
       if (direct) for (const t of ['Inference', 'Compile']) out.push(right([...sp(3), ...g(t, K.text)], g('pay as you go   ', K.dim), C))

@@ -2,6 +2,8 @@
 // they open at the first one left, wherever it was done. Before them, once, 'hello' says what is about to happen. Pure: nothing here reads or writes anything.
 import type { Flower } from './alive'
 
+/** the plan's month as the server gives it: a limit below zero is no limit */
+export const monthOf = (m: { limit: number; used: number }): Means => m.limit < 0 ? { unlimited: true } : { limit: m.limit, left: Math.max(0, m.limit - m.used) }
 export type Step = 'hello' | 'purpose' | 'slogan' | 'feeds' | 'learn' | 'live' | 'wake'
 export const STEPS: readonly Step[] = ['purpose', 'feeds', 'learn', 'live', 'wake']
 /** which of the five it is, 0 for the hello before them: the slogan is what the first asks for when the purpose is left open */
@@ -24,12 +26,12 @@ export function flowerOf(s: Step, things: number, trust: string): Flower {
   return { things, levels, grown, mask }
 }
 
-/** what the account can spend on compiling: source tokens left of a plan's month, or credits at a price per million */
-export type Means = { limit: number; left: number } | { usd: number; per: number }
+/** what the account can spend on compiling: a plan with no limit, source tokens left of a plan's month, or credits at a price per million */
+export type Means = { unlimited: true } | { limit: number; left: number } | { usd: number; per: number }
 /** The first texts: as many of those that wait as fit in half of what there is, in the order they came, so there is some
  *  left for the nights after. At least one that can be paid for at all. */
 export function firstTexts<T extends { tokens: number }>(wait: readonly T[], m: Means | null): { take: T[]; tokens: number } {
-  const all = !m ? Infinity : 'per' in m ? m.per > 0 ? m.usd / m.per * 1e6 : Infinity : m.left
+  const all = !m || 'unlimited' in m ? Infinity : 'per' in m ? m.per > 0 ? m.usd / m.per * 1e6 : Infinity : m.left
   const take: T[] = []
   let tokens = 0
   for (const x of wait) if (tokens + x.tokens <= all / 2) { take.push(x); tokens += x.tokens }
@@ -40,6 +42,7 @@ export const short = (n: number): string => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}
 /** what they cost, said before it is pressed */
 export const costOf = (tokens: number, m: Means | null): string => {
   if (!m) return ''
+  if ('unlimited' in m) return 'included in your plan'
   if (!('per' in m)) return `of the ${short(m.limit)} your plan includes each month`
   const usd = tokens * m.per / 1e6
   return `costs ${usd < 0.01 ? 'under $0.01' : `$${usd.toFixed(2)}`} of your $${m.usd.toFixed(2)} in credits`

@@ -129,3 +129,8 @@ test('before a feed and a first goal, 3rdI is the way in and nothing else, howev
   expect(started(at({ stage: 2 }) as any) && started(at({ stage: 3, faces: [] }) as any)).toBe(true)
   expect(flat(await see(at({ stage: 2, page: 'account', account }))).includes('FINISH SET-UP')).toBe(true)
 })
+test('USAGE on a plan with no limits says so', async () => {
+  const no = { limit: -1, used: 1200, resets_at: null }
+  const p = flat(await see(at({ stage: 4, page: 'account', accountTab: 'usage', account: { conn: [], cards: [], sub: { plan: 'team', status: 'active', is_active: true, allowances: { upstream_week: no, compile_month: no } } } })))
+  expect([p.includes('no limit'), p.includes('of -1')]).toEqual([true, false])
+})
