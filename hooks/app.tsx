@@ -4740,9 +4740,11 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const took = writer ? Math.max(0, Math.floor((now - writer.since) / 60_000)) : 0, so = took ? `, ${took} min` : ''
     const late = !!writer && now >= (writer.ask ?? writer.since + LONG_MS)
     // what waits: one entry, whole, which stays until it is answered. A step cleared stays off until it changes
+    // bringing ~me to life is offered once the first task is behind them, or sooner, when its flower is pressed
+    const awakening: Entry | null = sid && !a.awakenNo && toAwaken(a) ? { id: 'own:awaken', eyebrow: 'AWAKEN ~ME', line: 'Give AI your taste and judgment', paid: free } : null
     const all = hopper({ goals: me.goals, changes: changesFor(a, sid), steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
       working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), open: AT_BOTTOM.id, openPaid: AT_BOTTOM.paid,
-      own: sid && a.begun?.includes(sid) && !a.awakenNo && toAwaken(a) ? [{ id: 'own:awaken', eyebrow: 'AWAKEN ~ME', line: 'Give AI your taste and judgment', paid: free }] : [] })
+      own: awakening && (a.begun?.includes(sid!) || AT_BOTTOM.id === awakening.id) ? [awakening] : [] })
     const e = all[0]
     // the first goals show once the agent is done with them, not while it still words them
     // while they are looked for, The third I grows. The moment they are there it turns into the clouds and they take the
@@ -4863,8 +4865,11 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // a flower for each proposal, in the colour of its box; the one in the box is in bloom. None for a step blocked on
     // the person: its diamond is on the map. None for the moment after an ACCEPT
     let tasksOn = 0
-    const waits = show ? [] : all.filter(x => !x.help), blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
-    tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, color: l.line === K.face ? K.bloom : l.line === K.line ? K.text : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
+    // For a free account ~me's own stands in the middle from the first sync on. It is a flower like any other: not to be
+    // pressed while the first goals wait
+    const early = free && awakening && !held && me.goals.length > 0 && !all.some(x => x.id === awakening.id) ? [awakening] : []
+    const waits = show ? [] : [...all.filter(x => !x.help), ...early], blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
+    tend(sid ?? '', waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, ...(x.eyebrow === 'AWAKEN ~ME' ? { mid: true as const } : {}), color: l.line === K.face ? K.bloom : l.line === K.line ? K.text : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } }), new Set(blooms.map(x => x.id)), C, now)
     // a press brings its proposal into the box; with the first goals every one of them is there already
     // pressed again, what was in the box before comes back (or, answered since, what is first in the hopper)
     const bring = (id: string) => async () => {
@@ -5075,7 +5080,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }
     for (const q of cleared(petals(now))) { const y = m0 - GROUND + q.row; if (y >= 0 && q.x >= 0 && q.x < W) out[y] = overAt(out[y]!, q.x, sp(1)) }
     for (const p of runs) {
-      const y = m0 - GROUND + p.row, x = p.there && !holds && !firsts.length ? of.get(p.id) : undefined
+      const y = m0 - GROUND + p.row, x = p.there && !holds && !choosing ? of.get(p.id) : undefined
       if (y >= 0) out[y] = overAt(out[y]!, p.x, [{ t: p.ch, fg: p.color, b: p.bold, ...(x ? { k: `fl-${p.id}-${p.row}-${p.x}`, name: `${x.eyebrow}: ${x.line}`, on: bring(p.id), scope: `fl-${p.id}`, lit: { fg: K.white }, here: { fg: K.bg, bg: K.white } } : {}) }])
     }
     out.push(...low)

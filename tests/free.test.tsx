@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { clearGarden } from '../hooks/flowers'
+import { clearGarden, petals } from '../hooks/flowers'
 import { APP0, AT_BOTTOM, checkCard, checkPaid, draw, loadAccount, loadGoals, firstMove, goalsOf, moveOver, NEWEST, toAwaken } from '../hooks/app'
 
 const P = (number: string | null, key: string, o: any = {}) => ({ type: 'premise', number, key, parent: null, role: null, truth: 'open', status: 'stated', op: null, await: null, tasked_to: null, children: [], ...o })
@@ -57,6 +57,20 @@ test('~me is offered to be compiled once an agent has finished something, and fr
   const { w, s } = await see(at({ sources: src, begun: ['fs_h'] }))
   await s.find(x => x.k === 'awaken-go')!.on()
   expect(w.a.page).toBe('join')
+})
+test("~me's flower is there after the first sync; it opens its proposal only once every first goal is answered", async () => {
+  const mine = (s: any[]) => s.filter(x => x.scope === 'fl-own:awaken' || x.k?.startsWith('fl-own:awaken')), box = (s: any[]) => s.some(x => x.t?.includes('AWAKEN ~ME'))
+  const base = at({ sources: [] }) as any, goals = base.faces.find((f: any) => f.alias === 'me').goals
+  const wait = { ...goals[0], key: 'The garden feeds us', id: 'g9', proposed: true }
+  const faces = base.faces.map((f: any) => f.alias === 'me' ? { ...f, goals: [...goals.slice(0, 2), wait] } : f)
+  clearGarden(); AT_BOTTOM.id = null
+  const first = await see({ ...base, faces }); expect([petals(Date.now() + 9000).some(p => p.id === 'own:awaken'), mine(first.s).length, box(first.s)]).toEqual([true, 0, false])
+  clearGarden(); AT_BOTTOM.id = null
+  const { s, $ } = await see(base); expect([mine(s).length > 0, box(s)]).toEqual([true, false])
+  await mine(s).find(x => x.on)!.on()
+  expect(box(spans(await draw($, {} as any, 108, 'ada', 0, 48)))).toBe(true)
+  // never once it was turned down, nor for an account that pays
+  for (const o of [{ awakenNo: true }, { free: false, working: {} }]) { clearGarden(); AT_BOTTOM.id = null; expect(mine((await see(at({ sources: [], ...o }))).s).length).toBe(0) }
 })
 test('the first task rejected, or none found, AWAKEN ~ME is next: not while one waits or an agent works', async () => {
   const busy = items.map((x: any) => x.key === 'I sleep eight hours' ? { ...x, tasked_to: 'claude' } : x)
