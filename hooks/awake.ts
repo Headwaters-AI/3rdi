@@ -2,8 +2,6 @@
 // they open at the first one left, wherever it was done. Before them, once, 'hello' says what is about to happen. Pure: nothing here reads or writes anything.
 import type { Flower } from './alive'
 
-/** the plan's month as the server gives it: a limit below zero is no limit */
-export const monthOf = (m: { limit: number; used: number }): Means => m.limit < 0 ? { unlimited: true } : { limit: m.limit, left: Math.max(0, m.limit - m.used) }
 export type Step = 'hello' | 'purpose' | 'slogan' | 'feeds' | 'learn' | 'live' | 'wake'
 export const STEPS: readonly Step[] = ['purpose', 'feeds', 'learn', 'live', 'wake']
 /** which of the five it is, 0 for the hello before them: the slogan is what the first asks for when the purpose is left open */
@@ -26,17 +24,44 @@ export function flowerOf(s: Step, things: number, trust: string): Flower {
   return { things, levels, grown, mask }
 }
 
-/** what the account can spend on compiling: a plan with no limit, source tokens left of a plan's month, or credits at a price per million */
-export type Means = { unlimited: true } | { limit: number; left: number } | { usd: number; per: number }
+/** what the account can spend on compiling: a plan with no limit, source tokens left of a plan's month, or credits at a
+ *  price per million. A plan's month says when it starts again, and what credits there are beside it: the server only goes on
+ *  to those once the person let it (`on`) */
+type Credits = { usd: number; per: number }
+export type Means = { unlimited: true } | { limit: number; left: number; resets?: string | null; credits?: Credits & { on: boolean } } | Credits
+/** the plan's month as the server gives it: a limit below zero is no limit */
+export const monthOf = (m: { limit: number; used: number; resets_at?: string | null }, credits?: Credits & { on: boolean }): Means =>
+  m.limit < 0 ? { unlimited: true } : { limit: m.limit, left: Math.max(0, m.limit - m.used), resets: m.resets_at ?? null, ...(credits ? { credits } : {}) }
+const smallest = <T extends { tokens: number }>(xs: readonly T[]): T | undefined => [...xs].sort((x, y) => x.tokens - y.tokens)[0]
 /** The first texts: as many of those that wait as fit in half of what there is, in the order they came, so there is some
- *  left for the nights after. At least one that can be paid for at all. */
-export function firstTexts<T extends { tokens: number }>(wait: readonly T[], m: Means | null): { take: T[]; tokens: number } {
+ *  left for the nights after. At least one that can be paid for at all. `from`: what pays for them */
+export function firstTexts<T extends { tokens: number }>(wait: readonly T[], m: Means | null): { take: T[]; tokens: number; from: Means | null } {
   const all = !m || 'unlimited' in m ? Infinity : 'per' in m ? m.per > 0 ? m.usd / m.per * 1e6 : Infinity : m.left
   const take: T[] = []
   let tokens = 0
   for (const x of wait) if (tokens + x.tokens <= all / 2) { take.push(x); tokens += x.tokens }
-  if (!take.length) { const one = [...wait].sort((x, y) => x.tokens - y.tokens)[0]; if (one && one.tokens <= all) { take.push(one); tokens = one.tokens } }
-  return { take, tokens }
+  if (!take.length) { const one = smallest(wait); if (one && one.tokens <= all) { take.push(one); tokens = one.tokens } }
+  if (!take.length && m && 'left' in m && m.credits?.on) return firstTexts(wait, { usd: m.credits.usd, per: m.credits.per })
+  return { take, tokens, from: m }
+}
+/** how long until then, in its two largest parts: "12d 4h", "3h 20m". The server's times are UTC, said or not */
+export const untilOf = (iso: string, now = Date.now()): string => {
+  const m = Math.max(1, Math.ceil((Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : `${iso}Z`) - now) / 60_000)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60)
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`
+}
+const exact = (n: number): string => n.toLocaleString('en-US')
+const dollars = (usd: number): string => usd < 0.01 ? 'under $0.01' : `$${usd.toFixed(2)}`
+/** Nothing that waits can be paid for: what the smallest needs, what there is, and the one thing that helps now. `use`: there
+ *  are credits enough, and the plan only has to be let at them; `buy`: there are not. Null when nothing is short */
+export function shortOf(wait: readonly { tokens: number }[], m: Means | null, now = Date.now()): { says: string; act: 'use' | 'buy' } | null {
+  const one = smallest(wait)
+  if (!one || !m || 'unlimited' in m || firstTexts(wait, m).take.length) return null
+  const need = `~me needs at least ${exact(one.tokens)} tokens to wake`
+  if ('per' in m) return { act: 'buy', says: `${need}. That costs ${dollars(one.tokens * m.per / 1e6)}, and you have $${m.usd.toFixed(2)} in credits. Buy some, and you come right back here.` }
+  const c = m.credits, usd = c ? one.tokens * c.per / 1e6 : 0, use = !!c && !c.on && c.usd >= usd
+  const has = `${need}, and your plan has ${exact(m.left)} left this month.${m.resets ? ` It starts again in ${untilOf(m.resets, now)}.` : ''} You can wait, or `
+  return use ? { act: 'use', says: `${has}pay ${dollars(usd)} of your $${c!.usd.toFixed(2)} in credits now. Your plan then goes on with credits whenever its month is used up.` }
+    : { act: 'buy', says: `${has}buy API credits and wake it now.` }
 }
 export const short = (n: number): string => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n)
 /** what they cost, said before it is pressed */
@@ -44,8 +69,7 @@ export const costOf = (tokens: number, m: Means | null): string => {
   if (!m) return ''
   if ('unlimited' in m) return 'included in your plan'
   if (!('per' in m)) return `of the ${short(m.limit)} your plan includes each month`
-  const usd = tokens * m.per / 1e6
-  return `costs ${usd < 0.01 ? 'under $0.01' : `$${usd.toFixed(2)}`} of your $${m.usd.toFixed(2)} in credits`
+  return `costs ${dollars(tokens * m.per / 1e6)} of your $${m.usd.toFixed(2)} in credits`
 }
 
 /** Things side by side over the whole width: local feeds at the left edge, plugins in columns out to the right edge, and

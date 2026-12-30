@@ -132,7 +132,7 @@ export type App = {
   welcome?: 'due' | 'begun' | null; lit?: string[] | null
   /** bringing ~me to life (hooks/awake.ts): the step they are on, LIVE as chosen there, the agents left out, and what the
    *  first texts are paid from */
-  awake?: { step: 'hello' | 'purpose' | 'slogan' | 'feeds' | 'learn' | 'live' | 'wake'; trust?: string; off?: string[]; means?: { unlimited: true } | { limit: number; left: number } | { usd: number; per: number } | null } | null
+  awake?: { step: 'hello' | 'purpose' | 'slogan' | 'feeds' | 'learn' | 'live' | 'wake'; trust?: string; off?: string[]; means?: { unlimited: true } | { limit: number; left: number; resets?: string | null; credits?: { usd: number; per: number; on: boolean } } | { usd: number; per: number } | null } | null
   /** its first texts are being compiled, or are in; 'met' once they have been told. Absent until it is read */
   woke?: 'waking' | 'awake' | 'met' | null
   /** when an agent was sent to look for the first move on ~me's map; 1 once that is over, found or not */
