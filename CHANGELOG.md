@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.29.2
+
+- **Look through the first goals before you answer.** `next`, beside 1/3, shows the next one, and so does pressing its flower.
+
 ## 0.29.1
 
 - **Your Claude connectors stand beside the local feeds in any window.** In a narrow one they were under them, on a later page.

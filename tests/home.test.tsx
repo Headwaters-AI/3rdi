@@ -185,11 +185,27 @@ test('the first goals: one at a time, each whole, with its place among them, unt
     AT_BOTTOM.id = null
     const p = await page(first(accepted)), ks = spans(await rowsOf(first(accepted))).map(x => x.k)
     expect([p.includes(say[accepted]!), boxes(p), p.split(' ACCEPT ').length - 1, ks.includes('home-more'), ks.includes('home-skip')]).toEqual([true, 1, 1, false, false])
-    expect([left, [0, 1, 2].slice(accepted).filter(i => p.includes(`Why ${i}.`)).length, p.includes(`${accepted + 1} of 3`)]).toEqual([left, 1, true])
+    expect([left, [0, 1, 2].slice(accepted).filter(i => p.includes(`Why ${i}.`)).length, p.includes(`${accepted + 1}/3`)]).toEqual([left, 1, true])
   }
   // later goals come one at a time again
   const later = await page({ ...first(1, 'fs_h'), begun: ['fs_h'] })
   expect([boxes(later), later.split(' ACCEPT ').length - 1]).toEqual([1, 1])
+})
+test('the first goals can be looked through before any is answered: with next, or by pressing its flower', async () => {
+  const NAMES = ['The bakery on Elm Street is thriving', 'I am strong and rested', 'The garden feeds us']
+  const { $ } = world(at({ bottom: null, next: {}, changes: {}, feeds: [feed('Gmail')], awakenNo: false, faces: [{ ...face([]), stateId: null, goals: goalsOf('fs_h', NAMES.map((k, i) => P(null, k, { role: 'goal', status: 'proposed', description: `Why ${i}.` })) as any) }] }))
+  AT_BOTTOM.id = null
+  let t = Date.now()
+  const see = async () => draw($, {} as any, 80, 'ada', 0, 48, t += 8000)
+  const shown = (rs: any) => { const p = flat(rs); return [NAMES.findIndex((_, i) => p.includes(`Why ${i}.`)), /(\d)\/3/.exec(p)?.[1]] }
+  let rs = await see()
+  expect(shown(rs)).toEqual([0, '1'])
+  for (const want of [[1, '2'], [2, '3'], [0, '1']]) { await spans(rs).find(x => x.k === 'goal-next')!.on(); expect(shown(rs = await see())).toEqual(want as any) }
+  const flowers = [...new Set(spans(rs).filter(x => x.k?.startsWith('fl-')).map(x => x.scope))]
+  expect(flowers.sort()).toEqual(['fl-goal:I am strong and rested', 'fl-goal:The bakery on Elm Street is thriving', 'fl-goal:The garden feeds us'])
+  await spans(rs).find(x => x.scope === 'fl-goal:The garden feeds us')!.on()
+  expect(shown(rs = await see())).toEqual([2, '3'])
+  AT_BOTTOM.id = null
 })
 test('feeds that do not fit are behind ..., which shows them all above the map and pushes the map down', async () => {
   clearWeather()

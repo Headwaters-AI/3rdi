@@ -8,7 +8,7 @@ import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
 import { draw as drawBlocks, TRUTH_COLOR } from './blocks'
 import { goalLike, MARK, runs, voice, WORDED } from './voice'
-import { becauseOf, eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Pick as Ranked, teamOffer, whoIn } from './hopper'
+import { becauseOf, eyebrowOf, hopper, needsPlan, type Entry, type Eyebrow, type Hold, type Pick as Ranked, teamOffer, whoIn } from './hopper'
 import { clampView, cornerOf, fitZoom, middleOf, tapestry, viewOn, windowOf, nameLines, ZOOM_MAX, ZOOM_MIN, type Cell, type Tapestry, type View } from './tapestry'
 import { hwai, hwaiPressed, hwPath, type Hw } from './cli'
 import { openView, viewKnows, viewNext, viewRead, watched } from './view'
@@ -4756,9 +4756,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // what waits: one entry, whole, which stays until it is answered. A step cleared stays off until it changes
     // bringing ~me to life is offered once the first task is behind them, or sooner, when its flower is pressed
     const awakening: Entry | null = sid && !a.awakenNo && toAwaken(a) ? { id: 'own:awaken', eyebrow: 'AWAKEN ~ME', line: 'Give AI your taste and judgment', paid: free } : null
-    const all = hopper({ goals: me.goals, changes: changesFor(a, sid), steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
+    const hold: Hold = { goals: me.goals, changes: changesFor(a, sid), steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
       working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), later: free && !!sid && !!a.metMe?.includes(sid), open: AT_BOTTOM.id, openPaid: AT_BOTTOM.paid,
-      own: awakening && (a.begun?.includes(sid!) || AT_BOTTOM.id === awakening.id) ? [awakening] : [] })
+      own: awakening && (a.begun?.includes(sid!) || AT_BOTTOM.id === awakening.id) ? [awakening] : [] }, all = hopper(hold)
     const e = all[0]
     // the first goals show once the agent is done with them, not while it still words them
     // while they are looked for, The third I grows. The moment they are there it turns into the clouds and they take the
@@ -4826,11 +4826,15 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // the first goals come one at a time, each whole, until all are answered
     const begun = !!sid && !!a.begun?.includes(sid)
     const firsts = held || begun || live.length && me.goals.length > 3 ? [] : all.filter(x => x.goal)
-    const choosing = firsts.length > 0      // until each is answered the map is only looked at
+    const choosing = firsts.length > 0      // until each is answered the map is only looked at; the goals' own flowers can be pressed
     // a team proposed for one of them is answered before them, on its own
     const team = firsts.length && !firsts.some(x => talking(x.id)) ? all.find(x => x.eyebrow === 'CREATE TEAM' && !x.paid && firsts.some(y => y.goal!.key === x.change?.goal)) : undefined
     if (team) firsts.length = 0
-    const total = me.goals.length + (a.rejected ?? 0), nth = total > 1 ? `${total - firsts.length + 1} of ${total}` : ''
+    const total = me.goals.length + (a.rejected ?? 0), queue = firsts.length > 1 ? hopper({ ...hold, open: null }).filter(x => x.goal) : firsts
+    // which of them this is, and the way to the next: each keeps its number while they are looked through
+    const at1 = queue.findIndex(x => x.id === firsts[0]?.id)
+    const nth: Row = total < 2 || !firsts.length ? [] : [...g(` ${total - firsts.length + at1 + 1}/${total}`, K.dark),
+      ...(queue.length > 1 ? link('goal-next', ' next ', K.dim, async () => { AT_BOTTOM.id = queue[(at1 + 1) % queue.length]!.id; BROUGHT = null; await set($, { asking: null }) }).map(x => ({ ...x, name: 'See the next goal' })) : [])]
     const n1 = held ? undefined : team ?? firsts[0] ?? e
     AT_BOTTOM.id = n1?.id ?? null
     if (n1) AT_BOTTOM.paid = n1.paid
@@ -5102,7 +5106,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }
     for (const q of cleared(petals(now))) { const y = m0 - GROUND + q.row; if (y >= 0 && q.x >= 0 && q.x < W) out[y] = overAt(out[y]!, q.x, sp(1)) }
     for (const p of runs) {
-      const y = m0 - GROUND + p.row, x = p.there && !holds && !choosing ? of.get(p.id) : undefined
+      const y = m0 - GROUND + p.row, w0 = p.there && !holds ? of.get(p.id) : undefined, x = choosing && !w0?.goal ? undefined : w0
       if (y >= 0) out[y] = overAt(out[y]!, p.x, [{ t: p.ch, fg: p.color, b: p.bold, ...(x ? { k: `fl-${p.id}-${p.row}-${p.x}`, name: `${x.eyebrow}: ${x.line}`, on: bring(p.id), scope: `fl-${p.id}`, lit: { fg: K.white }, here: { fg: K.bg, bg: K.white } } : {}) }])
     }
     out.push(...low)
@@ -5527,7 +5531,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // what a box's action is doing, or why it failed: a line under its buttons, wrapped, never in a button
   const working = (inner: number): Row[] => a.busy ? [[], ...ptext(`◷ ${a.busy}`, inner, K.dim)]
     : a.error ? (errInBox = true, [[], ...errRows(inner - 3, 'clear-error-box').map(r => [...sp(1), ...r])]) : []
-  const proposalBox = (y: GoalInfo, w: number, from = '', canMerge = true, nth = ''): Row[] => {
+  const proposalBox = (y: GoalInfo, w: number, from = '', canMerge = true, nth: Row = []): Row[] => {
     const inner = w - 2
     // the face it was proposed for, and the teams that face is on: where ACCEPT can put it
     const homeFace = a.faces.find(f => f.stateId === y.state)
@@ -5666,7 +5670,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
     const tl = wrap(y.key, Math.max(10, inner - 3))
     // a new goal says only where it was read: where it goes is chosen at ACCEPT
-    const rows: Row[] = [...headOf(`goal:${y.id ?? y.key}`, 'CREATE GOAL', K.wait, pick ? g(' CREATE GOAL', K.wait, true) : [...named('CREATE GOAL', K.wait, `dismiss-${y.state}-${y.key}`, () => proposalAct($, c, y, 'dismiss')), ...(nth && a.asking !== `dismiss-${y.state}-${y.key}` ? g(` ${nth}`, K.dim) : [])], pick ? spawnWord : bs, inner), ...(from ? ptext(`from ${from}`, inner, K.dark) : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
+    const rows: Row[] = [...headOf(`goal:${y.id ?? y.key}`, 'CREATE GOAL', K.wait, pick ? g(' CREATE GOAL', K.wait, true) : [...named('CREATE GOAL', K.wait, `dismiss-${y.state}-${y.key}`, () => proposalAct($, c, y, 'dismiss')), ...(a.asking !== `dismiss-${y.state}-${y.key}` ? nth : [])], pick ? spawnWord : bs, inner), ...(from ? ptext(`from ${from}`, inner, K.dark) : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
     if (pick) return box([...rows, ...pickRows], w, K.wait)
     if (y.description) rows.push(...ptext(voice(y.description), inner, K.dim))
     // its parts, waiting with it, each under what holds it: the goal's shape. Its questions are left out
