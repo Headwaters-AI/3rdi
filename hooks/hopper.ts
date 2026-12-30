@@ -4,7 +4,7 @@
 import type { Change, GoalInfo, Help } from '../types'
 
 export type Eyebrow = 'CREATE GOAL' | 'UPDATE GOAL' | 'COMPLETE GOAL' | 'COMPLETE STEP' | 'EXPAND GOAL' | 'DEFINE PURPOSE' | 'UNBLOCK' | 'TASK'
-  | 'CONNECT FEED' | 'AWAKEN ~ME' | 'UPDATE FACE' | 'CREATE FACE' | 'CREATE TEAM'
+  | 'CONNECT FEED' | 'AWAKEN ~ME' | '~ME IS AWAKE' | 'UPDATE FACE' | 'CREATE FACE' | 'CREATE TEAM'
 export type Entry = {
   /** the same between two reads, so what is shown stays */
   id: string

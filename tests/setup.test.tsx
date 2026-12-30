@@ -1,7 +1,7 @@
 import { test, expect } from 'claude-code/testing'
 import { APP0, AT_BOTTOM, pageFor, started, draw, goalsOf, lightUp, nextTaskColor, K } from '../hooks/app'
 import { answerSetup } from '../hooks/register'
-import { PLACES, isPlace, setupSteps, welcomeNext } from '../hooks/setup'
+import { PLACES, isPlace, setupLeft, setupSteps, welcomeNext } from '../hooks/setup'
 
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.block ? flat(x.block.rows) : x.input ? x.input.value : x.t).join('')).join('\n')
 const spans = (rs: any[]): any[] => rs.flatMap(r => r.flatMap((x: any) => x.block ? spans(x.block.rows) : [x]))
@@ -15,19 +15,17 @@ const world = (a: any) => { const w = { a, version: 1, kept: {} as any, filled: 
   return { w, $: { state: { get: async () => ({ value: w.a, version: w.version }), set: async (_: any, v: any) => { w.a = v; w.version++; return { isSet: true } } }, ui: { invalidate: () => undefined, toast: () => undefined },
     store: { get: async (k: string) => w.kept[k], set: async (k: string, v: any) => { w.kept[k] = v; return { isSet: true } } }, prompt: { fill: async (x: any) => { w.filled = x.text; return { isFilled: true } } } } as any } }
 const see = (a: any, tick = 0) => (AT_BOTTOM.id = null, draw(world(a).$, {} as any, 108, 'ada', tick, 48))
-const all = { monthly: true, specialty: 'A baker', description: 'Bakes.', trust: 'some', sources: { waiting: 0, tokens: 0, compiled: 3 }, files: true, chatgpt: true }
+const all = { line: 'A baker', feeds: ['gmail', 'notes'], learns: ['sessions'], trust: 'some', sources: { waiting: 0, tokens: 0, started: 3 } }
 
-test('what is left of the set-up is read from the account, in order; ChatGPT only on a monthly plan', () => {
-  expect(setupSteps(all).every(x => x.done)).toBe(true)
-  const none = setupSteps({ monthly: true, specialty: '', description: '', trust: 'none', sources: { waiting: 4, tokens: 12500, compiled: 0 }, files: false, chatgpt: false })
-  expect(none.map(x => x.id)).toEqual(['describe', 'compile', 'live', 'files', 'chatgpt'])
-  expect(none.some(x => x.done)).toBe(false)
-  expect(none[1]!.now.includes('4 source texts wait (12500 tokens)')).toBe(true)
-  expect(setupSteps({ ...all, monthly: false, chatgpt: false }).map(x => x.id).includes('chatgpt')).toBe(false)
-  expect(setupSteps({ ...all, sources: { waiting: 1, tokens: 9, compiled: 3 } })[1]!.done).toBe(false)     // something still waits
-  expect(setupSteps({ ...all, sources: { waiting: 0, tokens: 0, compiled: 0 } })[1]!.done).toBe(false)     // nothing to compile is not compiled
-  expect(isPlace('sources') && !isPlace('toString') && !isPlace(undefined)).toBe(true)
-  expect(setupSteps(all).every(x => PLACES[x.place].keys.length > 0)).toBe(true)
+test('the five steps are read from what ~me has, in order; once it is awake none is left', () => {
+  const none = setupSteps({ line: '', feeds: [], learns: [], trust: 'none', sources: { waiting: 4, tokens: 12500, started: 0 } })
+  expect(none.map(x => x.id)).toEqual(['purpose', 'feeds', 'learn', 'live', 'wake'])
+  expect(setupLeft(none)).toEqual(['purpose', 'feeds', 'learn', 'live', 'wake'])
+  expect(none[4]!.now.includes('4 wait (12500 tokens)')).toBe(true)
+  expect(setupLeft(setupSteps({ ...all, feeds: ['gmail'], sources: { waiting: 1, tokens: 9, started: 0 } }))).toEqual(['feeds', 'wake'])   // the first feed alone is not the step
+  expect(setupLeft(setupSteps({ ...all, learns: [], trust: 'none' }))).toEqual([])     // awake: what was passed over is not chased
+  expect(setupLeft(undefined)).toEqual([])
+  expect(isPlace('sources') && isPlace('awaken') && !isPlace('toString') && !isPlace(undefined)).toBe(true)
 })
 test('an account is told once, the first time it pays; one that had already paid never is', () => {
   expect(welcomeNext(undefined, false)).toBe('free')
@@ -37,24 +35,9 @@ test('an account is told once, the first time it pays; one that had already paid
   expect(welcomeNext(undefined, true)).toBe(undefined)
   expect(welcomeNext('seen', false)).toBe('seen')
 })
-test('WELCOME! stands above the map\'s own row, on Home, until CHAT or the X is pressed', async () => {
-  const p = flat(await see(at({ welcome: true })))
-  expect(p.indexOf('WELCOME!') > 0 && p.indexOf('WELCOME!') < p.indexOf(' FIT ')).toBe(true)
-  expect(p.includes('Your plan opens many new features')).toBe(true)
-  for (const o of [{}, { free: true, welcome: true }, { welcome: true, filter: 'faces' }]) expect(flat(await see(at(o))).includes('WELCOME!')).toBe(false)
-  for (const k of ['welcome-chat', 'welcome-close']) {
-    const { w, $ } = world(at({ welcome: true }))
-    await spans(await draw($, {} as any, 108, 'ada', 0, 48)).find(x => x.k === k)!.on()
-    expect(w.a.welcome).toBe(false)
-    expect(w.filled.startsWith('[3rdI setup]')).toBe(k === 'welcome-chat')
-  }
-  // it fits the pane, with the map giving way
-  const rows = await see(at({ welcome: true }))
-  expect(rows.length <= 48 && Math.max(...flat(rows).split('\n').map(l => [...l].length)) <= 108).toBe(true)
-})
-test('My Account keeps the way back while something is left, and drops it after', async () => {
+test('My Account keeps the way back until ~me is awake', async () => {
   const acc = (setup: any) => at({ page: 'account', account: { sub: { plan: 'connect', status: 'active', allowances: {} }, conn: [], cards: [], setup } })
-  expect(flat(await see(acc(setupSteps({ ...all, files: false, trust: 'none' }))))).toMatch(/FINISH SET-UP +LOG OUT/)
+  expect(flat(await see(acc(setupSteps({ ...all, sources: { waiting: 1, tokens: 9, started: 0 } }))))).toMatch(/FINISH SET-UP +LOG OUT/)
   expect(flat(await see(acc(setupSteps(all))))).not.toMatch(/FINISH SET-UP/)
   expect(flat(await see(acc(undefined)))).not.toMatch(/FINISH SET-UP/)
 })
@@ -103,7 +86,7 @@ test('the agent\'s tool: what is left, a place opened with its button lit, and n
     expect([t.w.a.page, t.w.a.stage]).toEqual(['feeds', 1])
   }
   const { w, ask } = tool(at(), 'ada')
-  expect(JSON.parse((await ask()).result).left).toEqual(['describe', 'compile', 'live', 'files', 'chatgpt'])
+  expect(JSON.parse((await ask()).result).left).toEqual(['feeds', 'learn', 'live', 'wake'])
   // each place opens where it is, its button lit and nothing pressed
   for (const [p, k, there] of [['sources', 'compile-all', 'sources'], ['live', 'face-trust', 'goals'], ['files', 'add-folder', 'files'], ['speciality', 'ed-pen-speciality', 'goals']] as const) {
     const r = await ask(p)
@@ -113,9 +96,10 @@ test('the agent\'s tool: what is left, a place opened with its button lit, and n
     expect([w.a.openFace, w.a.faceTab, w.a.lit.includes(k), /Only the person/.test(r.result)]).toEqual(['me', there, true, p === 'live' || p === 'files'])
   }
   await ask('chatgpt'); expect([w.a.page, w.a.accountTab, w.a.lit]).toEqual(['account', 'links', ['chat-link']])
-  await ask('new'); expect([w.a.page, w.a.openFace, w.a.lit]).toEqual(['home', null, ['new']])
+  await ask('awaken'); expect([w.a.page, w.a.openFace, w.a.awake?.step, w.a.lit]).toEqual(['home', null, 'purpose', null])
+  await ask('new'); expect(w.a.awake).toBe(null); expect([w.a.page, w.a.openFace, w.a.lit]).toEqual(['home', null, ['new']])
   await ask('home'); expect(w.a.lit).toEqual([])
-  expect(opened.length).toBe(7)
+  expect(opened.length).toBe(8)
   expect(calls.filter(x => /make|edit|trust|connect /.test(x))).toEqual([])      // it only looks
   expect(/no such place/.test((await ask('nowhere')).deny)).toBe(true)
   expect(/chat with the person/.test((await ask('home', { agentId: 'a1' })).deny)).toBe(true)
@@ -128,7 +112,7 @@ test('before a feed and a first goal, 3rdI is the way in and nothing else, howev
   const me = (goals: any[]) => [{ alias: 'me', name: 'Ada', specialty: '', stateId: 'fs_s', shared: [], goals }], mine = goalsOf('fs_s', items)
   const offered = goalsOf('fs_s', items.map((x: any) => x.role === 'goal' ? { ...x, status: 'proposed' } : x) as any)
   const deep = { openFace: 'me', faceTab: 'sources', filter: 'faces', openTeam: 't', search: { q: '', busy: false, faces: null, fit: null }, newPick: { kind: 'pick' }, welcome: true }
-  const account = { sub: { plan: 'free', status: 'active', allowances: {} }, conn: [], cards: [], setup: setupSteps({ ...all, files: false }) }
+  const account = { sub: { plan: 'free', status: 'active', allowances: {} }, conn: [], cards: [], setup: setupSteps({ ...all, sources: { waiting: 1, tokens: 9, started: 0 } }) }
   for (const free of [true, false]) for (const [stage, goals] of [[0, mine], [1, []], [1, mine], [2, []], [2, offered]] as [number, any[]][]) {
     const o = { free, stage, faces: me(goals) }, on = stage < 2 ? ['about', 'feeds'][stage] : 'home'
     expect(started(at(o) as any)).toBe(false)
@@ -136,7 +120,7 @@ test('before a feed and a first goal, 3rdI is the way in and nothing else, howev
     for (const page of ['home', 'join', 'feeds', 'about']) expect(pageFor(at({ ...o, page }) as any)).toBe(on)
     expect(pageFor(at({ ...o, page: 'account' }) as any)).toBe('account')
     const p = flat(await see(at({ ...o, ...deep, page: 'home' })))
-    for (const no of ['WELCOME!', ' FACES ', ' TEAMS ', ' NEW ', ' JOIN ', 'HOME ▽', ...(stage < 2 ? [] : ['⌕'])]) expect([stage, no, p.includes(no)]).toEqual([stage, no, false])
+    for (const no of ['What is your purpose?', ' of 5', ' FACES ', ' TEAMS ', ' NEW ', ' JOIN ', 'HOME ▽', ...(stage < 2 ? [] : ['⌕'])]) expect([stage, no, p.includes(no)]).toEqual([stage, no, false])
     const acc = flat(await see(at({ ...o, page: 'account', account })))
     expect([acc.includes('LOG OUT'), acc.includes('FINISH SET-UP'), acc.includes('UPGRADE PLAN')]).toEqual([true, false, false])
   }

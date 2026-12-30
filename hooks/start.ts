@@ -435,6 +435,8 @@ export type Now = {
   /** agents at work, whether one has finished here, whether ~me is being compiled */
   failed: string | null   // a feed that could not be read
   work: number; mapping: boolean; looking: boolean; begun: boolean; compiling: boolean
+  /** ~me is being woken for the first time; how many texts it has read */
+  waking?: boolean; texts?: number
   /** seen here to finish: said when ~me is offered next, never after a task that was rejected */
   finished?: boolean
   /** the goal a never-paid account works on; undefined once it has paid */
@@ -448,6 +450,8 @@ export const homeNote = (n: Now): string | null => {
   if (e === 'DEFINE PURPOSE') return 'One thread runs through everything on your map. Is this your purpose?'
   if (e === 'CREATE FACE') return 'A face is specialized intelligence. This one would work on a goal you already have.'
   if (e === 'CREATE TEAM') return 'You share this work with others. A team gives it a map of its own.'
+  if (e === '~ME IS AWAKE') return `~me read its first ${n.texts === 1 ? 'text' : `${n.texts ?? ''} texts`.replace('  ', ' ')}.`
+  if (n.waking) return "I'm waking ~me. Its flower opens when it is ready."
   if (n.compiling) return '~me is learning how you make the call.'
   if (e === 'AWAKEN ~ME') return n.finished ? 'Agent made its move. The result is in the chat, and the next call is yours.' : 'Next: an AI that chooses, decides and writes the way you do.'
   if (n.reading && !n.live) return "I'm reading your feed and mapping your goals. Give me a few minutes."

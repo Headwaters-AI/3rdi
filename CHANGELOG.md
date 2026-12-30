@@ -2,6 +2,14 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.30.0
+
+- **Five steps bring ~me to life.** After you join, I ask for your purpose, your feeds, your agent sessions and folders, and how live ~me should be, then wake it. LATER puts them away; FINISH SET-UP in My Account opens the first one left.
+- **A flower that is yours.** Each thing ~me learns from is one petal and one more color in its mask.
+- **You see what it costs before ~me wakes**, and it uses at most half of what you have left.
+- **Agent sessions, one agent at a time.** Leave Claude Code or Codex out, and only what you typed yourself is read (needs hwai 0.3.45).
+- **FIDELITY counts its first hundred answers**, like "12 of 100".
+
 ## 0.29.2
 
 - **Look through the first goals before you answer.** `next`, beside 1/3, shows the next one, and so does pressing its flower.

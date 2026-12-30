@@ -2,7 +2,9 @@
 // Drawn as rows of segments, the way the design canvas is, so the two stay alike. Everything it
 // reads or writes goes through the hwai CLI, so any agent harness can do the same with hwai alone.
 import { specialityOf } from './speciality'
-import { PLACES, setupSteps, welcomeNext, type Place, type SetupStep, type Welcome } from './setup'
+import { PLACES, setupLeft, setupSteps, welcomeNext, type Place, type SetupStep, type Welcome } from './setup'
+import { alive, endAlive } from './alive'
+import { before, costOf, firstTexts, flowerOf, iAm, numberOf, short as tokens, spread, stepLeft, type Means, type Step } from './awake'
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
@@ -92,7 +94,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { LISTED = null; FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; regrow(); unmap(); endTogether(); AT_BOTTOM.id = null; AT_BOTTOM.paid = undefined; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
+export async function resetApp($: Api) { LISTED = null; FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; regrow(); unmap(); endTogether(); endAlive(); AT_BOTTOM.id = null; AT_BOTTOM.paid = undefined; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -155,24 +157,112 @@ async function tellPaid($: Api, paid: boolean) {
   if (((await read($, app)).welcome ?? false) !== (now === 'due')) await set($, { welcome: now === 'due' })
 }
 async function welcomed($: Api) { await set($, { welcome: false }); if (ME_NAME) await $.store.set(welcomeKey(), 'seen') }
-async function askSetup($: Api) {
-  const f = await fillChat($, { text: "I'm new here. Teach me Headwaters and 3rdI one small idea at a time, and set it up with me as we go.", act: 'setup' })
-  if (!f.isFilled) $.ui.toast(voice('I could not reach the chat box'))
-  return f.isFilled
+// ---- bringing ~me to life, in five steps (awake.ts). They open by themselves once an account has paid, and from FINISH
+// SET-UP. Which are done is read from what ~me has; only where the person is in them is kept, while 3rdI is open
+const SYNC = 'Let me keep you in sync.'
+const WAKE_ASK: Record<Step, string> = { purpose: 'my purpose', slogan: 'a slogan for ~me', feeds: 'connecting my feeds', learn: 'my agent sessions and folders', live: 'how live ~me should be', wake: 'waking ~me' }
+type Waking = NonNullable<App['awake']>
+const isRead = (f: FeedRow) => f.status !== 'new' && f.status !== 'skipped'
+/** ~me's feeds that keep it in sync: not its agent sessions and files, which have a step of their own */
+const inSync = (a: App) => a.feeds.filter(f => isRead(f) && f.feed !== 'files' && f.feed !== 'sessions')
+const hasBegun = (x: Source) => !x.style && !!x.status && !/^(not_compiled|failed|error)$/.test(x.status)
+const meOf = (a: App) => a.faces.find(f => f.alias === 'me')
+const purposeOf = (a: App) => meOf(a)?.goals.find(y => y.goals && !y.proposed)
+/** the agents found on this computer whose sessions ~me may learn from, each ticked until it is left out */
+export const agentsOf = (a: App): { id: string; name: string; on: boolean }[] => {
+  const f = a.feeds.find(x => x.feed === 'sessions')
+  if (!f || f.problem) return []
+  const xs = f.accounts?.length ? f.accounts : [{ id: 'sessions', name: 'Claude Code and Codex', read: true }]
+  return xs.map(x => ({ id: x.id, name: x.name, on: isRead(f) ? x.read !== false : !a.awake?.off?.includes(x.id) }))
+}
+const foldersOf = (a: App): string[] => a.folders?.map(x => x.path) ?? a.filePaths ?? []
+const nextLeft = (a: App): Step | null => stepLeft({ line: !!meOf(a)?.specialty || !!purposeOf(a), feeds: inSync(a).length, learns: a.feeds.some(f => (f.feed === 'sessions' || f.feed === 'files') && isRead(f)), trust: meOf(a)?.trust ?? 'none', woken: !!a.woke || a.sources.some(hasBegun) })
+/** the step on the page, or null: the one they are on, or for an account that has just paid the first one left. Whoever
+ *  joined before a first task was done sees them once it is, unless they came to join for ~me */
+export const wakingNow = (a: App): Waking | null => {
+  if (a.stage < STAGES || onlyHome(a) || a.page !== 'home' || a.open || a.openFace || a.newFace || a.newPick || a.search || homeView(a) !== 'home') return null
+  if (a.awake) return a.awake
+  const sid = meState(a), step = a.welcome && a.feedsLoaded && (!isNew(a) || !!sid && !!a.metMe?.includes(sid)) ? nextLeft(a) : null
+  return step && { step }
+}
+async function toStep($: Api, c: Ctx, step: Step) {
+  await setGithub($, { open: false, pick: null, goal: null })
+  await update($, app, x => ({ ...x, awake: { ...(x.awake ?? {}), step }, addPick: null, addTrust: null, addFilter: '', folderPick: null, trustPick: null, error: null, pages: { ...x.pages, feeds: 0, repos: 0 } }))
+  if (step === 'feeds') { void loadConnectors($); void loadFeeds($, c) }
+  if (step === 'wake') { void loadSources($, c); void loadMeans($) }
+}
+/** a step that opened by itself stays the one they are on: what is read later never turns the page under them */
+async function holdStep($: Api, c: Ctx) { const a = await read($, app), w = a.awake ? null : wakingNow(a); if (w) await toStep($, c, w.step) }
+/** the steps, opened over Home at the first one left (or at `step`) */
+export async function openAwake($: Api, c: Ctx, step?: Step) {
+  if ((await read($, app)).openFace) await openFaceAt($, c, null)
+  await set($, { page: 'home', filter: 'home', open: null, openTeam: null, openSource: null, newPick: null, newFace: false, search: null, topFilterOpen: false, addFeed: false })
+  await loadFeeds($, c); await loadSources($, c)
+  await toStep($, c, step ?? nextLeft(await read($, app)) ?? 'wake')
+}
+async function leaveAwake($: Api) {
+  await setGithub($, { open: false, pick: null, goal: null })
+  await set($, { awake: null, addFeed: false, addPick: null, addTrust: null, addFilter: '', folderPick: null, trustPick: null, error: null })
+  endAlive()
+  await welcomed($)
+}
+/** the purpose of ~me's state, as they wrote it: its goals go under it, and its words become the line on ~me's card */
+async function savePurpose($: Api, c: Ctx, text: string): Promise<boolean> {
+  const key = iAm(text), had = purposeOf(await read($, app))
+  if (!key || had?.key === key) return true
+  await set($, { busy: 'Saving…', error: null })
+  const at = await stateFor($, 'me')
+  const r = 'error' in at ? { ok: false, error: at.error } : had ? await hwaiPressed($, ['state:edit', had.key, '--state-id', at.sid, '--key', key])
+    : await hwai($, ['state:add', '--state-id', at.sid, '--jsonl', '-'], 60_000, JSON.stringify({ key, value: 'not yet', kind: 'purpose' }) + '\n', 'person')
+  await set($, { busy: null, error: r.ok ? null : r.error })
+  if (r.ok) void loadHome($, c)
+  return r.ok
+}
+async function saveSlogan($: Api, c: Ctx, text: string): Promise<boolean> {
+  const t = text.trim()
+  if (!t || meOf(await read($, app))?.specialty === t) return true
+  await set($, { busy: 'Saving…', error: null })
+  const r = await hwai($, ['face:edit', 'me', '--specialty', t])
+  await update($, app, x => ({ ...x, busy: null, error: r.ok ? null : r.error, ...(r.ok ? { faces: x.faces.map(f => f.alias === 'me' ? { ...f, specialty: t } : f) } : {}) }))
+  return r.ok
+}
+/** their agent sessions, read from now on: every agent that is ticked. What agents may do with it stays at MANUAL, as nobody was asked */
+async function readAgents($: Api, c: Ctx) {
+  const a = await read($, app), xs = agentsOf(a), f = a.feeds.find(x => x.feed === 'sessions')
+  if (!f || isRead(f) || !xs.some(x => x.on)) return
+  await set($, { addTrust: 'none', addLeft: { feed: 'sessions', ids: xs.filter(x => !x.on).map(x => x.id) } })
+  void connect($, c, 'sessions')
+}
+/** what the first texts are paid from: the plan's month, or credits */
+async function loadMeans($: Api) {
+  const [sub, bal] = await Promise.all([hwai($, ['account:subscription']), hwai($, ['account:balance'])])
+  const m = (sub.data?.allowances as Record<string, { limit: number; used: number }> | null | undefined)?.compile_month, per = Number((sub.data?.rates as Record<string, unknown> | undefined)?.compile_usd_per_million_source_tokens)
+  const means: Means | null = m ? { limit: m.limit, left: Math.max(0, m.limit - m.used) } : bal.ok && per > 0 ? { usd: Number(bal.data?.balance_usd ?? 0), per } : null
+  await update($, app, x => x.awake ? { ...x, awake: { ...x.awake, means } } : x)
+}
+const WOKE = () => `home.woke.${ME_NAME ?? ''}`
+async function keepWoke($: Api, w: App['woke']) { await set($, { woke: w }); if (ME_NAME) await $.store.set(WOKE(), w) }
+async function wakeMe($: Api, c: Ctx) {
+  const a = await read($, app), { take } = firstTexts(toAwaken(a) ?? [], a.awake?.means ?? null)
+  if (!take.length || !a.awake?.means) return
+  await keepWoke($, 'waking'); await leaveAwake($)
+  await awaken($, c, new Set(take.map(x => x.id)))
 }
 /** what of the set-up is done, read now; null when it could not be */
 export async function readSetup($: Api): Promise<SetupStep[] | null> {
-  const [f, s, fd, cn, ac] = await Promise.all([hwai($, ['face:get', 'me']), hwai($, ['face:sources', 'me']), hwai($, ['feed:status', '--face', 'me']), hwai($, ['account:connections']), hwai($, ['account:show'])])
-  if (![f, s, fd, cn, ac].every(x => x.ok)) return null
-  const rows = (x: unknown) => (Array.isArray(x) ? x : []) as Record<string, unknown>[], list = (x: typeof cn, k: string) => rows(Array.isArray(x.data) ? x.data : x.data?.[k])
+  const [f, s, fd] = await Promise.all([hwai($, ['face:get', 'me']), hwai($, ['face:sources', 'me']), hwai($, ['feed:status', '--face', 'me'])])
+  if (![f, s, fd].every(x => x.ok)) return null
+  const rows = (x: unknown) => (Array.isArray(x) ? x : []) as Record<string, unknown>[], list = (x: typeof fd, k: string) => rows(Array.isArray(x.data) ? x.data : x.data?.[k])
   const all = [...list(s, 'documents'), ...list(s, 'threads')].filter(x => x.compile_blocked_reason !== 'corpus_thread'), wait = all.filter(x => (x.compile_status ?? x.status) === 'not_compiled')
-  return setupSteps({ monthly: MONTHLY.includes(String(ac.data?.plan ?? '')), specialty: String(f.data?.specialty ?? ''), description: String(f.data?.description ?? ''), trust: String(f.data?.trust ?? ''),
-    sources: { waiting: wait.length, tokens: wait.reduce((n, x) => n + Number(x.token_count ?? 0), 0), compiled: all.filter(x => (x.compile_status ?? x.status) === 'compiled').length },
-    files: list(fd, 'feeds').some(x => x.feed === 'files' && x.status !== 'new' && x.status !== 'skipped'), chatgpt: list(cn, 'data').some(x => x.provider === 'openai') })
+  const on = list(fd, 'feeds').filter(x => x.status !== 'new' && x.status !== 'skipped').map(x => String(x.feed))
+  return setupSteps({ line: String(f.data?.specialty ?? ''), trust: String(f.data?.trust ?? ''), feeds: on.filter(x => x !== 'files' && x !== 'sessions'), learns: on.filter(x => x === 'files' || x === 'sessions'),
+    sources: { waiting: wait.length, tokens: wait.reduce((n, x) => n + Number(x.token_count ?? 0), 0), started: all.filter(x => !/^(not_compiled|failed|error)$/.test(String(x.compile_status ?? x.status ?? 'not_compiled'))).length } })
 }
 /** the agent brings the person to a place in 3rdI and lights its button there: nothing is pressed for them */
 export async function showPlace($: Api, c: Ctx, p: Place) {
   await set($, { join: null, search: null, newPick: null, newFace: false, open: null, selected: null, openSource: null, openTeam: null, topFilterOpen: false, film: false, error: null, lit: null })
+  if (p === 'awaken') return openAwake($, c)
+  await set($, { awake: null })
   if (p === 'chatgpt') { await set($, { page: 'account', prev: 'home', accountTab: 'links' }); await loadAccount($, c) }
   else if (p === 'home' || p === 'feeds' || p === 'new') { if ((await read($, app)).openFace) await openFaceAt($, c, null); await set($, { page: 'home', filter: 'home', addFeed: false }) }
   else { await set($, { page: 'home' }); await openFaceAt($, c, 'me'); await set($, { faceTab: p === 'sources' ? 'sources' : p === 'files' ? 'files' : 'goals' }) }
@@ -1248,6 +1338,7 @@ async function readFeeds($: Api, c: Ctx, face?: string) {
   await readKept($, failures, at).catch(() => undefined)
   await readKept($, checks, at).catch(() => undefined)
   await layFeeds($, at, l, s)
+  await holdStep($, c)
 }
 /** the feeds as rows: what this computer can read (`l`), and what the server holds of it (`s`, null: not known yet) */
 async function layFeeds($: Api, at: At, l: Hw, s: Hw | null) {
@@ -1426,8 +1517,13 @@ export const trustOf = (goals: string, mode: string, modes: string[]): string =>
   const gi = Math.max(0, ['ask', 'settle', 'edit'].indexOf(goals))
   return TRUST[modes.length > 1 ? Math.min(gi, Math.max(0, ['read', 'drafts', 'full'].indexOf(mode))) : gi]!
 }
+// the same choice as ~me is brought to life: nothing of it has happened yet
+const WAKE_TRUST: Record<string, string> = {
+  none: '~me stays as it is, and learns only from what you compile.',
+  some: '~me learns every night from what you chose and wrote. Agent does what helps your goals and can be undone, and proposes the rest.',
+  full: "As EDIT, and the night's work may also change your goals." }
 // what each level lets agents do, for a feed that writes (mail), a folder, or a feed that is only read
-export const trustHint = (t: string, kind: 'send' | 'files' | 'read' | 'face' | 'other-face'): string => kind === 'face' ? FACE_TRUST[t] ?? '' : kind === 'other-face' ? FACE_TRUST_OTHER[t] ?? '' : ({
+export const trustHint = (t: string, kind: 'send' | 'files' | 'read' | 'face' | 'other-face' | 'waking'): string => kind === 'waking' ? WAKE_TRUST[t] ?? '' : kind === 'face' ? FACE_TRUST[t] ?? '' : kind === 'other-face' ? FACE_TRUST_OTHER[t] ?? '' : ({
   none: 'Agent only reads. Every change to your goals waits for you.',
   some: kind === 'send' ? 'Agent writes drafts for you to send. It settles the steps your own mail proves done, and proposes everything else.'
     : kind === 'files' ? 'Agent writes a new copy beside a file, never changing the original. Every change to your goals waits for you, unless your own acts prove it done.'
@@ -2106,7 +2202,7 @@ async function connect($: Api, c: Ctx, feed: string, again = false) {
   // another session is reading it at this moment, and it takes no change until that is done: its turn is waited for
   for (let i = 0; i < 8 && !r.ok && HELD_NOW.test(r.error); i++) { await setFeed($, at, feed, { note: 'Another session is reading it. Waiting for it to finish.' }); await $.clock.sleep(15_000); r = await ask() }
   running.delete(k)
-  if (r.ok) await set($, { addLeft: null })
+  if (r.ok) await update($, app, x => x.addLeft?.feed === feed ? { ...x, addLeft: null } : x)
   if (!r.ok && !/already connected/i.test(r.error)) { await syncFailed($, { at, feed, step: 'connect', error: r.error, tries: 1 }); return notHome($, first, r.error) }
   if (!keep) await hwai($, ['feed:goals', feed, ['ask', 'settle', 'edit'][i]!])
   // it reads, but writing through it could not be set up (Signal's link to the phone)
@@ -2786,7 +2882,7 @@ async function keepNext($: Api, sid: string, goals: GoalInfo[], v: { picks?: Hel
 // a tab whose N NEW is closed, in propsOpen
 const shutKey = (tab: string, alias: string) => `shut:${tab}:${alias}`
 // proposals about faces and teams, which wear the app's brown
-const FACE_KIND = new Set<Eyebrow>(['AWAKEN ~ME', 'UPDATE FACE', 'CREATE FACE'])
+const FACE_KIND = new Set<Eyebrow>(['AWAKEN ~ME', '~ME IS AWAKE', 'UPDATE FACE', 'CREATE FACE'])
 // CLEAR on a step takes it off Home, never out of its goal
 const clearKey = (sid: string, key: string) => `${sid} ${key}`
 const CLEARED = 'home.cleared'
@@ -2886,6 +2982,9 @@ export async function loadSources($: Api, c: Ctx) {
     }
   })
   await set($, { sources })
+  // its first texts are in: ~me is awake
+  const a = await read($, app)
+  if (a.woke === 'waking' && !a.openFace && sources.some(x => x.status === 'compiled') && !sources.some(x => hasBegun(x) && x.status !== 'compiled')) await keepWoke($, 'awake')
 }
 // one source text opened: a thread as a transcript ("Name: line", the face's own lines under its speaker's
 // name), a document as its text. Saving sends the transcript back whole (face:thread:replace) or the text
@@ -2938,15 +3037,16 @@ export const toAwaken = (a: App): Source[] | null => {
   const kept = a.openFace && a.openFace !== 'me' ? [] : a.sources.filter(x => !x.style)
   return (kept.length || isFree(a)) && kept.every(x => x.status === 'not_compiled' && !x.answered) ? kept : null
 }
-async function awaken($: Api, c: Ctx) {
-  await update($, app, x => ({ ...x, sources: x.sources.map(z => z.style ? z : { ...z, answered: 'compile' as const, status: 'queued' }) }))
+async function awaken($: Api, c: Ctx, only: ReadonlySet<string>) {
+  await update($, app, x => ({ ...x, sources: x.sources.map(z => z.style || !only.has(z.id) ? z : { ...z, answered: 'compile' as const, status: 'queued' }) }))
   // a few at a time: a first sync can keep hundreds
   const todo = [...(await read($, app)).sources.filter(x => x.answered === 'compile' && x.status === 'queued')]
   let why = ''
   await Promise.all(Array.from({ length: 4 }, async () => {
     for (let x = todo.shift(); x && !why; x = todo.shift()) { const r = await hwai($, [`face:${x.type === 'thread' ? 'thread' : 'doc'}:make`, x.id], 600_000); if (!r.ok) why = r.error }
   }))
-  if (why) await update($, app, x => ({ ...x, error: `I could not compile ~me: ${why}`, sources: x.sources.map(z => z.status === 'queued' ? { ...z, answered: null, status: 'not_compiled' } : z) }))
+  if (why) await keepWoke($, null)
+  if (why) await update($, app, x => ({ ...x, error: `I could not wake ~me: ${why}`, sources: x.sources.map(z => z.status === 'queued' ? { ...z, answered: null, status: 'not_compiled' } : z) }))
   await loadSources($, c)
 }
 async function remove($: Api, c: Ctx, s: Source) {
@@ -3070,12 +3170,15 @@ async function readHome($: Api, c: Ctx) {
   if (!(await read($, app)).openFace) {
     void loadFeeds($, c)   // the feeds line on HOME is ~me's
     if ((await read($, app)).awakenNo === undefined) await set($, { awakenNo: !!(await $.store.get(AWAKEN)) })
-    if (!(await read($, app)).awakenNo) void loadSources($, c)
+    if ((await read($, app)).woke === undefined) await set($, { woke: ((await $.store.get(WOKE())) as App['woke'] | undefined) ?? null })
+    const now = await read($, app)
+    if (!now.awakenNo || now.awake || now.woke === 'waking') void loadSources($, c)
   }
   void loadTeams($, c, faces)
   // only a whole read says what is new: a face that failed to load would come back as news
   // what waits on the person comes from the inbox, one call; it says on its own what is new
   void whole
+  await holdStep($, c)
   await loadInbox($)
 }
 
@@ -3985,7 +4088,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const a: App = onlyHome(a1) ? { ...a1, ...SHUT } : a1
   LEAVE = a.editing || a.asking ? async () => { await set($, { editing: null, asking: null }) } : null
   // the width the sections draw at: a face board narrows it while it draws inside itself
-  let C = Math.min(cols, 110)
+  // bringing ~me to life takes the whole pane
+  const waking = a.film ? null : wakingNow(a)
+  let C = waking ? cols : Math.min(cols, 110)
   const NW = Math.min(NOTE_W, C - 2)
   const go = (page: App['page'], f: Partial<App> = {}) => async () => {
     await set($, { page, error: null, selected: null, ...f })
@@ -4075,16 +4180,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     out.push([], ...panel(C, 'content', [[], ...ptext(voice(say), inner - 2, u.error ? K.alert : K.text).map(r => [...sp(1), ...r]), ...notes, ...(btns.length ? [[], pbtns([], btns, inner)] : [])],
       K.line, g(' UPDATE ', K.bright, true), close))
   }
-  // paid for the first time: what the plan opens, and the agent that sets it up. Until CHAT or the ✕ is pressed
-  if (a.welcome && !isNew(a) && atHome && homeView(a) === 'home' && !only) {
-    const inner = panelW(C, 'screen') - 2
-    const bs = [...btn('welcome-chat', `${AGENT} Agent`, false, async () => { if (await askSetup($)) await welcomed($) }, 'Chat', false, K.ink, K.wait), ...sp(1), ...xBtn('welcome-close', () => welcomed($))]
-    out.push([], ...panel(C, 'screen', [pbtns(g(' WELCOME!', K.wait, true), bs, inner), [],
-      ...ptext(voice("Your plan opens many new features, built on Headwaters' causal tools for AI."), inner - 2, K.bright).map((r): Row => [...sp(1), ...r]),
-      ...ptext('Tap AGENT: it shows you what they do, and sets them up with you.', inner - 2, K.text).map((r): Row => [...sp(1), ...r])], K.wait))
-  }
   // the repository this session is in, offered to a goal once
-  if (a.repo) {
+  if (a.repo && !waking) {
     const inner = panelW(C, 'content') - 2
     const say = `This session is in ${a.repo.slug.split('/').slice(1).join('/')}. Shall I add it as a feed? What happens in its issues and pull requests then reaches your goals.`
     out.push([], ...panel(C, 'content', [[], ...ptext(voice(say), inner - 2, K.text).map(r => [...sp(1), ...r]), [],
@@ -4119,7 +4216,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const err = () => { if (errInBox) return; for (const r of errRows(C - 8)) out.push([...sp(3), ...r]) }
 
   // TRUST, a line each: ✓ on the one chosen (●, ◐ and ○ say how much trust), what it lets agents do beside it
-  const trustLines = (key: string, now: string, kind: 'send' | 'files' | 'read' | 'face' | 'other-face', inner: number, pick: (t: string) => unknown, short = false): Row[] =>
+  const trustLines = (key: string, now: string, kind: 'send' | 'files' | 'read' | 'face' | 'other-face' | 'waking', inner: number, pick: (t: string) => unknown, short = false): Row[] =>
     TRUST.flatMap(t => {
       const lead = `${t === now ? '✓' : ' '} ${TRUST_MARK[t]} ${`${TRUST_WORD[t]}:`.padEnd(8)}`
       const hint = trustHint(t, kind), room = inner - 3 - lead.length
@@ -4758,7 +4855,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const awakening: Entry | null = sid && !a.awakenNo && toAwaken(a) ? { id: 'own:awaken', eyebrow: 'AWAKEN ~ME', line: 'Give AI your taste and judgment', paid: free } : null
     const hold: Hold = { goals: me.goals, changes: changesFor(a, sid), steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
       working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), later: free && !!sid && !!a.metMe?.includes(sid), open: AT_BOTTOM.id, openPaid: AT_BOTTOM.paid,
-      own: awakening && (a.begun?.includes(sid!) || AT_BOTTOM.id === awakening.id) ? [awakening] : [] }, all = hopper(hold)
+      own: a.woke === 'awake' && !free ? [{ id: 'own:awake', eyebrow: '~ME IS AWAKE' as const, line: '~me is awake', paid: false }] : awakening && (a.begun?.includes(sid!) || AT_BOTTOM.id === awakening.id) ? [awakening] : [] }, all = hopper(hold)
     const e = all[0]
     // the first goals show once the agent is done with them, not while it still words them
     // while they are looked for, The third I grows. The moment they are there it turns into the clouds and they take the
@@ -4840,7 +4937,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     if (n1) AT_BOTTOM.paid = n1.paid
     const note = homeNote({ e: n1, paid: n1?.paid, live: live.length, found: firsts.length ? me.goals.length + (a.rejected ?? 0) : toSee, left: firsts.length, rejected: a.rejected ?? 0, failed: on.find(f => f.status === 'error' || f.failed)?.title ?? null,
       reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, mapping: FLIGHT?.goal === true || BUILDS.length > 0, looking: seeking(a), begun, finished: a.finished,
-      compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
+      compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), waking: a.woke === 'waking', texts: a.sources.filter(x => x.status === 'compiled').length, working: workingOf(a, sid) })
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(voice(note), C) : []
     const box1 = firsts.length ? proposalBox(firsts[0]!.goal!, C - 2, '', false, nth) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
     // an answer that was not saved is said under the box, unless the box says so itself
@@ -4888,7 +4985,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // pressed while the first goals wait
     const early = free && awakening && !held && me.goals.length > 0 && !all.some(x => x.id === awakening.id) ? [awakening] : []
     const waits = show ? [] : [...all.filter(x => !x.help), ...early], blooms = holds || !n1 || n1.help ? [] : [n1]
-    const plants = waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, ...(x.eyebrow === 'AWAKEN ~ME' ? { mid: true as const } : {}), color: l.line === K.face ? K.bloom : l.line === K.line ? K.text : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } })
+    const plants = waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, ...(x.eyebrow === 'AWAKEN ~ME' || x.eyebrow === '~ME IS AWAKE' ? { mid: true as const } : {}), color: l.line === K.face ? K.bloom : l.line === K.line ? K.text : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } })
+    // while ~me wakes its flower stands there, shut
+    if (a.woke === 'waking' && !free && !show) plants.push({ id: 'own:awake', mid: true, color: K.bloom, mark: '♥' })
     tend(sid ?? '', plants, new Set(blooms.map(x => x.id)), C, now)
     // a press brings its proposal into the box; with the first goals every one of them is there already
     // pressed again, what was in the box before comes back (or, answered since, what is first in the hopper)
@@ -5185,10 +5284,18 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...ptext('MADE FROM', inner, K.dim, true),
       ...ptext(!texts.length ? 'Your own words, in the feeds and files you connect. Never what others wrote to you.' : `${texts.length.toLocaleString('en-US')} text${texts.length === 1 ? '' : 's'} from your feeds${tok ? `, ${tok.toLocaleString('en-US')} tokens` : ''}. Only your own words, never what others wrote to you.`, inner, K.text)], w, K.face)
   }
-  const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
+  const awakenBtn = (): Row => btn('awaken-go', 'Awaken ~me', false, () => openAwake($, c), 'Awaken ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' AWAKEN ~ME ' }))
+  // its first texts are in
+  const awakeBox = (w: number): Row[] => {
+    const inner = w - 2, live = ['some', 'full'].includes(meOf(a)?.trust ?? ''), seen = () => keepWoke($, 'met')
+    return box([pbtns(named('~ME IS AWAKE', K.bloom, 'awake-seen', seen), btn('awake-meet', 'Meet ~me', false, async () => { await seen(); await openFaceAt($, c, 'me') }, 'Meet ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' MEET ~ME ' })), inner), [],
+      ...ptext(live ? 'IT KNOWS A LITTLE, AND LEARNS EVERY NIGHT' : 'IT KNOWS A LITTLE', inner, K.bright, true), [],
+      ...ptext(voice(live ? 'Tonight I test it for the first time. FIDELITY on its page shows how well it chooses for you.' : 'Turn on LIVE on its page, and I test it and teach it every night. FIDELITY there shows how well it chooses for you.'), inner, K.text)], w, K.face)
+  }
   // the entry at the bottom of Home, whole: what it is, what it says, and the buttons that answer it
   const entryBox = (e: Entry, w: number): Row[] => {
     if (e.id === 'own:awaken') return awakenBox(w)
+    if (e.id === 'own:awake') return awakeBox(w)
     if (e.goal) return proposalBox(e.goal, w, '', false)
     if (e.change) return changeBox(e.change, w)
     const { line, ink } = lookOf(e.eyebrow, e.change), inner = w - 2, h = e.help!, wt = waitAt(h.key)
@@ -5251,9 +5358,19 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // ADD FEED on GitHub: the repositories to pick from, then the one picked with its goal, its trust and CONNECT
   // set-up's own boxes keep their inset; on Home these reach the same edges as every other box
   const addSize: PanelSize = setupDone ? 'screen' : 'content'
+  // the same pages serve the way in and ~me's steps: no box, and the words in the open
+  const calm = !setupDone || !!waking, addIn = waking ? C - 6 : panelW(C, addSize) - 2
+  // help with the step they are on: Agent knows which it is
+  const wakeAid: Row = waking ? [...muted('wake-agent', `${AGENT} Agent`, async () => {
+    const f = await fillChat($, { text: `I'm bringing my ~me face to life in 3rdI and I'm at step ${numberOf(waking.step)} of 5: ${WAKE_ASK[waking.step]}. Help me with it.`, act: 'setup' })
+    if (!f.isFilled) $.ui.toast(voice('I could not reach the chat box'))
+  }), ...sp(2)] : []
+  /** one step's words: what I ask, and what to choose from right under it */
+  const wakeBox = (title: string, rows: Row[], ask: string): Row[] => [right([...sp(4), ...g(title, K.white, true)], [...g(`${numberOf(waking!.step)} of 5`, K.dark), ...sp(4)], C),
+    ...wrap(ask, Math.min(100, C - 10)).map((l): Row => [...sp(4), ...g(l, K.text)]), ...rows.map((r): Row => [...sp(3), ...r])]
   // on the way in there is no box: what is chosen from hangs at the top of the pane like a cloud, and it rains from it
   const COMFORT = 'Your comfort level matters to me.'
-  const chooseBox = (title: string, rows: Row[], shut?: Row, ask = "Please choose one connection and we'll get started together."): Row[] => setupDone ? panel(C, addSize, rows, K.line, g(` ${title} `, K.bright, true), shut)
+  const chooseBox = (title: string, rows: Row[], shut?: Row, ask = "Please choose one connection and we'll get started together."): Row[] => waking ? wakeBox(title, rows, ask) : setupDone ? panel(C, addSize, rows, K.line, g(` ${title} `, K.bright, true), shut)
     : [[], ...[g(title, K.white, true), ...wrap(ask, panelW(C, addSize) - 3).map(l => g(l, K.text))].map((r): Row => [...sp(panelIn(addSize) + 2), ...r]), [], ...rows.map((r): Row => [...sp(panelIn(addSize) + 1), ...r])]
   // a feed's page: its name, what it says, what there is to choose, and BACK and CONNECT under it all, always in the window.
   // Where they would be cut, what explains goes first: the feed's text, then the permissions' second lines, then the rest
@@ -5272,14 +5389,14 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   }
   const githubBox = (gh: NonNullable<App['github']>, under: number): Row[] => {
     const GH_SAYS = 'Please choose the goal it is for, and what Agent may do. Then connect.'
-    const inner = panelW(C, addSize) - 2, rows: Row[] = [[]], REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
+    const inner = addIn, rows: Row[] = [[]], REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
     if (gh.pick) {
       const back = () => a.busy ? Promise.resolve() : openGithub($)
       rows.splice(0, 1, ...feedPage({ name: [...sp(1), ...g(clip(gh.pick, inner - 20), K.dark, true), ...g('   local', K.dark)],
         about: ptext('Its issues and pull requests, read with your GitHub sign-in. Never written to, and never used to learn how you write.', inner, K.dark),
         list: { id: 'goals-new-github', head: [...sp(1), ...g('FOR THE GOAL', K.dark)], note: [], groups: w => goalGroups('new-github', gh.goal ?? null, w, x => setGithub($, { goal: x })) }, listFirst: true,
         perms: short => trustLines('new-github', a.addTrust ?? 'some', 'read', inner, async t => { await set($, { addTrust: t }) }, short),
-        bs: a.busy ? g(`◷ ${a.busy}`, K.dim) : [...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))] }, inner, tallOf(chooseBox(COMFORT, [], undefined, GH_SAYS))))
+        bs: a.busy ? g(`◷ ${a.busy}`, K.dim) : [...wakeAid, ...muted('repo-back', 'Back', back), ...sp(2), ...btn('repo-connect', 'Connect', true, () => useRepo($, c))] }, inner, tallOf(chooseBox(COMFORT, [], undefined, GH_SAYS))))
     } else {
       const q = (a.addFilter ?? '').trim(), on = new Set(a.feeds.filter(f => f.status !== 'new').map(f => f.feed.toLowerCase()))
       const found = (gh.repos ?? []).filter(r => !on.has(`github:${r.repo}`.toLowerCase()) && r.repo.toLowerCase().includes(q.toLowerCase()))
@@ -5296,15 +5413,15 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       if (gh.repos && !gh.error && !found.length && !typed) rows.push([...sp(2), ...g('None match.', K.dark)])
       rows.push(...list.foot(list.here.length))
       // back to every feed there is
-      rows.push([], pbtns([], muted('repos-back', 'Back', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFilter: '', addTrust: null }) }), inner), [])
+      rows.push([], pbtns([], [...wakeAid, ...muted('repos-back', 'Back', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFilter: '', addTrust: null }) })], inner), [])
     }
-    return chooseBox(setupDone ? 'ADD GITHUB ISSUES' : gh.pick ? COMFORT : 'Help me get to know you', rows, !setupDone ? undefined : xBtn('repo-close', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFeed: false, addFilter: '', addTrust: null }) }), gh.pick ? GH_SAYS : 'Please choose one repository to start with.')
+    return chooseBox(!calm ? 'ADD GITHUB ISSUES' : gh.pick ? COMFORT : waking ? SYNC : 'Help me get to know you', rows, calm ? undefined : xBtn('repo-close', async () => { await setGithub($, { open: false, pick: null }); await set($, { addFeed: false, addFilter: '', addTrust: null }) }), gh.pick ? GH_SAYS : waking ? 'Please choose a repository. You can add more after it.' : 'Please choose one repository to start with.')
   }
   // choosing a feed, the same on the way in, over Home's map and on a face's FEEDS: every feed there is, each with
   // what to press; then, for the one chosen, how far agents may go with it
   const chooser = (under = 2): Row[] => {
     if (a.github?.open) return githubBox(a.github, under)
-    const w = panelW(C, addSize), inner = w - 2, first = !setupDone, title = first ? 'Help me get to know you' : 'ADD FEED'
+    const inner = addIn, first = calm, title = waking ? SYNC : first ? 'Help me get to know you' : 'ADD FEED'
     const shut = first ? undefined : xBtn('add-close', async () => { await set($, { addFeed: false, addFilter: '', addPick: null, addTrust: null }) })
     const con = (a.connectors ?? []).find(x => `connector:${x.server}` === a.addPick), own = con ? undefined : a.feeds.find(f => f.feed === a.addPick)
     const need = feedNeeds(a), whose = `   ${con ? 'claude managed' : 'local'}`
@@ -5335,9 +5452,10 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         ...(own?.blurb ? ptext(whole(own.blurb), inner, K.dark) : []),
         ...(ours ? ptext(`Takes the place of your ${ours.title} feed, and goes on from where it had read to.`, inner, K.dim) : [[], ...ptext(readsWhat(id), inner, K.dark)])],
         perms: short => trustLines(`new-${id}`, a.addTrust ?? 'some', kind, inner, async t => { await set($, { addTrust: t }) }, short),
-        bs: [...muted('feed-back', 'Back', back), ...sp(2), ...(none ? offBtn('Connect') : btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id)))] }, inner, tallOf(chooseBox(named, [], shut, says))), shut, says)
+        bs: [...wakeAid, ...muted('feed-back', 'Back', back), ...sp(2), ...(none ? offBtn('Connect') : btn('feed-connect', 'Connect', true, () => con ? useConnector($, c, con.server) : connect($, c, id)))] }, inner, tallOf(chooseBox(named, [], shut, says))), shut, says)
     }
     const q = (a.addFilter ?? '').trim().toLowerCase(), hit = (t: string) => !q || t.toLowerCase().includes(q)
+    if (waking) return wakeFeeds(q)
     // a row: the name, which is the button, and what it reads; one connected has a ✓ and nothing to press
     // the two lists stand side by side in any window: one under the other, the second was on pages nobody opened
     const cw = (inner - 2) >> 1
@@ -5369,6 +5487,109 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const heads = Array.from({ length: hh }, (_, y) => beside2(cols[0]!.h[y] ?? [], cols[1]!.h[y] ?? []))
     const room = roomFor(boxOf(heads), under), list = pagedIn('feeds', Array.from({ length: n }, (_, y) => beside2(cols[0]!.l[y] ?? [], cols[1]!.l[y] ?? [])), room, inner)
     return boxOf([...heads, ...still([...list.here, ...list.foot(list.here.length)], asPaged(Math.max(...all), room))])
+  }
+  // ---- bringing ~me to life: what each step asks, right over its buttons, and ~me's flower above it
+  /** a step's rows: what there is to choose, then its buttons on the last line but one */
+  const wakeEnd = (bs: Row, left: Row = []): Row[] => width(left) && width(left) + 4 + width(bs) + 2 > addIn ? [[], [...sp(1), ...left], [], pbtns([], bs, addIn), []] : [[], pbtns(width(left) ? [...sp(1), ...left] : [], bs, addIn), []]
+  const stepBack = (s: Step): Row => muted('wake-back', 'Back', () => a.busy ? undefined : toStep($, c, before(s) ?? s))
+  const stepOn = (on: () => unknown): Row => a.busy ? g(`◷ ${a.busy}`, K.dim) : btn('wake-next', 'Next', true, on)
+  const later: Row = muted('wake-later', 'Later', () => leaveAwake($))
+  // every feed and plugin there is, over the whole width
+  const wakeFeeds = (q: string): Row[] => {
+    type One = { key: string; name: string; on: boolean; pick: () => unknown }
+    const hit = (t: string) => !q || t.toLowerCase().includes(q), use = (id: string) => () => set($, { addPick: id, addTrust: 'some' })
+    const gh = a.github
+    const local: One[] = [...a.feeds.filter(f => !['files', 'sessions'].includes(f.feed) && !/^(github|connector):/.test(f.feed)).map(f => ({ key: `use-${f.feed}`, name: f.title, on: isRead(f), pick: use(f.feed) })),
+      ...(gh ? [{ key: 'pick-github', name: 'GitHub Issues', on: a.feeds.some(f => f.feed.startsWith('github:') && isRead(f)), pick: () => gh.problem ? use('github')() : openGithub($) }] : [])]
+    const theirs: One[] = (a.connectors ?? []).map(x => ({ key: `use-connector:${x.server}`, name: x.name, on: a.feeds.some(f => f.feed === `connector:${x.server}` && isRead(f)), pick: use(`connector:${x.server}`) }))
+    const wideOf = (xs: One[], none: string, most: number) => Math.min(most, Math.max(len(none), ...xs.map(x => len(x.name))) + 2)
+    const NO = [!a.feedsLoaded ? 'Looking for feeds…' : 'None match.', q ? 'None match.' : 'None in this session yet.']
+    // GitHub can be pressed again for another repository; any other one connected has nothing to press
+    const cell = (x: One, w: number): Row => { const t = clip(x.name.toUpperCase(), w - 2); return pad([...g(x.on ? '✓ ' : '  ', K.white), ...(x.on && x.key !== 'pick-github' ? g(t, K.white, true) : [{ t, fg: x.on ? K.white : K.dim, b: true, k: x.key, name: x.name, on: x.pick }])], w) }
+    const wide = addIn - 2, lw = wideOf(local, 'Custom local feeds', 24), tw = wideOf(theirs, 'x', 28)
+    // it keeps the shape it has with nothing searched, so the field stays where it is
+    const { a: edge, b, gap, cols, high } = spread(wide, { n: Math.max(1, local.length), w: lw }, { n: Math.max(1, theirs.length), w: tw }, Math.max(5, Math.min(14, paneRows - 20)))
+    // a single short name still leaves its heading room
+    const at = Math.min(edge, wide - len('Claude managed plugins'))
+    const mine = local.filter(x => hit(x.name)), all = theirs.filter(x => hit(x.name)), { here, pager } = paged('feeds', all, () => 1, cols * high, addIn - 2)
+    const rows = Array.from({ length: high }, (_, y): Row => [...sp(1), ...pad(mine[y] ? cell(mine[y]!, lw) : !mine.length && !y ? g(`  ${NO[0]}`, K.dark) : [], at),
+      ...(!all.length && !y ? g(`  ${NO[1]}`, K.dark) : Array.from({ length: cols }, (_, x) => here[x * high + y]).flatMap((o, x): Row => o ? [...cell(o, b), ...(x < cols - 1 ? sp(gap) : [])] : []))])
+    const foot = theirs.length > cols * high ? all.length > cols * high ? pager('end').map((l): Row => l.length ? [...sp(1), ...l] : l) : [[], []] as Row[] : []
+    const bs: Row = [...wakeAid, ...stepBack('feeds'), ...sp(2), ...stepOn(() => toStep($, c, 'learn'))]
+    return wakeBox(SYNC, [[], [...sp(1), ...pad(g('Custom local feeds', K.dark), at), ...g('Claude managed plugins', K.dark)], ...rows, ...foot, [],
+      [...sp(1), ...g('⌕ ', K.dim), { t: '', input: { key: 'add-filter', value: a.addFilter ?? '', hint: 'Search feeds, connectors and plugins', w: Math.max(20, addIn - 2 - width(bs) - 4),
+        change: async (v: string) => { await set($, { addFilter: v, pages: { ...a.pages, feeds: 0 } }) }, submit: () => undefined } }],
+      ...wakeEnd(bs, [...muted('browse-connectors', 'Browse claude.ai', () => openUrl($, 'https://claude.ai/settings/connectors')), ...sp(2), ...muted('browse-plugins', 'Browse plugins', async () => { await $.command.run({ command: 'plugin' }) })])],
+      'Your feeds change all day. I learn from them as they do, and Agent can write back when you allow it. Connect all the ones you use.')
+  }
+  const wakeLearn = (): Row[] => {
+    if (a.folderPick && a.trustPick === 'folder') {
+      const back = () => set($, { folderPick: null, trustPick: null, addTrust: null })
+      return wakeBox(COMFORT, [[], [...sp(1), ...g(folderName(a.folderPick), K.dark, true), ...g('   local', K.dark)], [], ...ptext('I read what is in it, then what changes.', addIn, K.dark), [], [...sp(1), ...g('PERMISSIONS', K.dark)],
+        ...trustLines('new-folder', a.addTrust ?? 'none', 'files', addIn, t => set($, { addTrust: t })),
+        ...wakeEnd([...wakeAid, ...muted('unfolder', 'Back', back), ...sp(2), ...btn('connect-folder', 'Connect', true, () => connectFolder($, c))])], 'Please choose what Agent may do. Then connect.')
+    }
+    const xs = agentsOf(a), sess = a.feeds.find(f => f.feed === 'sessions'), w = Math.max(0, ...xs.map(x => len(x.name))) + 6
+    const flip = (x: typeof xs[number]) => () => sess && isRead(sess) ? sess.accounts?.length ? setAccount($, c, sess, x.id, !x.on) : undefined
+      : update($, app, z => ({ ...z, awake: { ...(z.awake ?? waking!), off: x.on ? [...(z.awake?.off ?? []), x.id] : (z.awake?.off ?? []).filter(y => y !== x.id) } }))
+    // two high, in as many columns as fit; higher only when those are full
+    const high = Math.max(Math.min(2, xs.length), Math.ceil(xs.length / Math.max(1, Math.floor((addIn - 2) / Math.max(1, w)))))
+    const agents = Array.from({ length: high }, (_, y): Row => [...sp(1), ...xs.filter((_, i) => i % high === y).flatMap((x): Row => pad([{ t: `${x.on ? '✓' : ' '} ${x.name.toUpperCase()}`, fg: x.on ? K.white : K.dim, b: true, k: `agent-${x.id}`, name: x.name, on: flip(x) }], w))])
+    const chips: Row = foldersOf(a).flatMap(p => [...muted(`folder-off-${p}`, `${folderName(p)} ✕`, () => removeFolder($, c, p)).map(x => ({ ...x, t: ` ${folderName(p)} ✕ `, name: `Stop reading ${folderName(p)}` })), ...sp(2)])
+    const add: Row = a.fileBusy ? g(a.fileBusy, K.dim) : muted('add-folder', '+ Folder', () => addFolder($, c)), says = 'Personal, work, play. Share things that give context for you.'
+    const own: Row = [...sp(3), ...chips, ...add], fits = width(own) + 2 + len(says) < addIn
+    return wakeBox('I can learn from you each night.', [[], [...sp(1), ...g('AGENT SESSIONS', K.dark)], ...(xs.length ? agents : ptext(a.feedsLoaded ? 'None found on this computer yet.' : 'Looking for agents on this computer…', addIn, K.dark)), [],
+      [...sp(1), ...g('YOUR OWN CONTENT', K.dark)], ...(width(own) < addIn ? [fits ? [...own, ...sp(2), ...g(says, K.dark)] : own] : flow([...chips.length ? foldersOf(a).map((_, i) => chips.slice(i * 2, i * 2 + 2)) : [], add], addIn - 4, 1).map((r): Row => [...sp(2), ...r])), ...(fits ? [] : ptext(says, addIn, K.dark)),
+      ...wakeEnd([...wakeAid, ...stepBack('learn'), ...sp(2), ...stepOn(async () => { await readAgents($, c); await toStep($, c, 'live') })])],
+      'Your agent sessions and files teach me too, at a slower pace than your feeds. The more you enable, the more aspects of you I will be able to discover.')
+  }
+  const liveNow = () => { const t = meOf(a)?.trust; return waking?.trust ?? (t === 'some' || t === 'full' ? t : 'some') }
+  const wakeStep = (step: Step): Row[] => {
+    if (step === 'feeds') return chooser()
+    if (step === 'learn') return wakeLearn()
+    const text = (k: string, value: string, lead: string, hint: string, max: number, on: () => Promise<unknown>): Row =>
+      [...sp(1), ...g(lead, K.white, true), ...field(k, value, Math.min(max + 2, addIn - 3 - len(lead)), async v => { DRAFT.set(k, v); await on(); return true }, hint, false, 1, max)]
+    if (step === 'purpose') {
+      const had = purposeOf(a)?.key.replace(/^I am /, '') ?? '', on = async () => {
+        const t = DRAFT.get('wake-purpose') ?? had
+        if (t.trim() && !await savePurpose($, c, t)) return
+        DRAFT.delete('wake-purpose'); await toStep($, c, t.trim() || had ? 'feeds' : 'slogan')
+      }
+      return wakeBox('What is your purpose?', [[], [...sp(1), ...g('PURPOSE', K.dark)], text('wake-purpose', had, 'I am ', 'a baker whose town eats well', 113, on), [], ...ptext("Say it as if it's already true. Your other goals will be nested under it.", addIn, K.dark),
+        ...wakeEnd([...wakeAid, ...later, ...sp(2), ...stepOn(on)])], "If you know, write it below. Otherwise tap NEXT, and I'll help you find it little by little, as I learn more about you.")
+    }
+    if (step === 'slogan') {
+      const had = meOf(a)?.specialty ?? '', now = DRAFT.get('wake-slogan') ?? had, on = async () => {
+        if (!await saveSlogan($, c, DRAFT.get('wake-slogan') ?? had)) return
+        DRAFT.delete('wake-slogan'); await toStep($, c, 'feeds')
+      }
+      const f = text('wake-slogan', had, '', 'Baker, teacher, early riser', 80, on), n = `  ${len(now)}/80`
+      return wakeBox('Give ~me a slogan.', [[], [...sp(1), ...g('SLOGAN', K.dark), ...g(n, K.dark)], f, [], ...ptext('Up to 80 characters. You can change it any time.', addIn, K.dark), ...wakeEnd([...wakeAid, ...stepBack('slogan'), ...sp(2), ...stepOn(on)])],
+        'A few words on what you do or care about. People and agents see it beside your name.')
+    }
+    const live = liveNow()
+    if (step === 'live') return wakeBox('I can keep ~me alive for you.', [[], [...sp(1), ...g('LIVE', K.dark)], ...trustLines('wake', live, 'waking', addIn, t => update($, app, z => ({ ...z, awake: { ...(z.awake ?? waking!), trust: t } }))),
+      ...wakeEnd([...wakeAid, ...stepBack('live'), ...sp(2), ...stepOn(async () => { if (meOf(a)?.trust !== live) await setFaceTrust($, 'me', live); if (!(await read($, app)).error) await toStep($, c, 'wake') })])],
+      "If you select EDIT or AUTO below, I'll update ~me nightly, based on everything I've learned about you.")
+    // the last one: what it starts from, and what that costs, before anything is pressed
+    const means = waking?.means ?? null, wait = toAwaken(a) ?? [], { take, tokens: tok } = firstTexts(wait, means), busy = a.feeds.filter(f => f.status === 'running').length, more = wait.length - take.length
+    const first: Row[] = take.length ? [[...sp(1), ...g(`${take.length.toLocaleString('en-US')} text${take.length === 1 ? '' : 's'}, ${tokens(tok)} tokens`, K.text), ...g(means ? `  ${costOf(tok, means)}` : '  Looking up what they cost…', K.dark)],
+      ...(more ? ptext(`${more.toLocaleString('en-US')} more wait on its page: this uses up to half of what you have.`, addIn, K.dark) : [])]
+      : ptext(wait.length ? `The texts that wait cost more than ${means && 'per' in means ? 'your credits cover' : 'your plan has left this month'}. Your account page has more.` : busy ? "I'm still reading. What you wrote shows up here in a few minutes." : 'Nothing yet. Go BACK and connect a feed, or add a folder of your own writing.', addIn, K.dark)
+    const go: Row = take.length && means ? btn('wake-go', 'Wake ~me', false, () => wakeMe($, c), 'Wake ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' WAKE ~ME ' })) : offBtn('Wake ~me')
+    return wakeBox("I'm ready to wake ~me.", [[], [...sp(1), ...g('FIRST TEXTS', K.dark)], ...first, ...(take.length && busy ? ptext("I'm still reading your feeds, so more may come.", addIn, K.dark) : []), [], [...sp(1), ...g('FIDELITY', K.dark)], ...ptext('How often ~me chooses what you would. You find it on its page.', addIn, K.dark),
+      ...wakeEnd([...wakeAid, ...(take.length ? [] : [...later, ...sp(2)]), ...stepBack('wake'), ...sp(2), ...go])],
+      live === 'none' ? 'It starts out knowing a little. It stays as it is until you compile more, or turn on LIVE.' : 'It starts out knowing a little, and gets better as you use it. Each night I learn from your day, and test whether ~me would choose what you chose.')
+  }
+  const wakePage = (): Row[] => {
+    const { step } = waking!, rows = wakeStep(step), said = errRows(C - 10).map((r): Row => [...sp(4), ...r])
+    if (said.length) rows.splice(-2, 0, ...said, [])
+    // the flower has what is left above the words. Its ground begins on the same row on every step, until they need the room
+    const h = paneRows - tallOf(out) - tallOf(rows) - 1, things = inSync(a).length + (step === 'purpose' || step === 'slogan' ? 0 : agentsOf(a).filter(x => x.on && (step !== 'feeds' || a.feeds.some(f => f.feed === 'sessions' && isRead(f)))).length + foldersOf(a).length)
+    if (h >= 6) out.push([{ t: '', raster: alive(flowerOf(step, step === 'purpose' || step === 'slogan' ? 0 : things, liveNow()), { w: C, h, edge: Math.round(paneRows * 0.52) - 1 }) }], [])
+    else for (let i = 0; i <= h; i++) out.push([])
+    out.push(...rows)
+    return out
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {
@@ -5450,7 +5671,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     if (!f?.trust) return [sp(1), sp(1)]
     const n = Math.min(100, f.tests ?? 0), known = typeof f.fidelity === 'number'
     // the i sits by its label as the ✎ does by Name; the score itself is in the box it opens
-    return [[...g('Fidelity', K.dim), ...link('fidelity-info', ' i', K.dark, () => openBox('fidelity')).map(x => ({ ...x, name: 'What fidelity is' }))],
+    return [[...g('Fidelity', K.dim), ...link('fidelity-info', ' i', K.dark, () => openBox('fidelity')).map(x => ({ ...x, name: 'What fidelity is' })), ...(!known && n && w >= 23 ? g(`${n} of 100`.padStart(w - 10), K.dim) : [])],
       known || n ? progress(w, (known ? f.fidelity! : n) / 100, false) : g('NOT SCORED', K.text)]
   }
   // the purpose of a face's state, whose words are its speciality (followPurpose writes it)
@@ -6395,6 +6616,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
         a.upd!.busy ? g(a.upd!.busy, K.dim) : btn('about-update', 'Update', true, () => doUpdate($))] : [[]]), [],
       a.busy ? g(` ${a.busy} `, K.dim) : order.every(k => a.about[k].trim()) ? btn('about-continue', '  Next  ', false, next, 'Next', false, K.ink, K.wait) : offBtn('  NEXT  ')], cols, paneRows)
   }
+  if (waking) return wakePage()
   // a page whose box sits in the middle, its one line at the foot
   const centered = (box: Row[], words: string) => {
     const said = noteLines(voice(words), C), h = box.reduce((n, x) => n + rowH(x), 0), free2 = paneRows - out.length - h - said.length - 2
@@ -6473,7 +6695,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const plan = sub.plan === 'connect' || sub.plan === 'pro' ? planOf(sub.plan) : undefined, direct = !plan && (sub.plan ?? 'free') === 'free'
     const W = C - 6
     // while some of ~me's set-up is left, the way back into it stands beside LOG OUT
-    const setUp: Row = started(a) && d.setup?.some(x => !x.done) ? [...btn('setup-chat', `${AGENT} Finish set-up`, true, async () => { if (await askSetup($)) await welcomed($) }, 'Finish set-up'), ...sp(2)] : []
+    const setUp: Row = started(a) && setupLeft(d.setup).length ? [...btn('setup-open', 'Finish set-up', true, () => openAwake($, c)), ...sp(2)] : []
     out.push([], right([...sp(3), ...g(`@${who ?? ''}`, K.bright, true), ...sp(3), ...g(a.about.name, K.text)], [...setUp, ...muted('logout', 'Log out', async () => { await set($, { confirmLogout: true }) }), ...sp(3)], C))
     // Log out asks first: 3rdI signs in and out as hwai does, so it signs this computer out of hwai everywhere
     if (a.confirmLogout) {

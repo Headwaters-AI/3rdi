@@ -9,7 +9,7 @@ maps that grow. It is the app for using the Headwaters tools: it signs in, reads
 - Claude Code with mods (2.1.353 or newer: `claude --version`).
 - The Headwaters skill, which 3rdI's agents follow: `/plugin marketplace add Headwaters-AI/skill`, then
   `/plugin install headwaters-ai@headwaters-skill` (3rdI offers to install it when it is missing).
-- Node.js 18 or newer, and the CLI: `npm i -g @headwaters-ai/cli` (0.3.42 or newer: `hwai --version`).
+- Node.js 18 or newer, and the CLI: `npm i -g @headwaters-ai/cli` (0.3.45 or newer: `hwai --version`).
 - For Messages, Notes, Apple Mail and Calendar: Full Disk Access for the terminal app that runs Claude Code
   (System Settings, Privacy & Security, Full Disk Access). Inside tmux or screen, that is the outer terminal app.
   Quit the app and open it again for the access to take effect.
