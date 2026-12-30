@@ -11,7 +11,7 @@ import { BG, blend, clamp, ease, hash, mix, type Frame } from "../grows/scene.ts
 import { FACE, MANY } from "../grows/shapes.ts";
 import { lay, TILES, type Bed } from "../goals/scene.ts";
 import { BEAK, FLOWERS, TOTEM } from "../goals/shapes.ts";
-import { BROWN, fill, GREEN, LILAC, LIME, OPEN, patch, ROSE, SNAKES, stage, turned, VIOLET, WHITE } from "../goals/stage.ts";
+import { colour, EARNED, fill, GREEN, LILAC, LIME, OPEN, patch, patches, ROSE, SNAKES, stage, turned, VIOLET, WHITE, worn } from "../goals/stage.ts";
 import { LOW, PAIR, TRIO } from "./shapes.ts";
 import { SHELLS } from "./solids.ts";
 
@@ -125,12 +125,10 @@ export function draw(now: number, cols: number, rows: number, home: Home): Frame
   const born = ease(t, AT.opens + 0.3, AT.opens + 1.8), breath = 1 + 0.012 * Math.sin(t * 1.7);
   const wide = mix(mix(mix(5.6 * big * mix(0.1, 1, born), large, stepped), small, shrinks) * mix(1, 0.52, pull), Math.min(air * 0.56, w * 0.4), alone) * breath;
   const mx = mid, my = mix(mix(mix(headAt, eye[1], stepped), 12 + air * 0.24, lying), 12 + air * 0.38, alone), tip = mix(1, 0.5, lying);
-  // Each time the light has gone through it, it is finer, and brighter.
+  // Each time the light has gone through it, it has earned more of its colours; what passes its eyes has the same ones.
   const lessons = [AT.light + 1, AT.light + 2.4, AT.light + 3.8, AT.light + 5.2], learnt = lessons.reduce((n, at) => n + ease(t, at, at + 0.5), 0);
-  const shade = (x: number, y: number) => {
-    const n = Math.min(3, Math.floor(learnt)), k = learnt - n, of = (m: number) => blend(patch(BROWN, x, y, 1.6 + 1.1 * m, 0.42 + 0.1 * m), CREAM, 0.045 * m);
-    return blend(k > 0 && hash(Math.round(x * 90), Math.round(y * 90), 76) < k ? of(n + 1) : of(n), DARK, 0.45 * lying * (1 - ease(learnt, 0, 4) * 0.5));
-  };
+  const earned = (learnt * EARNED.length) / lessons.length, at = patches(t, 0.02 * learnt);
+  const shade = (x: number, y: number) => blend(worn(x, y, earned, at), DARK, 0.3 * lying * (1 - learnt / lessons.length));
   // ---- The goals, and who works on them ----
 
   const dy = air * 0.335, dx = Math.min(w * 0.345, dy * 1.9), across = Math.ceil(mid / (dx * 0.52)), tile = Math.max(1, Math.min(dx, dy) * 0.92 / (TILES * 2 + 1)) * 1.16, leaves = ease(t, AT.fan, AT.fan + 1.3);
@@ -189,7 +187,7 @@ export function draw(now: number, cols: number, rows: number, home: Home): Frame
   }
   if (light > 0) {
     // What passes its eyes: from each one, into one, and down into the ground.
-    const runs = ease(t, AT.path, AT.path + 1.5), thick = Math.max(2.4, wide * 0.075), lanes = [0x8c6b5a, 0xb08d7a, 0xd3b7a6, CREAM, 0xc29f8b];
+    const runs = ease(t, AT.path, AT.path + 1.5), thick = Math.max(2.4, wide * 0.075), lanes = EARNED.map((_, n) => colour(n, earned));
     const meets = my + wide * 0.3, sinks = level(mid) + 5 * S, long = sinks - my;
     for (let e = 0; e < 2; e++) {
       const ex = mx + EYES[e].x * wide, ey = my + EYES[e].y * wide * tip;
@@ -198,7 +196,7 @@ export function draw(now: number, cols: number, rows: number, home: Home): Frame
         const k = ease(y, ey, meets), after = clamp((y - meets) / (sinks - meets)), x = mix(ex, mx, k) + w * 0.035 * Math.sin(after * Math.PI * 2) * after * (1 - after) * 4;
         for (let u = -thick - 2; u <= thick + 2; u++) {
           if (Math.abs(u) > thick) { if (y < level(mid) && k < 0.7) G.clear(Math.round(x + u), Math.round(y)); continue; }
-          const lane = Math.min(4, Math.floor(((u + thick) / (2 * thick)) * 5)), pulse = 0.5 + 0.5 * Math.sin(y / (7 * S) - t * 6);
+          const lane = Math.min(lanes.length - 1, Math.floor(((u + thick) / (2 * thick)) * lanes.length)), pulse = 0.5 + 0.5 * Math.sin(y / (7 * S) - t * 6);
           if (hash(Math.round(u), Math.round(y), 78) < light) put(Math.round(x + u), Math.round(y), blend(lanes[lane], WHITE, 0.28 * pulse), 10);
         }
       }

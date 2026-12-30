@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.30.1
+
+- **In LEARN MORE, your ~me earns its colors.** Its mask starts brown and takes on more colors each time light goes through it, the same ones it earns when you wake it.
+
 ## 0.30.0
 
 - **Five steps bring ~me to life.** After you join, I ask for your purpose, your feeds, your agent sessions and folders, and how live ~me should be, then wake it. LATER puts them away; FINISH SET-UP in My Account opens the first one left.
