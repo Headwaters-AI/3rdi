@@ -52,11 +52,13 @@ test('~me is offered to be compiled once an agent has finished something, and fr
   expect(await has({ begun: ['fs_h'], awakenNo: true })).toBe(false)
   expect(toAwaken(at({ sources: [...src, { ...src[0], id: 'd2', status: 'compiled' }] }) as any)).toBe(null)
   // never paid, and no text kept yet: offered all the same, and it says what it would be made from
-  const bare = await see(at({ sources: [], begun: ['fs_h'] })); expect(bare.s.map(x => x.t ?? '').join('')).toContain('Your own words, in the feeds and files you connect.')
+  const bare = await see(at({ sources: [], begun: ['fs_h'] })); expect(bare.s.map(x => x.t ?? '').join('')).toContain('AWAKEN ~ME')
   expect(toAwaken(at({ sources: [], free: false, working: {} }) as any)).toBe(null)
-  const { w, s } = await see(at({ sources: src, begun: ['fs_h'] }))
-  await s.find(x => x.k === 'awaken-go')!.on()
-  expect(w.a.page).toBe('join')
+  // before joining it has one button, and no ✕; an account that pays compiles right there
+  const { s } = await see(at({ sources: src, begun: ['fs_h'] }))
+  expect(s.map(x => x.k).filter(k => /^(awaken|sure|keep)/.test(k ?? ''))).toEqual(['awaken-learn'])
+  const paid = await see(at({ sources: src, begun: ['fs_h'], free: false, working: {} }))
+  expect(paid.s.map(x => x.k).filter(k => /^awaken-(go|learn)/.test(k ?? ''))).toEqual(['awaken-go'])
 })
 test("~me's flower is there after the first sync; it opens its proposal only once every first goal is answered", async () => {
   const mine = (s: any[]) => s.filter(x => x.scope === 'fl-own:awaken' || x.k?.startsWith('fl-own:awaken')), box = (s: any[]) => s.some(x => x.t?.includes('AWAKEN ~ME'))

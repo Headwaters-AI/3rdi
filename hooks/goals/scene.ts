@@ -7,9 +7,10 @@
  * after another, each with a face in it and its name; from further back the faces turn into ghosts, and the ghosts work through the goal, until all of it is white; then back to
  * today, to the goal as it stands on their map. Only the goal's own name is ever written.
  */
-import { BG, along, blend, cell, clamp, ease, hash, keep, mix, noise, sky, span, type Frame } from "../grows/scene.ts";
+import { BG, blend, clamp, ease, hash, mix, type Frame } from "../grows/scene.ts";
 import { MANY } from "../grows/shapes.ts";
 import { BEAK, FLOWERS, TOTEM } from "./shapes.ts";
+import { fill, GREEN, LIME, OPEN, patch, ROSE, stage, turned, VIOLET, WHITE } from "./stage.ts";
 
 export const FPS = 12;
 /** When each part begins. */
@@ -31,8 +32,6 @@ export interface Home {
   foot?: number;
   after?: number;
 }
-const LIME = 0xc8ff37, BROWN = 0xb08d7a, WHITE = 0xf2f2f2, OPEN = 0x6b7780, GREEN = 0x8fc1a9, VIOLET = 0x9a8fd1, ROSE = 0xb77a9c, LILAC = 0xc3a9d9;
-const SNAKES = [GREEN, VIOLET, ROSE, LIME, BROWN, LILAC, 0xd9a86c, 0xa9c48a];
 
 const SAYS: [number, number, string][] = [
   [2.4, 9.4, "We map your vision into goals, sub-goals, and actionable tasks."],
@@ -41,20 +40,19 @@ const SAYS: [number, number, string][] = [
   [19.2, 35.5, "When you're ready, I deploy specialized intelligences to work on your behalf."],
 ];
 const ASKS = "Is this right?", YES = "YES";
-const FADE = 0.4;
 
 // ---- The goal, a tile at a time ----
 
 /** Eight arms, clockwise from the top: how long, and how wide. */
 const ARMS: [number, number][] = [[8, 1.6], [6, 1.2], [9, 1.7], [5, 1.3], [8, 1.5], [6, 1.4], [9, 1.5], [6, 1.1]];
-const TILES = 10; // from its middle to its furthest tile
-interface Tile { arm: number; out: number; part: number; who: number; turn: number } // which ghost comes to it, and when: 0 first, 1 last
+export const TILES = 10; // from its middle to its furthest tile
+export interface Tile { arm: number; out: number; part: number; who: number; turn: number } // which ghost comes to it, and when: 0 first, 1 last
 /** The way each ghost goes through its arms: out along one, back along the next. */
-interface Laid { tiles: (Tile | null | "name")[]; ways: number[][][] }
+export interface Laid { tiles: (Tile | null | "name")[]; ways: number[][][] }
 const SHARE = [[7, 0, 1], [4, 3, 2], [6, 5]];
 const LAID = new Map<string, Laid>();
 /** Its tiles for a middle of this size: the name's room, then arms that taper and turn in steps. */
-function lay(rx: number, ry: number) {
+export function lay(rx: number, ry: number) {
   const key = `${rx} ${ry}`, had = LAID.get(key);
   if (had) return had;
   const tiles: (Tile | null | "name")[] = [];
@@ -82,7 +80,7 @@ function lay(rx: number, ry: number) {
   LAID.set(key, laid);
   return laid;
 }
-const NONE = -1, EMPTY = -2;
+const EMPTY = -2;
 /** The way in: a tile of the third arm, one of its 25, and one of that one's 25, at its lower edge: the step that waits. */
 const WAY = { x: 7, y: 1, one: [1, 4], two: [2, 4] };
 const DEEP = [WAY.x - 0.5 + (WAY.one[0] + (WAY.two[0] + 0.5) / 5) / 5, WAY.y - 0.5 + (WAY.one[1] + (WAY.two[1] + 0.5) / 5) / 5];
@@ -97,36 +95,6 @@ const STEPS = ["AABBC ADDBC ADEEC FFEGG FHXIG", "AABBC ADDBC EDFFC EGGFH EEGHH",
   }));
 });
 
-/** 3rdI's own ghost and pac-man, blown up: the characters as a terminal draws them. For a place in it, 2 on its line, 1 inside, 0 out. */
-function figure(x: number, y: number, wide: number, eats: boolean, left: boolean) {
-  const inside = (px: number, py: number) => {
-    if (left && eats) px = -px;
-    const u = (eats ? py : px) / wide, v = (eats ? px : py) / wide, a = Math.abs(u);
-    const half = v < 0.15 ? 0.5 * Math.sqrt(clamp(1 - ((v - 0.15) / 0.72) ** 2)) : 0.5 - (0.05 * (v - 0.15)) / 0.4;
-    return a < half && v < 0.57 - 0.2 * (1 - a / 0.47);
-  };
-  if (!inside(x, y)) return 0;
-  const d = Math.max(1.6, Math.min(5, wide * 0.13)), e = d * 0.7;
-  return inside(x - d, y) && inside(x + d, y) && inside(x, y - d) && inside(x, y + d) && inside(x - e, y - e) && inside(x + e, y - e) && inside(x - e, y + e) && inside(x + e, y + e) ? 1 : 2;
-}
-/** For each line of a shape this wide, where it is crossed. */
-const CUTS = new Map<string, number[][]>();
-function fill(name: string, shape: number[][], wide: number) {
-  const key = `${name} ${wide}`, had = CUTS.get(key);
-  if (had) return had;
-  const lines: number[][] = [], reach = Math.ceil(wide * 0.75);
-  for (let v = -reach; v <= reach; v++) {
-    const cuts: number[] = [];
-    for (const p of shape) for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
-      const a = p[j + 1] * wide, b = p[i + 1] * wide;
-      if (a > v + 0.02 !== b > v + 0.02) cuts.push(mix(p[j], p[i], (v + 0.02 - a) / (b - a)) * wide);
-    }
-    lines.push(cuts.sort((a, b) => a - b));
-  }
-  if (CUTS.size > 60) CUTS.clear();
-  CUTS.set(key, lines);
-  return lines;
-}
 /** Those that come, one after the other: each in a flower of the app's, how high that stands among the others, and when it opens. */
 const FACES = [
   { title: "CFO", name: "beak", shape: BEAK, ink: GREEN, kind: 0, stands: 3.4, opens: 19.9 },
@@ -138,22 +106,7 @@ export function draw(now: number, cols: number, rows: number, home: Home): Frame
   const t = clamp(now, 0, END), w = cols * 2, h = rows * 4, mid = w / 2;
   const S = Math.min(Math.min(cols / 94, rows / 50) ** 0.85, Math.max(0.2, (h * 0.87 - 32) / 124));
 
-  // ---- The sky, as in the first part ----
-
-  const known = keep(cols, rows, S), stale = new Uint8Array(cols);
-  for (let x = 0; x < w; x++) {
-    const step = Math.floor(now * 0.45 + hash(x, 0, 12));
-    if (step !== known.steps[x]) sky(known, x, (known.steps[x] = step)), (stale[x >> 1] = 1);
-  }
-  for (let col = 0; col < cols; col++) if (stale[col]) for (let row = 0; row < rows; row++) cell(known.on, known.ink, known.layer, w, row, col, known.chars, known.inks, row * cols + col);
-  const on = known.on.slice(), ink = known.ink.slice(), layer = known.layer.slice(), touched = new Uint8Array(cols * rows);
-  const put = (x: number, y: number, c: number, l: number) => {
-    if (x < 0 || y < 0 || x >= w || y >= h) return;
-    const i = y * w + x;
-    (on[i] = 1), (ink[i] = c), (layer[i] = l), (touched[(y >> 2) * cols + (x >> 1)] = 1);
-  };
-  const clear = (x: number, y: number) => { if (x >= 0 && y >= 0 && x < w && y < h) (on[y * w + x] = 0), (touched[(y >> 2) * cols + (x >> 1)] = 1); };
-  const frame: Frame = { cols, rows, chars: known.chars.slice(), inks: known.inks.slice(), grounds: new Uint32Array(cols * rows).fill(BG), bold: new Uint8Array(cols * rows) };
+  const G = stage(now, t, cols, rows, S), { on, frame, put, clear, art, stalk, leaf, hole, ghost, write, chew } = G;
 
   // ---- Where things are ----
 
@@ -190,27 +143,6 @@ export function draw(now: number, cols: number, rows: number, home: Home): Frame
 
   // ---- Into the flower ----
 
-  /** One of the app's drawings, each of its dots `q` across, from the row `from`. `apart` throws its dots outward. */
-  const art = (rows_: string[], cx: number, top: number, q: number, c: number, l: number, from = 0, to = rows_.length, apart = 0, n = 0) => {
-    const wide = rows_[0].length, left = cx - (wide * q) / 2;
-    if (left > w || left + wide * q < 0 || top > h) return;
-    if (!apart) {
-      for (let y = Math.ceil(top + from * q - 0.5); y < top + to * q - 0.5; y++) for (let x = Math.ceil(left - 0.5); x < left + wide * q - 0.5; x++)
-        if (rows_[Math.min(to - 1, Math.floor((y + 0.5 - top) / q))]?.[Math.floor((x + 0.5 - left) / q)] === "#") put(x, y, c, l);
-      return;
-    }
-    for (let b = from; b < to; b++) for (let a = 0; a < wide; a++) if (rows_[b][a] === "#") {
-      const dx = a + 0.5 - wide / 2, dy = b + 0.5 - to / 2, far = 1 + apart * (1 + 1.3 * hash(a, b, 61 + n)), s = q * (1 - apart ** 1.5);
-      const x = cx + dx * q * far, y = top + (to / 2) * q + dy * q * far + 26 * S * apart * apart;
-      for (let v = Math.ceil(y - s / 2); v < y + s / 2; v++) for (let u = Math.ceil(x - s / 2); u < x + s / 2; u++) put(u, v, c, l);
-    }
-  };
-  const stalk = (cx: number, from: number, to: number, thick: number, c: number) => { for (let y = Math.ceil(from); y < to; y++) for (let x = Math.ceil(cx - thick / 2); x < cx + thick / 2; x++) put(x, y, c, 6); };
-  const leaf = (cx: number, y: number, q: number, side: number, c: number) => {
-    for (let i = 0; i < 3.4 * q; i++) { const k = i / (3.4 * q), thick = 0.75 * q * Math.sin(Math.PI * Math.min(1, k * 1.15)) + 0.4; for (let v = 0; v < thick * 2; v++) put(Math.round(cx + side * i), Math.round(y - k * 1.9 * q + v - thick), c, 6); }
-  };
-  const hole = (cx: number, cy: number, r: number) => { for (let y = Math.ceil(-r); y <= r; y++) for (let x = Math.ceil(-r); x <= r; x++) if (x * x + y * y <= r * r) clear(Math.round(cx) + x, Math.round(cy) + y); };
-  const turned = (o: Bed, rows_: string[]) => (o.flip ? rows_.map((l) => [...l].reverse().join("")) : rows_);
   const fx = home.flower.x * 2 + 1, burst = ease(t, AT.burst, AT.burst + 1), into = ease(t, AT.zoom, 2.5);
   const big = Math.min((floor - 12) / 16.2, w / 11.5), q = big ** into, ax = mix(fx, mid, into);
   const at = [ax, root(ax) - (6 + 3.4 * into) * q]; // the middle of its head; its stem shows as we come nearer
@@ -315,16 +247,6 @@ export function draw(now: number, cols: number, rows: number, home: Home): Frame
 
   // ---- The ghost ----
 
-  const chew = Math.floor(t * 5) % 2 === 1;
-  const ghost = (cx: number, cy: number, wide: number, c: number, eats: boolean, left: boolean, there = 1) => {
-    const reach = Math.ceil(wide * 0.72);
-    (cx = Math.round(cx)), (cy = Math.round(cy));
-    for (let y = -reach; y <= reach; y++) for (let x = -reach; x <= reach; x++) {
-      const f = figure(x, y, wide, eats, left);
-      if (!f || (there < 1 && hash(x, y, 98) > there)) continue;
-      if (f === 2) put(cx + x, cy + y, c, 9); else clear(cx + x, cy + y);
-    }
-  };
   if (t < AT.garden + 0.8) {
     // It is in the flower; it goes out and eats its way across, then down to the step that waits.
     const out = ease(t, AT.burst + 0.2, AT.grows), down = ease(t, AT.dive - 0.3, AT.diamond), on_ = ease(hit, 0.5, 1.6);
@@ -349,15 +271,6 @@ export function draw(now: number, cols: number, rows: number, home: Home): Frame
 
   // ---- The flowers, and who is in them ----
 
-  /** A face is a patchwork: each patch runs from its own colour toward a lighter one. */
-  const patch = (c: number, x: number, y: number) => {
-    let near = 9, one = 0, run = 0;
-    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
-      const p = Math.floor(x * 5) + a, q = Math.floor(y * 5) + b, dx = x * 5 - p - hash(p, q, 100), dy = y * 5 - q - hash(p, q, 101), d = dx * dx + dy * dy;
-      if (d < near) (near = d), (one = hash(p, q, 102)), (run = dx);
-    }
-    return blend(c, one < 0.3 ? BG : WHITE, clamp((one < 0.3 ? 0.22 : 0.5 * one) + 0.16 * run));
-  };
   if (t > AT.garden && t < AT.back + 1.8) {
     const far = ease(t, AT.pulls, AT.pulls + 1.3), q1 = Math.min(w * 0.31 / 10, (floor - 12) / 18.6), g = mix(big, q1, far), apart = ease(t, AT.free, AT.free + 1), hides = ease(t, AT.shut, AT.shut + 0.8);
     FACES.forEach((f, n) => {
@@ -391,34 +304,12 @@ export function draw(now: number, cols: number, rows: number, home: Home): Frame
   // ---- The ground, and the colours that stir in it ----
 
   if (ground < none) {
-    for (let x = 0; x < w; x++) {
-      const top = level(x) + known.rough[(x + went) % w];
-      for (let y = Math.max(12, Math.ceil(top)); y < h; y++) {
-        if (known.soil[y * w + ((x + went) % w)] < clamp(0.55 + (y - top) / 14, 0, 0.97)) put(x, y, WHITE, 10); else clear(x, y);
-      }
-    }
-    // Snakes: each follows its own way round, and its tail the way it came.
-    const depth = h - floor, stirs = up > 0.02;
-    if (stirs) SNAKES.forEach((c, n) => {
-      const pace = 0.16 + 0.07 * hash(n, 0, 96), long = 26 + 12 * hash(n, 1, 96), thick = Math.max(1.4, 2.5 * S);
-      for (let i = 0; i < long; i++) {
-        const q = (t - i * 0.055) * pace * 2 + 6.28 * hash(n, 2, 96), x = mid + w * 0.52 * Math.sin(q * (0.8 + 0.5 * hash(n, 3, 96)) + n), y = level(x) + 7 * S + (depth - 12 * S) * (0.5 + 0.42 * Math.sin(q * 2.3 + n * 2.1) + 0.08 * Math.sin(q * 5));
-        const r = thick * (1 - (i / long) ** 2) * (i === 0 ? 0.8 : 1);
-        for (let v = Math.ceil(-r); v <= r; v++) for (let u = Math.ceil(-r * 1.3); u <= r * 1.3; u++) {
-          const px = Math.round(x) + u, py = Math.round(y) + v;
-          if ((u / 1.3) ** 2 + v * v <= r * r && px >= 0 && px < w && py > level(px) + 4 && py < h && on[py * w + px]) put(px, py, c, 11);
-        }
-      }
-    });
+    G.soil(level, floor, went, t, up > 0.02);
   }
 
   // ---- To cells ----
 
-  for (let row = 0, i = 0; row < rows; row++) for (let col = 0; col < cols; col++, i++) {
-    if (!touched[i]) continue;
-    cell(on, ink, layer, w, row, col, frame.chars, frame.inks, i);
-    frame.grounds[i] = BG;
-  }
+  G.cells();
 
   // The goal as it stands on their map today.
   const real = ease(t, AT.back + 1.1, AT.home - 0.6);
@@ -431,13 +322,6 @@ export function draw(now: number, cols: number, rows: number, home: Home): Frame
 
   // ---- The words ----
 
-  const write = (text: string, row: number, col: number, c: number) => {
-    for (let i = 0; i < text.length; i++) {
-      const j = row * cols + col + i;
-      if (row < 3 || row >= rows || col + i < 0 || col + i >= cols) continue;
-      (frame.chars[j] = text.charCodeAt(i)), (frame.inks[j] = c), (frame.grounds[j] = BG), (frame.bold[j] = 1);
-    }
-  };
   // Its ghost is the character itself until it is large enough to draw.
   if (t < 2.5 && mix(3.2, 5, ease(into, 0.35, 0.95)) * q < 9) write("\u15e3", clamp(Math.floor(at[1] / 4), 3, rows - 1), clamp(Math.floor(at[0] / 2), 0, cols - 1), WHITE);
   // Its name stays in its middle; a light runs along it as it is written.
@@ -452,19 +336,7 @@ export function draw(now: number, cols: number, rows: number, home: Home): Frame
   if (t > AT.asks && hit < 0) { const line = ASKS.slice(0, Math.floor((t - AT.asks) * 22)).padEnd(ASKS.length); write(` ${line} `, under, box.x - (ASKS.length >> 1) - 1, WHITE); }
   if (asked) for (let i = 0; i < 3; i++) { const j = (box.y + (tall >> 1)) * cols + box.x - 1 + i, on_ = hit > 0; if (t > AT.button + 0.1) (frame.chars[j] = YES.charCodeAt(i)), (frame.inks[j] = on_ ? BG : LIME), (frame.grounds[j] = on_ ? LIME : BG), (frame.bold[j] = 1); }
   for (const l of labels) write(` ${l.text} `, Math.floor(l.y / 4), Math.round(l.x / 2 - l.text.length / 2) - 1, WHITE);
-  for (const [a, b, text] of SAYS) {
-    const k = ease(t, a, a + FADE) * (1 - ease(t, b - FADE, b));
-    if (k < 0.02) continue;
-    const room = Math.min(cols - 6, 66), lines: string[] = [];
-    if (text.length <= room) lines.push(text);
-    else { // two lines of like length, or as many as it takes
-      const most = Math.min(room, Math.ceil(text.length / Math.ceil(text.length / room)) + 6);
-      for (const word of text.split(" ")) if (lines.length && lines[lines.length - 1].length + word.length < most) lines[lines.length - 1] += ` ${word}`; else lines.push(word);
-    }
-    const wide = Math.max(...lines.map((l) => l.length)) + 4, left = (cols - wide) >> 1, row = Math.min(rows - lines.length - 1, Math.round((ground / 4 + rows) / 2 - lines.length / 2 + 0.5)), open = ease(k, 0, 0.6);
-    for (let y = -(rows > 40 ? 1 : 0); y < lines.length + (rows > 40 ? 1 : 0); y++) for (let x = Math.ceil(left + (wide * (1 - open)) / 2); x < left + (wide * (1 + open)) / 2; x++) write(" ", row + y, x, WHITE);
-    if (k > 0.55) lines.forEach((l, y) => write(l, row + y, left + ((wide - l.length) >> 1), blend(BG, WHITE, ease(k, 0.55, 1))));
-  }
-  for (let i = 0; i < cols * 3; i++) (frame.chars[i] = 32), (frame.grounds[i] = BG);
+  G.say(SAYS, t, ground);
+  G.top();
   return frame;
 }

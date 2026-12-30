@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { APP0, draw, goalsOf, launch, rowH, withTaken } from '../hooks/app'
+import { APP0, AT_BOTTOM, draw, goalsOf, launch, rowH, withTaken } from '../hooks/app'
 import { CLOCK } from '../hooks/film'
 import { clearGarden } from '../hooks/flowers'
 import { AT, END } from '../hooks/goals/scene'
@@ -22,7 +22,7 @@ const cellsOf = (r: any) => new Uint32Array((Uint8Array as any).fromBase64(r.cel
 const read = (r: any) => { const c = cellsOf(r); return Array.from({ length: r.h }, (_, y) => Array.from({ length: r.w }, (_, x) => String.fromCodePoint(c[(y * r.w + x) * 3]!)).join('')) }
 const tall = (rs: any[]) => rs.reduce((n, r) => n + rowH(r), 0)
 /** the first goals wait, and the first is accepted */
-const press = async (cols = 94, rows = 50) => { t = 0; unmap(); clearGarden(); const was = await see(goals(), cols, rows); launch(`spawn-${SID}-${KEY}`, SID, KEY, true, T0); return was }
+const press = async (cols = 94, rows = 50) => { t = 0; unmap(); clearGarden(); AT_BOTTOM.id = null; const was = await see(goals(), cols, rows); launch(`spawn-${SID}-${KEY}`, SID, KEY, true, T0); return was }
 const withClock = async (f: () => Promise<void>) => { const real = CLOCK.now; CLOCK.now = () => t; try { await f() } finally { CLOCK.now = real; unmap(); clearGarden(); rest() } }
 const alike = (a: ArrayLike<number>, b: ArrayLike<number>) => { let n = 0; for (let i = 0; i < a.length; i += 3) if (a[i] === b[i] || a[i]! <= 32 && b[i]! <= 32) n++; return n / (a.length / 3) }
 
@@ -33,7 +33,7 @@ test('the first goal accepted: it takes all of the page under the top line, star
     expect(alike(cellsOf(p), sheet(was.slice(top), p.w, p.h, '#ffffff'))).toBeGreaterThan(0.999)
     t = (END - 0.02) * 1000; const last = cellsOf(pic(await see(goals(KEY), cols, rows)))
     t = END * 1000; const after = await see(goals(KEY), cols, rows)
-    expect([cols, pic(after), after.flat().some((x: any) => x.k?.startsWith(`spawn-${SID}-${TWO}`))]).toEqual([cols, undefined, true])
+    expect([cols, pic(after), JSON.stringify(after).includes(`"spawn-${SID}-${TWO}"`)]).toEqual([cols, undefined, true])
     expect(alike(last, sheet(after.slice(top), p.w, p.h, '#ffffff'))).toBeGreaterThan(0.93)
   }
 }))

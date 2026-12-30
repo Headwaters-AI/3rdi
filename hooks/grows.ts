@@ -1,6 +1,6 @@
 // The scenes that are drawn live, over all of Home under its top line: The third I grows, while the first feed is read,
-// and We map your goals, as the first goal is accepted (mapped.ts). grows/scene.ts and goals/scene.ts draw them for any
-// window from the time alone; here are the clock both go by, the first of them, and their cells as the pane takes them.
+// We map your goals, as the first goal is accepted (mapped.ts), and Together, before joining (together.ts). The scene.ts
+// of each draws it for any window from the time alone; here are the clock both go by, the first of them, and their cells as the pane takes them.
 // A slow terminal drops frames and never falls behind.
 import type { EngineInterface } from 'claude-code'
 import { FPS, HOLD, draw, type Frame } from './grows/scene'
@@ -12,8 +12,8 @@ export const TOP = 3, NONE = 0x01000000                 // a scene leaves its fi
 const GROUND = 0x1c262a
 const INKS = SHADES.map(x => parseInt(x.slice(1), 16))
 export type Part = { key: string; w: number; h: number; cells: string }
-/** a scene the page can show: its seconds, the parts of the page it paints then, and whether it is over */
-export type Scene = { seconds: () => number; parts: (t: number) => Part[]; over: () => boolean }
+/** a scene the page can show: its seconds, the parts of the page it paints then, whether it is over, and when it is drawn less often */
+export type Scene = { fps?: (t: number) => number | undefined; seconds: () => number; parts: (t: number) => Part[]; over: () => boolean }
 export const SCENES = new Map<string, Scene>()
 const toBase64 = (cells: Uint32Array) => (new Uint8Array(cells.buffer) as unknown as { toBase64(): string }).toBase64()
 /** a frame as the pane takes it. `other` puts something else in a cell: a character, its ink and its ground */
@@ -69,7 +69,7 @@ SCENES.set('grows', { seconds, over: melted, parts: t => size ? [...(bars ? [bar
 export function grow($: EngineInterface, requestId: string, key = 'grows') {
   if (key !== playing) { rest(); playing = key; told = -1 }
   clock ??= $.clock.every(Math.round(1000 / FPS / 2), async () => {
-    const scene = SCENES.get(playing)!, t = scene.seconds(), n = Math.floor(t * FPS)
+    const scene = SCENES.get(playing)!, t = scene.seconds(), fps = scene.fps?.(t) ?? FPS, n = Math.floor(t * fps) * (FPS / fps)
     if (busy || n === drawn) return
     if (scene.over()) { $.ui.invalidate('ui.render'); return }
     drawn = n

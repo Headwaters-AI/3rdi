@@ -4,6 +4,7 @@
 import { AT, END, draw, type Home } from './goals/scene'
 import { CLOCK } from './film'
 import { NONE, pack, SCENES, TOP, type Part } from './grows'
+import { kindOf } from './flowers'
 import { hash } from './sky'
 import { nameLines } from './tapestry'
 
@@ -45,14 +46,22 @@ export function mapFirst(state: string, key: string, was: Sheet, flower: string)
   play = { state, key, since: CLOCK.now(), was, page: was, home: { flower: own, others: was.beds.filter(b => b !== own), name: nameLines(key), cells: [], at: [was.w >> 1, was.h * 0.4 + TOP], foot: was.foot + TOP, after: was.foot + TOP } }
   return true
 }
+/** a goal they wrote themselves: nothing was found, so it has no flower yet, and stands up in the middle */
+export const mapOwn = (state: string, key: string, was: Sheet): boolean => {
+  const { kind, flip } = kindOf(key)
+  return mapFirst(state, key, { ...was, beds: [...was.beds.filter(b => b.x !== was.w >> 1), { id: key, x: was.w >> 1, ink: 0xc8ff37, kind, flip: !!flip }] }, key)
+}
 /** it was refused, or another account is here */
 export const unmap = () => { play = null }
 
+/** what of the page a scene takes the place of is still there after `t` seconds, cell by cell. A window made larger or
+ *  smaller since has no page to come from */
+export const overPage = (t: number, was: Sheet, w: number, h: number) => t >= IN || was.w !== w || was.h !== h ? undefined
+  : (c: number, r: number, i: number) => hash(c, r, 9) < 1 - t / IN ? was.cells.subarray(i, i + 3) : null
+
 const partAt = (t: number): Part => {
   const { was, page, home } = play!, { w, h } = page
-  // a window made larger or smaller since: there is no page to come from
-  const from = t < IN && was.w === w && was.h === h ? was : null, k = from ? 1 - t / IN : t > OUT ? (t - OUT) / (END - OUT) : 0, sheet = from ?? page
-  return pack('goals', draw(t, w, h + TOP, home), k <= 0 ? undefined : (c, r, i) => hash(c, r, 9) < k ? sheet.cells.subarray(i, i + 3) : null)
+  return pack('goals', draw(t, w, h + TOP, home), overPage(t, was, w, h) ?? (t <= OUT ? undefined : (c, r, i) => hash(c, r, 9) < (t - OUT) / (END - OUT) ? page.cells.subarray(i, i + 3) : null))
 }
 SCENES.set('goals', { seconds, over, parts: t => play ? [partAt(Math.min(t, END))] : [] })
 /** the picture now, over this page; `shown`: null until the goal is on its map */

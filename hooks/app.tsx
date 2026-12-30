@@ -17,7 +17,8 @@ import type { BlockNode } from './blocks'
 import { airRow, askPage, emptySky, homeNote, mid, noteLines, showering, showerRows, thinRow } from './start'
 import { underFilm, filmFailed, filmNow, isPaused, restart, sizeFor, toggle } from './film'
 import { garden, melted, regrow, type Part, syncBar, upTo } from './grows'
-import { isMapped, mapFirst, mapped, sheet, unmap, type Sheet, type Shown } from './mapped'
+import { isMapped, mapFirst, mapOwn, mapped, sheet, unmap, type Sheet, type Shown } from './mapped'
+import { endTogether, isTogether, playTogether, together } from './together'
 import { bar, DONE } from './bar'
 import { CLOUD, isAir } from './sky'
 import { actsOf, askedOf, chatOf, chatting, chatWord, closeChat, openChat, failedIn, askChat, proposedIn } from './chat'
@@ -91,7 +92,7 @@ export const APP0: App = {
   busy: null, prev: null,
 }
 export const app = atom({ plugin: '3rdi', key: 'app' } as const, APP0)
-export async function resetApp($: Api) { LISTED = null; FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; regrow(); unmap(); AT_BOTTOM.id = null; AT_BOTTOM.paid = undefined; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
+export async function resetApp($: Api) { LISTED = null; FREE_AT = 0; STEP_AT = 0; FIRST_SYNC.on = false; PREMIERE.on = PREMIERE.over = false; regrow(); unmap(); endTogether(); AT_BOTTOM.id = null; AT_BOTTOM.paid = undefined; AWAY.clear(); UPLOADS.clear(); await update($, app, a => ({ ...APP0, dock: a.dock })) }
 // ABOUT's film closes when the page changes
 // each face's feed rows stay with it, so a sync of one goes on while another is shown
 function rowsMoved(a: App, f: Partial<App>): Partial<App> {
@@ -223,9 +224,9 @@ export const onboarding = (a: App): boolean => {
   const sid = meState(a)
   return !started(a) || (a.free == null || isFree(a) ? !(sid && a.joined?.includes(sid)) : isNew(a))
 }
-const JOINED = 'join.taken', FRESH = 'home.fresh'
+const JOINED = 'join.taken', FRESH = 'home.fresh', MET = 'home.met'
 // a fact about a state that stays true once it was: kept in the store, and on the page while the app is open
-async function keepFact($: Api, key: string, field: 'joined' | 'fresh', sid: string, now: boolean) {
+async function keepFact($: Api, key: string, field: 'joined' | 'fresh' | 'metMe', sid: string, now: boolean) {
   if ((await read($, app))[field]?.includes(sid)) return
   const kept = ((await $.store.get(key)) as string[] | undefined) ?? []
   if (!now && !kept.includes(sid)) return
@@ -791,8 +792,9 @@ let BROUGHT: { id: string; was: string | null } | null = null
 let UNDER = 0                                         // how many rows that was
 const moving = () => !!FLIGHT || !!REDO || BUILDS.length > 0
 let LOW: Row[] = []                                   // what Home last drew under its map
-// Home while the first goals wait, no goal being on the map yet: the page We map your goals starts from
-let FIRSTS: { state: string; flowers: Map<string, string>; page: () => Sheet } | null = null
+// Home as it was last drawn, for the scene that starts from it. `first`: the flowers of the goals that wait, by name,
+// while no goal is on the map yet
+let SEEN_HOME: { state: string; page: () => Sheet; first?: Map<string, string> } | null = null
 // the map moved by a flight to show its step, for as long as nobody moves it again
 let LOOK: { was: View | null | undefined; v: View } | null = null
 // the proposals already seen, and when a sync (reading, then writing goals) was last under way
@@ -800,10 +802,10 @@ let SEEN_CHANGES: Set<string> | null = null, SYNCED_AT = 0
 export const launch = (btn: string, state: string, key: string, goal: Flight['goal'] = false, now = Date.now(), chat?: 'settled' | 'freed' | 'wrote') => {
   // `chat`: the agent did it there. A proposal it settled goes from its flower, in the box or not; a step it unblocked has
   // none and goes from CHAT's button, as does what it writes beside (the chat, and its box, then go on)
-  if (chat === 'settled' ? !LOW.length : !LOW.some(r => r.some(x => x.k === btn))) return
+  if (chat === 'settled' ? !LOW.length : !LOW.some(r => holdsKey(r, btn))) return
   // the very first goal: all of it is shown, once
-  const flower = goal === true && FIRSTS?.state === state ? FIRSTS.flowers.get(key) : undefined
-  if (flower && mapFirst(state, key, FIRSTS!.page(), flower)) { FIRSTS = null; return }
+  const flower = goal === true && SEEN_HOME?.state === state ? SEEN_HOME.first?.get(key) : undefined
+  if (flower && mapFirst(state, key, SEEN_HOME!.page(), flower)) { delete SEEN_HOME!.first; return }
   if (!moving()) UNDER = LOW.length
   if (FLIGHT?.goal === true) BUILDS.push({ state: FLIGHT.state, key: FLIGHT.key, t0: now })      // one still on its way builds from now
   REDO = goal === 'redo' ? { state, key, asked: now } : null                                     // an update still being drawn is done at once
@@ -3238,12 +3240,14 @@ export async function stateFor($: Api, owner: string): Promise<{ sid: string } |
   }
   return sid ? { sid } : { error: 'I could not find where the goal goes.' }
 }
-export async function newGoalFor($: Api, c: Ctx, owner: string, text: string): Promise<string | null> {
+export async function newGoalFor($: Api, c: Ctx, owner: string, text: string, first = false): Promise<string | null> {
   const at = await stateFor($, owner)
   if ('error' in at) return at.error
   const sid = at.sid
   const r = await hwaiPressed($, ['state:add', text, 'not yet', '--kind', 'goal', '--state-id', sid])
   if (!r.ok) return r.error ?? 'I could not add the goal.'
+  // (without it the goal is there all the same, and Agent looks for a first task)
+  if (first) await hwai($, ['state:add', meansKey(text), 'not yet', '--and', text, '--await', 'authority', '--description', 'A sentence or two on what would be true, and how you would know. Agent then breaks it into steps.', '--state-id', sid])
   await loadHome($, c)
   return null
 }
@@ -3386,11 +3390,14 @@ export async function chooseNext($: Api, now = Date.now(), aliases = ['me']): Pr
 // agent can do, and proposes it as a task. Once for each state; every later task comes from the syncs
 // until then no UNBLOCK takes its place: the first thing Home offers is something an agent does for the person
 const FIRST_MOVE = 'Find the first move on your map', moveKey = (sid: string) => `first-move:${sid}`
+/** the first step of a goal they wrote with nothing found for it: it waits on them, a ring of yellow on the map */
+export const meansKey = (goal: string) => `I have said what "${goal}" means to me`
 const awaitsMove = (a: App): boolean => {
   const me = a.faces.find(f => f.alias === 'me'), sid = me?.stateId
   if (!me || !sid || a.begun?.includes(sid) || me.goals.some(y => y.proposed) || changesFor(a, sid).length) return false
   const live = eachGoal(me.goals)
-  return live.length > 0 && live.length <= 3 && !live.some(y => y.tasks)
+  // one they wrote themselves is first told in their own words: that waits on them, and comes before any task
+  return live.length > 0 && live.length <= 3 && !live.some(y => y.tasks || y.waits.some(w => w.what === meansKey(y.key)))
 }
 /** still being looked for, or about to be */
 const seeking = (a: App): boolean => awaitsMove(a) && (!a.moved || Date.now() - a.moved < 10 * 60_000)
@@ -3875,6 +3882,7 @@ async function look($: Api, c: Ctx) {
     if (x.page === 'join') { await checkPaid($, c); return }
     if (x.page === 'account') await checkCard($, c)
     if (x.page === 'home') void keepJoined($).catch(() => undefined)
+    if (x.page === 'home' && meState(x)) void keepFact($, MET, 'metMe', meState(x)!, false).catch(() => undefined)
     if (x.page === 'home' && !x.openFace) void firstMove($).then(() => moveOver($, c)).catch(() => undefined)
   }
   // a face left open while a newer 3rdI loaded was read without its trust: read it again, once
@@ -4749,7 +4757,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // bringing ~me to life is offered once the first task is behind them, or sooner, when its flower is pressed
     const awakening: Entry | null = sid && !a.awakenNo && toAwaken(a) ? { id: 'own:awaken', eyebrow: 'AWAKEN ~ME', line: 'Give AI your taste and judgment', paid: free } : null
     const all = hopper({ goals: me.goals, changes: changesFor(a, sid), steps: seeking(a) ? [] : (stepsLeft(sid ? a.next?.[sid] : undefined, me.goals) ?? []).filter(x => { const w = waitAt(x.key); return !w || a.homeCleared?.[clearKey(w.y.state, x.key)] !== (w.q.at ?? '') }), picks: sid ? a.next?.[sid]?.order ?? [] : [],
-      working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), open: AT_BOTTOM.id, openPaid: AT_BOTTOM.paid,
+      working: workingOf(a, sid), begun: !!sid && !!a.begun?.includes(sid), later: free && !!sid && !!a.metMe?.includes(sid), open: AT_BOTTOM.id, openPaid: AT_BOTTOM.paid,
       own: awakening && (a.begun?.includes(sid!) || AT_BOTTOM.id === awakening.id) ? [awakening] : [] })
     const e = all[0]
     // the first goals show once the agent is done with them, not while it still words them
@@ -4815,13 +4823,14 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const over0 = a.addFeed || a.homeFeeds ? base : out.length + 1      // the map keeps its size, whatever is open above it
     out.push(...drop)
     const held = first && making || show, own = !e && first && !making && !show && a.feedsLoaded && goalsRead(sid), toSee = me.goals.length - live.length
-    // the first goals: every one the agent found, whole, one above the other, until each is answered
+    // the first goals come one at a time, each whole, until all are answered
     const begun = !!sid && !!a.begun?.includes(sid)
     const firsts = held || begun || live.length && me.goals.length > 3 ? [] : all.filter(x => x.goal)
     const choosing = firsts.length > 0      // until each is answered the map is only looked at
     // a team proposed for one of them is answered before them, on its own
     const team = firsts.length && !firsts.some(x => talking(x.id)) ? all.find(x => x.eyebrow === 'CREATE TEAM' && !x.paid && firsts.some(y => y.goal!.key === x.change?.goal)) : undefined
     if (team) firsts.length = 0
+    const total = me.goals.length + (a.rejected ?? 0), nth = total > 1 ? `${total - firsts.length + 1} of ${total}` : ''
     const n1 = held ? undefined : team ?? firsts[0] ?? e
     AT_BOTTOM.id = n1?.id ?? null
     if (n1) AT_BOTTOM.paid = n1.paid
@@ -4829,7 +4838,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       reading: making ? cur?.title ?? 'your feed' : null, from: on.length === 1 ? on[0]!.title : null, work: n, mapping: FLIGHT?.goal === true || BUILDS.length > 0, looking: seeking(a), begun, finished: a.finished,
       compiling: a.sources.some(x => x.answered === 'compile' && x.status !== 'compiled'), working: workingOf(a, sid) })
     const said = !a.feedsLoaded || !goalsRead(sid) ? [] : note ? noteLines(voice(note), C) : []
-    const box1 = firsts.length ? firsts.flatMap(x => proposalBox(x.goal!, C - 2, '', false)) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
+    const box1 = firsts.length ? proposalBox(firsts[0]!.goal!, C - 2, '', false, nth) : n1 ? entryBox(n1, C - 2) : own ? ownGoal(C - 2) : []
     // an answer that was not saved is said under the box, unless the box says so itself
     if (a.error && !errInBox && !show) box1.push(...errRows(C - 6).map((r): Row => [...sp(1), ...r]))
     // the line under the map: the note, or with nothing to say what the map's marks mean; and in its place what is under the pointer on the map, with its number
@@ -4874,7 +4883,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // For a free account ~me's own stands in the middle from the first sync on. It is a flower like any other: not to be
     // pressed while the first goals wait
     const early = free && awakening && !held && me.goals.length > 0 && !all.some(x => x.id === awakening.id) ? [awakening] : []
-    const waits = show ? [] : [...all.filter(x => !x.help), ...early], blooms = holds || !n1 || n1.help ? [] : firsts.length ? firsts : [n1]
+    const waits = show ? [] : [...all.filter(x => !x.help), ...early], blooms = holds || !n1 || n1.help ? [] : [n1]
     const plants = waits.map(x => { const l = lookOf(x.eyebrow, x.change); return { id: x.id, ...(x.eyebrow === 'AWAKEN ~ME' ? { mid: true as const } : {}), color: l.line === K.face ? K.bloom : l.line === K.line ? K.text : x.eyebrow === 'TASK' && x.change ? nextTaskColor(x.change.state, tasksOn++) : l.line, mark: chatting(x.id) ? (tick % 2 ? AGENT : 'ᗧ') : FACE_KIND.has(x.eyebrow) ? '♥' : x.change?.offer ? '●' : AGENT } })
     tend(sid ?? '', plants, new Set(blooms.map(x => x.id)), C, now)
     // a press brings its proposal into the box; with the first goals every one of them is there already
@@ -5124,8 +5133,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       const h = Math.max(8, paneRows - top)
       return { w: cols, h, cells: sheet(behind, cols, h, K.text), foot: m0 - top, beds: plants.flatMap(p => { const x = standsAt(p.id), { kind, flip } = kindOf(p.id); return x === null ? [] : [{ id: p.id, x, ink: parseInt(vivid(p.color).slice(1), 16), kind, flip: !!flip }] }) }
     }
-    FIRSTS = sid && !live.length && firsts.length ? { state: sid, flowers: new Map(firsts.map(x => [x.goal!.key, x.id])), page } : null
-    if (isMapped(sid)) out.splice(top, out.length, [{ t: '', raster: mapped(page(), shownGoal) }])
+    SEEN_HOME = sid ? { state: sid, page, ...(live.length ? {} : { first: new Map(firsts.map(x => [x.goal!.key, x.id])) }) } : null
+    if (isTogether(sid)) out.splice(top, out.length, ...togetherRows(cols, Math.max(8, paneRows - top)))
+    else if (isMapped(sid)) out.splice(top, out.length, [{ t: '', raster: mapped(page(), shownGoal) }])
   }
   // a step blocked on the person, and the goal it is in
   const waitAt = (key: string) => eachGoal(a.faces.flatMap(f => f.goals)).flatMap(y => y.waits.filter(q => q.what === key).map(q => ({ y, q })))[0]
@@ -5137,9 +5147,31 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...ptext(voice('What do you want to be true?'), inner, K.bright, true), [], [...sp(1), ...field(gk, '', inner - 3, async v => { DRAFT.set(gk, v); return add() }, goalLike('me'), true, undefined, 120)], [],
       ...ptext('Say it as if it were already true. Press AGENT if you would rather talk it over.', inner, K.dim)], w, K.wait)
   }
+  // Together, and its two buttons where it leaves room for them. Either way they have met ~me: it then waits behind the rest
+  const togetherRows = (w: number, h: number): Row[] => {
+    const { parts, buttons } = together(w, h), pic = (p: Part): Row => [{ t: '', raster: p }]
+    if (!buttons) return parts.map(pic)
+    const gone = async (join: boolean) => {
+      const sid = meState(await read($, app))
+      if (sid) await keepFact($, MET, 'metMe', sid, true).catch(() => undefined)
+      if (join) { await keepJoined($, true).catch(() => undefined); await goJoin($) }
+      endTogether(); AT_BOTTOM.id = null; AT_BOTTOM.paid = true; BROUGHT = null
+      await set($, {})
+    }
+    const { join: [x, , n, tall], later: [x2, , n2] } = buttons
+    const cell = (k: string, word: string, n: number, y: number, fg: string, bg: string, on: () => unknown): Row => [{ t: y === tall >> 1 ? `   ${word}`.padEnd(n) : ' '.repeat(n), fg, bg, b: true, k: `${k}-${y}`, name: word, on }]
+    return [pic(parts[0]!), ...Array.from({ length: tall }, (_, y): Row => [...sp(x), ...cell('together-join', 'JOIN FORCES', n, y, K.bg, K.wait, () => gone(true)), ...sp(x2 - x - n), ...cell('together-later', 'LATER', n2, y, K.dim, K.btn, () => gone(false))]), pic(parts[1]!)]
+  }
   // bringing ~me to life, opened: what it gives, what it is made from
   const awakenBox = (w: number): Row[] => {
     const inner = w - 2, texts = toAwaken(a) ?? [], tok = texts.reduce((n, x) => n + x.tokens, 0)
+    // before joining there is one way on: to be shown what it is. It is never turned down for good, only left for later
+    if (free) {
+      const learn = async () => { const h = SEEN_HOME; if (h && playTogether(h.state, h.page(), 'own:awaken')) await set($, {}); else await goJoin($, FEATURE['AWAKEN ~ME']) }
+      return box([pbtns(g(' AWAKEN ~ME', K.bloom, true), btn('awaken-learn', 'Learn more', false, learn, 'Learn more', false, K.faceText, K.face), inner), [],
+        ...ptext('MAKE YOUR AI STAND-IN', inner, K.bright, true), [],
+        ...ptext(voice('Every AI model gives everyone the same kind of answer. Your ~me face makes any of them answer more like you.'), inner, K.text)], w, K.face)
+    }
     const no = async () => { await $.store.set(AWAKEN, true); await set($, { awakenNo: true }) }
     const can = (t: string, about: string): Row[] => [[...g(` ${t.padEnd(9)}`, K.bright), ...g(clip(about, inner - 11), K.text)]]
     return box([...headOf('own:awaken', 'AWAKEN ~ME', K.bloom, named('AWAKEN ~ME', K.bloom, 'awaken-no', no), [...chatBtn('awaken-chat', { id: 'own:awaken', state: a.faces.find(f => f.alias === 'me')?.stateId ?? '', name: 'AWAKEN ~ME', mark: 'compiling my ~me face', text: 'I want to know what compiling my ~me face would give me, and what it would be made from, before I decide.' }), ...sp(1), ...quiet('own:awaken', awakenBtn())], inner), [],
@@ -5147,9 +5179,9 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...ptext(voice('Every AI model gives everyone the same kind of answer. Your ~me face makes any of them answer more like you.'), inner, K.text), [],
       ...ptext('WHAT YOUR ~ME CAN DO', inner, K.dim, true), ...can('Choose', 'find the options you would consider'), ...can('Decide', 'pick between them the way you would'), ...can('Chat', 'talk and write in your voice'), [],
       ...ptext('MADE FROM', inner, K.dim, true),
-      ...ptext(!texts.length ? 'Your own words, in the feeds and files you connect. Never what others wrote to you.' : `${texts.length.toLocaleString('en-US')} text${texts.length === 1 ? '' : 's'} from your feeds${tok ? `, ${tok.toLocaleString('en-US')} tokens` : ''}. Only your own words, never what others wrote to you.`, inner, K.text), ...(free ? PAID : [])], w, K.face)
+      ...ptext(!texts.length ? 'Your own words, in the feeds and files you connect. Never what others wrote to you.' : `${texts.length.toLocaleString('en-US')} text${texts.length === 1 ? '' : 's'} from your feeds${tok ? `, ${tok.toLocaleString('en-US')} tokens` : ''}. Only your own words, never what others wrote to you.`, inner, K.text)], w, K.face)
   }
-  const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => free ? goJoin($, FEATURE['AWAKEN ~ME']) : awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
+  const awakenBtn = (): Row => btn('awaken-go', 'Compile ~me', false, () => awaken($, c), 'Compile ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' COMPILE ~me ' }))
   // the entry at the bottom of Home, whole: what it is, what it says, and the buttons that answer it
   const entryBox = (e: Entry, w: number): Row[] => {
     if (e.id === 'own:awaken') return awakenBox(w)
@@ -5166,8 +5198,12 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   }
   const goalAdder = (owner: string, gk: string) => async () => {
     const v = (DRAFT.get(gk) ?? '').trim(); if (!v) return false
+    // the first one on Home, with none on the map: it is shown being mapped, as a found one is
+    const own = gk === 'home-goal', sid = own && !SEEN_HOME?.first?.size ? SEEN_HOME?.state : undefined
+    if (sid) mapOwn(sid, v, SEEN_HOME!.page())
     await set($, { busy: 'Adding the goal…', error: null })
-    const e = await newGoalFor($, c, owner, v)
+    const e = await newGoalFor($, c, owner, v, own)
+    if (e && sid) unmap()
     if (owner.startsWith('team:')) await loadTeams($, c)
     await set($, { busy: null, error: e })
     if (e) return false
@@ -5498,7 +5534,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   // what a box's action is doing, or why it failed: a line under its buttons, wrapped, never in a button
   const working = (inner: number): Row[] => a.busy ? [[], ...ptext(`◷ ${a.busy}`, inner, K.dim)]
     : a.error ? (errInBox = true, [[], ...errRows(inner - 3, 'clear-error-box').map(r => [...sp(1), ...r])]) : []
-  const proposalBox = (y: GoalInfo, w: number, from = '', canMerge = true): Row[] => {
+  const proposalBox = (y: GoalInfo, w: number, from = '', canMerge = true, nth = ''): Row[] => {
     const inner = w - 2
     // the face it was proposed for, and the teams that face is on: where ACCEPT can put it
     const homeFace = a.faces.find(f => f.stateId === y.state)
@@ -5637,7 +5673,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     // what it proposes, in a word, with the buttons on its line; the goal below, the box's full width
     const tl = wrap(y.key, Math.max(10, inner - 3))
     // a new goal says only where it was read: where it goes is chosen at ACCEPT
-    const rows: Row[] = [...headOf(`goal:${y.id ?? y.key}`, 'CREATE GOAL', K.wait, pick ? g(' CREATE GOAL', K.wait, true) : named('CREATE GOAL', K.wait, `dismiss-${y.state}-${y.key}`, () => proposalAct($, c, y, 'dismiss')), pick ? spawnWord : bs, inner), ...(from ? ptext(`from ${from}`, inner, K.dark) : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
+    const rows: Row[] = [...headOf(`goal:${y.id ?? y.key}`, 'CREATE GOAL', K.wait, pick ? g(' CREATE GOAL', K.wait, true) : [...named('CREATE GOAL', K.wait, `dismiss-${y.state}-${y.key}`, () => proposalAct($, c, y, 'dismiss')), ...(nth && a.asking !== `dismiss-${y.state}-${y.key}` ? g(` ${nth}`, K.dim) : [])], pick ? spawnWord : bs, inner), ...(from ? ptext(`from ${from}`, inner, K.dark) : []), [], ...tl.map(l => g(` ${l}`, K.bright, true))]
     if (pick) return box([...rows, ...pickRows], w, K.wait)
     if (y.description) rows.push(...ptext(voice(y.description), inner, K.dim))
     // its parts, waiting with it, each under what holds it: the goal's shape. Its questions are left out
