@@ -77,10 +77,10 @@ test('choosing the first feed: no box, a cloud at the top, rain from it, and flo
   const low = [9000, 12000, 15000, 18000, 21000].map(ms => str(at(80, 20, ms)).slice(-3).join('|'))
   expect(new Set(low).size).toBe(5)
 })
-test('the two lists of feeds stand side by side, names only; in a narrow pane one is under the other', async () => {
+test('the two lists of feeds stand side by side, names only, in a narrow pane too', async () => {
   const at = async (w: number) => { const s = stand({ connectors: connectors(6) }), t = (await s.rows(w, 48)).map(s.text); return { t, a: t.findIndex(l => l.includes('Custom local')), b: t.findIndex(l => l.includes('Claude managed')) } }
-  const wide = await at(100), thin = await at(56)
-  expect([wide.a === wide.b, thin.b > thin.a]).toEqual([true, true])
+  const wide = await at(100), thin = await at(56), least = await at(44)
+  for (const x of [wide, thin, least]) expect([x.a > 0, x.a === x.b, x.t.some(l => /MESSAGES +TOOL 0/.test(l))]).toEqual([true, true, true])
   expect(wide.t.some(l => /MESSAGES +TOOL 0/.test(l))).toBe(true)
   for (const x of ['Custom local feeds', 'Claude managed plugins']) expect(wide.t.join('\n')).toContain(x)
   expect([wide, thin].some(x => x.t.join('').includes('on this Mac') || x.t.join('').includes('TOOL 0 claude.ai'))).toBe(false)
