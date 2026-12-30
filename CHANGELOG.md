@@ -2,6 +2,11 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.30.2
+
+- **A plainer "Updating…"** in the popup, without my mark beside it.
+- **LEARN MORE ends more quietly.** JOIN and LATER are the size of every other button, with a line on what joining brings.
+
 ## 0.30.1
 
 - **In LEARN MORE, your ~me earns its colors.** Its mask starts brown and takes on more colors each time light goes through it, the same ones it earns when you wake it.

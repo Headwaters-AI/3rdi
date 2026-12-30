@@ -4177,7 +4177,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const more = notes.length > 0
     if (more) btns.unshift(...muted('upd-notes', u.notesOpen ? 'Less' : 'Notes', async () => { await set($, { upd: { ...u, notesOpen: !u.notesOpen } }) }), ...sp(2))
     const close = !u.busy && !pending(u) ? xBtn('upd-close', async () => { await set($, { upd: { ...u, restart: false, error: null } }) }) : undefined
-    out.push([], ...panel(C, 'content', [[], ...ptext(voice(say), inner - 2, u.error ? K.alert : K.text).map(r => [...sp(1), ...r]), ...notes, ...(btns.length ? [[], pbtns([], btns, inner)] : [])],
+    out.push([], ...panel(C, 'content', [[], ...ptext(u.busy ? say : voice(say), inner - 2, u.error ? K.alert : K.text).map(r => [...sp(1), ...r]), ...notes, ...(btns.length ? [[], pbtns([], btns, inner)] : [])],
       K.line, g(' UPDATE ', K.bright, true), close))
   }
   // the repository this session is in, offered to a goal once
@@ -5261,9 +5261,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       endTogether(); AT_BOTTOM.id = null; AT_BOTTOM.paid = true; BROUGHT = null
       await set($, {})
     }
-    const { join: [x, , n, tall], later: [x2, , n2] } = buttons
-    const cell = (k: string, word: string, n: number, y: number, fg: string, bg: string, on: () => unknown): Row => [{ t: y === tall >> 1 ? `   ${word}`.padEnd(n) : ' '.repeat(n), fg, bg, b: true, k: `${k}-${y}`, name: word, on }]
-    return [pic(parts[0]!), ...Array.from({ length: tall }, (_, y): Row => [...sp(x), ...cell('together-join', 'JOIN FORCES', n, y, K.bg, K.wait, () => gone(true)), ...sp(x2 - x - n), ...cell('together-later', 'LATER', n2, y, K.dim, K.btn, () => gone(false))]), pic(parts[1]!)]
+    const { join: [x, , n], later: [x2] } = buttons
+    return [pic(parts[0]!), [...sp(x), ...btn('together-join', 'Join', false, () => gone(true), undefined, false, K.faceText, K.face), ...sp(x2 - x - n), ...btn('together-later', 'Later', false, () => gone(false), undefined, false, K.dim)], pic(parts[1]!)]
   }
   // bringing ~me to life, opened: what it gives, what it is made from
   const awakenBox = (w: number): Row[] => {

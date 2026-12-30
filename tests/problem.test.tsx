@@ -99,6 +99,11 @@ test('no update is offered before onboarding is over; what 3rdI cannot go on wit
   expect(await shows({ upd: { ...upd, cli: { have: '0.3.1', latest: '9.0.1' } } })).toBe(true)
   expect(await shows({ upd: { ...upd, skill: null } })).toBe(true)
 })
+test('while it updates, the popup says so without the mark', async () => {
+  const popup = async (o: any) => { const p = flat(await see(world('fs_u', { free: false, upd: { ...upd, ...o } }).$)); return p.slice(p.indexOf(' UPDATE ')).split('\n').slice(0, 5).join('\n') }
+  const busy = await popup({ busy: 'Updating…' })
+  expect([(await popup({})).includes('⢿⡷'), busy.includes('Updating…'), busy.includes('⢿⡷')]).toEqual([true, true, false])
+})
 // ~me's state as hwai gives it: a goal, proposed or accepted, and one step of it, tasked or done
 const stateOf = (status: string, step: any = {}) => [
   { type: 'premise', number: '1', key: 'The bakery is thriving', role: 'goal', status, truth: 'open', op: 'and', children: ['the oven is chosen'], parent: null, await: null, tasked_to: null },
@@ -116,7 +121,7 @@ test('a free account is offered an update only once it accepted a proposal that 
   x.w.held.app.page = 'home'; expect(await offered(x)).toBe(false)
   await press(/^awaken-learn$/); expect([x.a().page, onboarding(x.a())]).toEqual(['home', true])
   const real = CLOCK.now; CLOCK.now = () => real() + 43_000      // Together, at its buttons
-  try { await press(/^together-join-/) } finally { CLOCK.now = real }
+  try { await press(/^together-join$/) } finally { CLOCK.now = real }
   expect([x.a().page, onboarding(x.a()), kept['join.taken']]).toEqual(['join', false, ['fs_o']])
   x.w.held.app.page = 'home'; expect(await offered(x)).toBe(true)
   // the next session reads it back

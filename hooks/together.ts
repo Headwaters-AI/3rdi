@@ -1,5 +1,5 @@
 // Together: what LEARN MORE on AWAKEN ~ME sets off, over all of Home under its top line (videos/together). It starts from
-// the page as it was pressed, into ~me's own flower, and stays on its last picture until JOIN FORCES or LATER is pressed:
+// the page as it was pressed, into ~me's own flower, and stays on its last picture until JOIN or LATER is pressed:
 // those are the page's own buttons, in the place the scene gives them.
 import { AT, draw, END, type Buttons, type Home } from './together/scene'
 import type { Frame } from './grows/scene'
