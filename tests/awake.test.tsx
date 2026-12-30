@@ -1,7 +1,7 @@
 // Bringing ~me to life: five steps after the first payment, pressed through the way a person does.
 // hwai is a stand-in here: nothing is read from or written to a real account
 import { test, expect } from 'claude-code/testing'
-import { APP0, AT_BOTTOM, draw, goalsOf, loadGoals, loadHome, openAwake, poll, resetApp, setMeName, wakingNow } from '../hooks/app'
+import { APP0, AT_BOTTOM, draw, goalsOf, loadGoals, loadHome, openAwake, poll, resetApp, setMeName, wakingNow, freshMeans } from '../hooks/app'
 import { endAlive, flower, petalsOf, standing } from '../hooks/alive'
 import { before, costOf, firstTexts, flowerOf, iAm, monthOf, numberOf, shortOf, spread, stepLeft, untilOf } from '../hooks/awake'
 
@@ -119,7 +119,7 @@ test('they open by themselves once an account has paid, and stay on the step the
   for (const o of [{ filter: 'faces' }, { page: 'account' }, { openFace: 'me' }, { stage: 1 }, { newPick: { kind: 'pick' } }]) expect(wakingNow(at({ awake: { step: 'feeds' }, ...o }) as any)).toBe(null)
   expect(wakingNow(at() as any)).toBe(null)
 })
-test('LATER puts them away, and FINISH SET-UP opens the first one left', async () => {
+test('WAKE LATER puts them away, and FINISH SET-UP opens the first one left', async () => {
   const x = world(at({ welcome: 'begun', awake: { step: 'purpose' } }))
   await press(x, 'wake-later'); expect([x.a().awake, x.a().welcome]).toEqual([null, null])
   expect(flat(await page(x)).includes(' of 5')).toBe(false)
@@ -163,6 +163,13 @@ test('nothing left at all: BUY CREDITS opens the amounts, and once bought the la
   await press(x, 'wake-buy'); expect([x.a().page, x.a().accountTab]).toEqual(['account', 'credits'])
   await press(x, 'topup-10')
   expect([x.a().page, x.a().awake.step]).toEqual(['home', 'wake']); expect(await can(x)).toEqual(['wake-go'])
+})
+test('what pays for it is read again, not kept from before: a plan that changed, or a month that started again', async () => {
+  const x = world(at({ awake: { step: 'wake', means: { limit: -1, left: 0 } } }), v => v[0] === 'account:subscription' ? { allowances: { compile_month: { limit: -1, used: 0 } } } : v[0] === 'face:sources' ? docs(4) : undefined)
+  x.w.held.app.sources = [{ id: 'd0', type: 'document', title: 'Letter', from: 'Notes', kind: 'letter', tokens: 3000, status: 'not_compiled', pct: 0, answered: null }]
+  expect(await can(x)).toEqual(['wake-buy']); expect(await said(x)).toContain('WAKE LATER')
+  await freshMeans(x.$); expect(await can(x)).toEqual(['wake-go']); expect(await said(x)).toContain('WAKE LATER')      // there is always a way to leave it
+  const y = world(at()); await freshMeans(y.$); expect(y.w.calls).toEqual([])      // nothing is asked when the step is not open
 })
 test('without a card, BUY CREDITS shows where to add one; closing the account comes back to the step', async () => {
   const x = world(at({ awake: { step: 'live' } }), purse(null, 0, false, false).hw)

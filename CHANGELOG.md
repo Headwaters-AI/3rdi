@@ -5,7 +5,7 @@ Each release's notes, newest first. 3rdI's update banner shows the ones you have
 ## 0.30.3
 
 - **When your plan or credits cannot cover waking ~me, I say what is missing** and when your month starts again, with a button that
-  helps right there: USE CREDITS or BUY CREDITS.
+  helps right there: USE CREDITS or BUY CREDITS. WAKE LATER leaves it for another day.
 - **WAKE ~ME works on a plan with no monthly limit.** I took no limit for nothing left. USAGE in My Account says "no limit" too.
 - **~me's flower with two petals** opens them side to side.
 

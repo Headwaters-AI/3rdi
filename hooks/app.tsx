@@ -248,6 +248,8 @@ async function loadMeans($: Api) {
   const means: Means | null = m ? monthOf(m, credits ? { ...credits, on: prefs.data?.api_fallback === true } : undefined) : credits
   await update($, app, x => x.awake ? { ...x, awake: { ...x.awake, means }, ...(means ? {} : { error: sub.error || bal.error || null }) } : x)
 }
+/** the last step is open: what pays for it is read again (after a reload, and with every background check), never kept from before */
+export async function freshMeans($: Api) { if ((await read($, app)).awake?.step === 'wake') await loadMeans($) }
 /** BUY CREDITS on the last step: the account's credits, with the amounts to add. Bought, the step is there again */
 async function buyCredits($: Api, c: Ctx) {
   await set($, { page: 'account', prev: 'home', accountTab: 'credits', error: null })
@@ -3668,6 +3670,7 @@ async function pullDue($: Api, c: Ctx) {
   for (const f of rowsFor(await read($, app), 'me')) if (isDue(f)) { HELD.delete(f.feed); void pull($, c, f.feed, at) }
 }
 export async function background($: Api, c: Ctx, paneShown: boolean) {
+  await freshMeans($)
   const a = await read($, app)
   if (a.stage < STAGES) return
   // one after the other: the goals are looked after once the night's learning has started or was not due
@@ -3797,7 +3800,7 @@ export async function loadAccount($: Api, c: Ctx) {
     ...(prefs.ok ? { prefs: prefs.data } : {}) }
   await set($, { account, accountTab: (await read($, app)).accountTab ?? (toLink(account) && started(await read($, app)) ? 'links' : 'usage') })
   await paidOr($, bal)
-  if ((await read($, app)).awake?.step === 'wake') void loadMeans($)
+  void freshMeans($)
   // what is left of the set-up, for an account that has paid
   if (bal.data?.is_active === true) { const setup = await readSetup($); const a = (await read($, app)).account; if (setup && a) await set($, { account: { ...a, setup } }) }
 }
@@ -5515,7 +5518,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const wakeEnd = (bs: Row, left: Row = []): Row[] => width(left) && width(left) + 4 + width(bs) + 2 > addIn ? [[], [...sp(1), ...left], [], pbtns([], bs, addIn), []] : [[], pbtns(width(left) ? [...sp(1), ...left] : [], bs, addIn), []]
   const stepBack = (s: Step): Row => muted('wake-back', 'Back', () => a.busy ? undefined : toStep($, c, before(s) ?? s))
   const stepOn = (on: () => unknown): Row => a.busy ? g(`◷ ${a.busy}`, K.dim) : btn('wake-next', 'Next', true, on)
-  const later: Row = muted('wake-later', 'Later', async () => { await leaveAwake($); $.ui.toast(voice('Your new features are in the header now: press HOME to look around. FINISH SET-UP, in your account, brings these steps back.')) })
+  const later: Row = muted('wake-later', 'Wake later', async () => { await leaveAwake($); $.ui.toast(voice('Your new features are in the header now: press HOME to look around. FINISH SET-UP, in your account, brings these steps back.')) })
   // every feed and plugin there is, over the whole width
   const wakeFeeds = (q: string): Row[] => {
     type One = { key: string; name: string; on: boolean; pick: () => unknown }
@@ -5605,7 +5608,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       : lack ? ptext(lack.says, addIn, K.text) : ptext(busy ? "I'm still reading. What you wrote shows up here in a few minutes." : 'Nothing yet. Go BACK and connect a feed, or add a folder of your own writing.', addIn, K.dark)
     const go: Row = a.busy ? g(`◷ ${a.busy}`, K.dim) : lack ? lack.act === 'use' ? btn('wake-credits', 'Use credits', true, () => useCredits($)) : btn('wake-buy', 'Buy credits', true, () => buyCredits($, c)) : take.length && means ? btn('wake-go', 'Wake ~me', false, () => wakeMe($, c), 'Wake ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' WAKE ~ME ' })) : offBtn('Wake ~me')
     return wakeBox("I'm ready to wake ~me.", [[], [...sp(1), ...g('FIRST TEXTS', K.dark)], ...first, ...(take.length && busy ? ptext("I'm still reading your feeds, so more may come.", addIn, K.dark) : []), [], [...sp(1), ...g('FIDELITY', K.dark)], ...ptext('How often ~me chooses what you would. You find it on its page.', addIn, K.dark),
-      ...wakeEnd([...wakeAid, ...(take.length ? [] : [...later, ...sp(2)]), ...stepBack('wake'), ...sp(2), ...go])],
+      ...wakeEnd([...wakeAid, ...later, ...sp(2), ...stepBack('wake'), ...sp(2), ...go])],
       live === 'none' ? 'It starts out knowing a little. It stays as it is until you compile more, or turn on LIVE.' : 'It starts out knowing a little, and gets better as you use it. Each night I learn from your day, and test whether ~me would choose what you chose.')
   }
   const wakePage = (): Row[] => {
