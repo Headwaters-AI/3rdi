@@ -5335,8 +5335,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     }
     const q = (a.addFilter ?? '').trim().toLowerCase(), hit = (t: string) => !q || t.toLowerCase().includes(q)
     // a row: the name, which is the button, and what it reads; one connected has a ✓ and nothing to press
-    // the two lists stand side by side where both fit, else one under the other
-    const two = inner >= 64, cw = two ? (inner - 2) >> 1 : inner
+    // the two lists stand side by side in any window: one under the other, the second was on pages nobody opened
+    const cw = (inner - 2) >> 1
     const row = (key: string, name: string, pick: () => unknown, on = false): Row => { const t = clip(name.toUpperCase(), cw - 4)
       return [...g(on ? ' ✓ ' : '   ', K.white), on ? g(t, K.white, true)[0]! : { t, fg: K.dim, b: true, k: key, name, on: pick }] }
     const use = (id: string) => async () => { await set($, { addPick: id, addTrust: 'some' }) }
@@ -5350,7 +5350,6 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...(gh ? [row('pick-github', 'GitHub Issues', () => gh.problem ? use('github')() : openGithub($))] : [])]],
     ['Claude managed plugins', theirs.map(x => row(`use-connector:${x.server}`, x.name, use(`connector:${x.server}`), !newConnectors().includes(x)))]]
     const NONE = [none(!a.feedsLoaded ? 'Looking for feeds on this computer…' : 'None match.'), none(q ? 'None match.' : 'None in this session yet.')]
-    const every = groups.flatMap(([t, l], i) => (l.length ? l : [NONE[i]!]).map(x => ({ t, x })))
     const boxOf = (lines: Row[]) => chooseBox(title, [
       ...lines,
       ...head('FIND MORE'), ...ptext('Add any connector or plugin to Claude Code and it shows up in the list above.', inner, K.dark), [],
@@ -5361,17 +5360,11 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
     const all = [a.feeds.filter(f => f.feed !== 'files' && !f.feed.startsWith('github:') && !f.feed.startsWith('connector:')).length + (a.github ? 1 : 0), (a.connectors ?? []).length].map(n => Math.max(1, n))
     const asPaged = (n: number, room: number) => n > room ? Math.max(5, room - 2) + 2 : n      // as tall as pagedIn makes it
     const still = (l: Row[], full: number): Row[] => q ? [...l, ...Array.from({ length: Math.max(0, full - l.length) }, (): Row => [])] : l
-    if (two) {
-      const cols = groups.map(([t, l], i) => ({ h: head(t), l: l.length ? l : [NONE[i]!] })), hh = Math.max(...cols.map(c => c.h.length)), n = Math.max(...cols.map(c => c.l.length))
-      const beside2 = (l: Row, r: Row): Row => [...l, ...sp(Math.max(0, cw + 2 - l.reduce((k, x) => k + len(x.t), 0))), ...r]
-      const heads = Array.from({ length: hh }, (_, y) => beside2(cols[0]!.h[y] ?? [], cols[1]!.h[y] ?? []))
-      const room = roomFor(boxOf(heads), under), list = pagedIn('feeds', Array.from({ length: n }, (_, y) => beside2(cols[0]!.l[y] ?? [], cols[1]!.l[y] ?? [])), room, inner)
-      return boxOf([...heads, ...still([...list.here, ...list.foot(list.here.length)], asPaged(Math.max(...all), room))])
-    }
-    const heads = groups.flatMap(([t]) => head(t))
-    const room = roomFor(boxOf(heads), under), list = pagedIn('feeds', every, room, inner)
-    const lines = groups.flatMap(([t]) => { const l = list.here.filter(y => y.t === t).map(y => y.x); return l.length ? [...head(t), ...l] : [] })
-    return boxOf(still([...lines, ...list.foot(lines.length - heads.length)], heads.length + asPaged(all[0]! + all[1]!, room)))
+    const cols = groups.map(([t, l], i) => ({ h: head(t), l: l.length ? l : [NONE[i]!] })), hh = Math.max(...cols.map(c => c.h.length)), n = Math.max(...cols.map(c => c.l.length))
+    const beside2 = (l: Row, r: Row): Row => [...l, ...sp(Math.max(0, cw + 2 - l.reduce((k, x) => k + len(x.t), 0))), ...r]
+    const heads = Array.from({ length: hh }, (_, y) => beside2(cols[0]!.h[y] ?? [], cols[1]!.h[y] ?? []))
+    const room = roomFor(boxOf(heads), under), list = pagedIn('feeds', Array.from({ length: n }, (_, y) => beside2(cols[0]!.l[y] ?? [], cols[1]!.l[y] ?? [])), room, inner)
+    return boxOf([...heads, ...still([...list.here, ...list.foot(list.here.length)], asPaged(Math.max(...all), room))])
   }
   // after set-up: the face's feeds, how many sync, and ADD FEED to connect one more
   const feedsSect = () => {

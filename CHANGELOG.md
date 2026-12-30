@@ -2,6 +2,10 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.29.1
+
+- **Your Claude connectors stand beside the local feeds in any window.** In a narrow one they were under them, on a later page.
+
 ## 0.29.0
 
 - **I show you what I do, in three short scenes.** They are drawn live in your own window, whatever its size. While your first feed syncs, I open the black box. When you accept your first goal, I map it, starting from its own flower. LEARN MORE on AWAKEN ~ME shows what your ~me is for.
