@@ -2,7 +2,7 @@
 // (videos#2). grows/scene.ts draws it for any window from the time alone; here are its clock, and its cells as the pane
 // takes them. It goes by the clock: a slow terminal drops frames and never falls behind.
 import type { EngineInterface } from 'claude-code'
-import { FPS, draw, type Frame } from './grows/scene'
+import { FPS, HOLD, draw, type Frame } from './grows/scene'
 import { cloud, hash, SHADES } from './sky'
 import { CLOCK } from './film'
 import { fourBars } from './bar'
@@ -34,7 +34,7 @@ function part(f: Frame, gone: number): Part {
   return { key: 'grows', w, h, cells: (new Uint8Array(cells.buffer) as unknown as { toBase64(): string }).toBase64() }
 }
 // ---- the sync's bar, on the line above: it is repainted with the picture, so it moves as smoothly
-const WETS = 7.1      // the first drops fall
+const WETS = 5.6 + HOLD      // the first drops fall
 type Bars = { each: number; x: number; works: boolean }
 let bars: Bars | null = null
 const barPart = ({ each, x, works }: Bars): Part => {
