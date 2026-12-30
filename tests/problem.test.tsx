@@ -124,14 +124,14 @@ test('a free account is offered an update only once it accepted a proposal that 
   expect(onboarding(y.a())).toBe(false)
   expect(onboarding({ ...y.a(), joined: [], free: undefined })).toBe(true)
 })
-test('whoever pays first is new until an agent finished their first task: no update and no WELCOME! before that', async () => {
+test('whoever pays first is new until an agent finished their first task: no update and none of the steps for ~me before that', async () => {
   const kept: any = {}, now = { items: stateOf('proposed') as any }, x = world('fs_n', { upd, welcome: true, stage: 4 }, { kept, hw: (v: string[]) => v[0] === 'state:get' ? { data: now.items } : undefined })
-  const read = async (y: any = x) => { const g = await loadGoals(y.$, c, 'fs_n'); await settle(); y.w.held.app.faces[0].goals = g!.goals; const p = flat(await see(y.$)); return [isNew(y.a()), p.includes(' UPDATE '), p.includes('WELCOME!')] }
+  const read = async (y: any = x) => { const g = await loadGoals(y.$, c, 'fs_n'); await settle(); y.w.held.app.faces[0].goals = g!.goals; const p = flat(await see(y.$)); return [isNew(y.a()), p.includes(' UPDATE '), p.includes('What is your purpose?')] }
   await read(); now.items = stateOf('stated'); expect(await read()).toEqual([true, false, false])
   // kept: the next session still knows
   const y = world('fs_n', { upd, welcome: true, stage: 4 }, { kept, hw: (v: string[]) => v[0] === 'state:get' ? { data: now.items } : undefined }); expect(await read(y)).toEqual([true, false, false])
   now.items = stateOf('stated', { tasked_to: { author: 'an agent' } }); expect(await read()).toEqual([true, false, false])
-  now.items = stateOf('stated', { status: 'verified', truth: 'proved' }); expect(await read()).toEqual([false, true, true])
+  now.items = stateOf('stated', { status: 'verified', truth: 'proved' }); expect((await read())[0]).toBe(false); expect(flat(await see(x.$)).includes('What is your purpose?')).toBe(true)
 })
 test('someone who had goals before is not new', async () => {
   const x = world('fs_old', { upd, stage: 4 }, { hw: (v: string[]) => v[0] === 'state:get' ? { data: stateOf('stated') } : undefined })

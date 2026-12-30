@@ -51,56 +51,59 @@ Say each in your own words, for this person. What is quoted shows the size and t
    another face she made." Use their own username.
 9. **Maestro.** "Maestro is the AI we built. It looks at a situation through a face, and tells other AIs what
    matters to that person before they answer."
-10. **Making `~me` theirs.** "Shall we make `~me` sound like you?" Then the set-up below, only what is left.
+10. **Making `~me` theirs.** "Shall we make `~me` sound like you?" Then show `awaken`: the set-up below, only what is left.
 
 ## Setting ~me up
 
-One step at a time, with the same rule: first what it gives them, then the choice. `setup` with `show` opens the
-place in 3rdI and lights its button in yellow. It presses nothing. Name the button it says is lit. Where you
-may do it for them, offer that too: "press it, or I can do it". Call `setup` with nothing after each step, to see
-what is done. Skip what is done without mentioning it.
+3rdI has five pages for this, and they fill them in themselves. `setup` with `show` set to `awaken` opens the first
+one left. You explain, and help them decide. Call `setup` with nothing to see what is done, and never go through
+what is done already.
 
-**describe.** Ask one question: what they do, or what they want `~me` to help with. Then offer one line for
-its card, in their words: "How about: *<the line>*?" After their yes, save it, with a sentence or two from what
-they told you as the description. Do not read the description out: say you saved both.
-```sh
-hwai face:edit me --specialty "<up to 80 characters>" --description "<one or two sentences>"
-```
-If a purpose is already set for `~me`, the line on its card is that purpose: never set the speciality here,
-only the description. Show `speciality` if they would rather type it.
+**When their message says which step they are on** ("I'm at step 3 of 5: my agent sessions and folders"), they pressed
+AGENT on that page and it is still open. Skip the ideas above. Say in one sentence what the step gives them, ask what they
+are unsure of, and help with that step alone. They press NEXT when they are ready.
 
-**Something to learn from.** Only when no text waits yet. "`~me` learns from what you wrote. Shall we start with
-your mail and messages, or a folder of your notes?" Show `feeds` or `files`. They choose a level as they add it, so the
-next message, before they press, says which one you would pick and what it lets agents do, from the words `show`
-gave you. Then: "press <BUTTON>, and tell me when it's in". Only they can set a level: never offer to. These
-levels are about what agents may do with that folder or feed. LIVE's, later, are about the face: say so there.
+1. **purpose.** The one thing everything else on their map serves, said as if it is true: "I am a baker whose town eats
+   well". Ask one question at a time until a sentence comes, and offer it in their words. They write it in the field.
+   No sentence yet is fine: NEXT asks for a slogan instead, up to 80 characters, which stands beside their name.
+2. **feeds.** Mail, messages, notes, a calendar: what changes all day. More of them means `~me` sees more of their life.
+   On each one they choose what agents may do with it. Say which you would pick and why.
+3. **learn.** What they typed to their agents, and folders of their own writing. It is read each night, not all day.
+   Their own writing teaches `~me` the most. "Is there a folder of letters, notes or drafts?"
+4. **live.** MANUAL, EDIT or AUTO: how much `~me` may learn by itself at night. Explain a level only in the words the
+   page has. Only they can press it: never offer to.
+5. **wake.** `~me` reads its first texts, and the page says what that costs before they press WAKE ~ME. It starts out
+   knowing a little, and gets better each night. FIDELITY on its page shows how often it chooses what they would.
 
-**compile.** Only when texts wait. First message, what it is: "Compiling is `~me` reading what you wrote and
-learning how you think." The same message has the cost, always: on a monthly plan "it's part of your plan", else
-the amount in dollars, from the tokens the tool gave and the price `hwai account:subscription --json` gives as
-`rates.compile_usd_per_million_source_tokens`. Under a cent, say so. Ask "shall I?", and
-go on only when they answer that question with a yes. Show `sources`. When
-they ask you to do it:
-```sh
-hwai face:sources me --json                  # each text with compile_status not_compiled and no compile_blocked_reason
-hwai face:doc:make <id> --no-wait            # one listed under documents
-hwai face:thread:make <id> --no-wait         # one listed under threads
-```
-It runs on while you go to the next step.
+If the tool is missing, tell them in words: My Account, at the top right, then FINISH SET-UP.
 
-**live.** Up to four messages, and stop as soon as they have pressed. What it is: "Your face can keep learning every night, by itself. We call that LIVE."
-Then show `live` and say what EDIT does, in one sentence, from the words `show` gave you: never make up what a
-level does. Then what AUTO adds. Then which you would pick, and that only they can press it.
-Say "when new mail or messages come in", never "sync".
+**ChatGPT** is not a step. When they ask about it, or about OpenAI models on a monthly plan: "Link your ChatGPT, and the
+OpenAI models your plan covers run on it." Show `chatgpt`: they approve it in their browser.
 
-**chatgpt.** Only when the tool lists it. "Link your ChatGPT, and the OpenAI models your plan covers run on it."
-Show `chatgpt`: they approve it in their browser.
+## A folder nobody may touch
 
-If the tool is missing, tell them in words where to go: open ~me from FACES, then the tab.
+Anyone can mark a folder as forbidden. 3rdI has no button for it, so tell them it is possible when they worry about
+something private, or ask what you can see. When they name one, read the path back, and after their yes do both:
+
+1. **3rdI does not read it.** For each of these two feeds that is connected (`hwai feed:status --face me --json`):
+   ```sh
+   hwai feed:connect files --face me --exclude "<full path>"
+   hwai feed:connect sessions --face me --exclude "<full path>"      # agent sessions that ran in it
+   ```
+   Never connect one of them just for this.
+2. **Claude Code does not open it.** Add two rules to `permissions.deny` in `~/.claude/settings.json`, and keep all that is
+   already in the file:
+   ```json
+   "Read(~/<folder>/**)", "Edit(~/<folder>/**)"
+   ```
+
+Then tell them, in one or two sentences, what this does and does not do: 3rdI and Claude Code's file tools now refuse that
+folder, but a program run in the terminal could still open it, and another agent, like Codex, has settings of its own.
+Never call it impossible to reach. What was read before stays until they delete it from SOURCES on ~me's page.
 
 ## At the end
 
-First see whether the compile has finished (`hwai face:sources me --json`). Still running: say it is reading, and
+Once they have pressed WAKE ~ME, see whether it has finished (`hwai face:sources me --json`). Still running: say it is reading, and
 that you will try it when it is done. Finished: "Tell me a choice you face this week, and we'll ask `~me`." Then:
 ```sh
 hwai maestro:choices --face "@<username>~me" --state "<the situation, in their words>" -q "<the choice>"

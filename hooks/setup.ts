@@ -1,25 +1,25 @@
 // Setting 3rdI up after the first payment: what is left to do, read from the account and never kept, and the places
 // the agent can bring the person to. The words around it are the skill's (skills/3rdi-setup)
-export type Place = 'home' | 'speciality' | 'sources' | 'live' | 'files' | 'chatgpt' | 'feeds' | 'new'
+export type Place = 'home' | 'awaken' | 'speciality' | 'sources' | 'live' | 'files' | 'chatgpt' | 'feeds' | 'new'
 export type SetupStep = { id: string; done: boolean; now: string; place: Place }
-/** what ~me and the account hold, as the CLI says it */
-export type SetupRead = { monthly: boolean; specialty: string; description: string; trust: string
-  sources: { waiting: number; tokens: number; compiled: number }; files: boolean; chatgpt: boolean }
+/** what ~me holds, as the CLI says it: the line on its card, its feeds, what else it reads, how live it is, and its texts */
+export type SetupRead = { line: string; feeds: string[]; learns: string[]; trust: string; sources: { waiting: number; tokens: number; started: number } }
 
+// the five steps that bring ~me to life (awake.ts); the page they are on is `awaken`
 export const setupSteps = (r: SetupRead): SetupStep[] => [
-  { id: 'describe', place: 'speciality', done: !!r.specialty && !!r.description,
-    now: `speciality: ${r.specialty ? `"${r.specialty}"` : 'none'}; description: ${r.description ? 'there' : 'none'}` },
-  { id: 'compile', place: 'sources', done: !r.sources.waiting && r.sources.compiled > 0,
-    now: r.sources.waiting ? `${r.sources.waiting} source texts wait (${r.sources.tokens} tokens); ${r.sources.compiled} compiled` : r.sources.compiled ? `${r.sources.compiled} compiled, none waits` : 'no source texts yet: they come from feeds and files' },
-  { id: 'live', place: 'live', done: r.trust === 'some' || r.trust === 'full', now: `live: ${r.trust || 'none'}` },
-  { id: 'files', place: 'files', done: r.files, now: r.files ? 'folders are connected' : 'no folder is connected' },
-  // only a monthly plan can link it
-  ...(r.monthly ? [{ id: 'chatgpt', place: 'chatgpt' as const, done: r.chatgpt, now: r.chatgpt ? 'linked' : 'not linked' }] : []),
+  { id: 'purpose', place: 'awaken', done: !!r.line, now: r.line ? `the line on its card: "${r.line}"` : 'no purpose and no slogan' },
+  { id: 'feeds', place: 'awaken', done: r.feeds.length > 1, now: r.feeds.length ? `connected: ${r.feeds.join(', ')}` : 'no feed is connected' },
+  { id: 'learn', place: 'awaken', done: r.learns.length > 0, now: r.learns.length ? `read: ${r.learns.join(', ')}` : 'no agent sessions and no folder are read' },
+  { id: 'live', place: 'awaken', done: r.trust === 'some' || r.trust === 'full', now: `live: ${r.trust || 'none'}` },
+  { id: 'wake', place: 'awaken', done: r.sources.started > 0, now: `${r.sources.started} source texts compiled or on their way; ${r.sources.waiting} wait (${r.sources.tokens} tokens)` },
 ]
+/** those left. None once ~me is awake: what was passed over then has its own place in 3rdI */
+export const setupLeft = (xs: readonly SetupStep[] | undefined): string[] => !xs || xs.find(x => x.id === 'wake')?.done ? [] : xs.filter(x => !x.done).map(x => x.id)
 
 /** the button lit at each place (several: the first that is on the page), and what the agent is told once it is shown */
 export const PLACES: Record<Place, { keys: string[]; says: string; theirs?: true }> = {
   home: { keys: [], says: 'Home, their map of goals' },
+  awaken: { keys: [], says: "the steps that bring ~me to life, at the first one left: the person fills them in", theirs: true },
   speciality: { keys: ['ed-pen-speciality'], says: "~me's card; the pen beside its speciality is lit" },
   sources: { keys: ['compile-all', 'add-source'], says: "~me's SOURCES; COMPILE ALL is lit, or ADD SOURCE when nothing waits" },
   live: { keys: ['face-trust'], says: "~me's page; the LIVE button is lit", theirs: true },
@@ -30,7 +30,7 @@ export const PLACES: Record<Place, { keys: string[]; says: string; theirs?: true
 }
 export const isPlace = (x: unknown): x is Place => typeof x === 'string' && Object.keys(PLACES).includes(x)
 
-// what this account has been told: 'free' until it pays, 'due' from then until the box is answered, then 'seen'
+// what this account has been told: 'free' until it pays, 'due' from then until ~me's steps were shown, then 'seen'
 export type Welcome = 'free' | 'due' | 'seen'
 export const welcomeNext = (was: Welcome | undefined, paid: boolean): Welcome | undefined => !paid ? was ?? 'free' : was === 'free' ? 'due' : was
 

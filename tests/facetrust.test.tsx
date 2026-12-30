@@ -30,7 +30,7 @@ test('the name and fidelity stand beside the card; trust and SHARE under them', 
 test('before a hundred tests the bar counts them; before the first it says NOT SCORED', async () => {
   const p = await page(face({ trust: 'none', fidelity: null, tests: 43 }))
   expect(/Fidelity i[\s\S]*⣿{10}[^⣿]{14}/.test(p) && p.includes(' ○ LIVE ') && !p.includes('♥')).toBe(true)
-  expect(p.includes('43') || p.includes('NOT SCORED')).toBe(false)
+  expect(p.includes('43 of 100') && !p.includes('NOT SCORED')).toBe(true)
   const none = await page(face({ trust: 'none', fidelity: null, tests: 0 }))
   expect(at(none, 'NOT SCORED')).toBe(at(none, 'Fidelity i') + 1)
   expect(none.includes('⣿')).toBe(false)

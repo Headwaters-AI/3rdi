@@ -6,7 +6,7 @@ import type { App, Field, Screen, SignupForm } from '../types'
 
 import { toBlocked, aboutLink, withFilm, APP0, levelsAt, started, stream, halt, type Halt, copyUrl, openUrl } from './app'
 import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
-import { SETUP_TOOL, PLACES, isPlace } from './setup'
+import { SETUP_TOOL, PLACES, isPlace, setupLeft } from './setup'
 import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
 import { personOnly, chatOf, closeChat, heard } from './chat'
@@ -188,7 +188,7 @@ export async function answerSetup($: Api, e: { agentId?: string }) {
   if (!started(await read($, appAtom))) return { deny: 'They are still on their first steps in 3rdI: a first feed, then a first goal on the map. The set-up comes after. Ask them to open /3rdI and finish what it shows, and stop here.' }
   if (show === undefined) {
     const steps = await readSetup($)
-    return steps ? { result: JSON.stringify({ steps, left: steps.filter(x => !x.done).map(x => x.id) }) } : { deny: 'The account could not be read just now. Try again in a moment.' }
+    return steps ? { result: JSON.stringify({ steps, left: setupLeft(steps) }) } : { deny: 'The account could not be read just now. Try again in a moment.' }
   }
   if (!isPlace(show)) return { deny: `There is no such place. Use one of: ${Object.keys(PLACES).join(', ')}.` }
   if (show !== 'home' && isFree(await read($, appAtom))) return { deny: 'This account has no plan or credits yet: JOIN, at the top of 3rdI, comes first.' }
