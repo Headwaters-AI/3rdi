@@ -1,9 +1,9 @@
 // Bringing ~me to life: five steps after the first payment, pressed through the way a person does.
 // hwai is a stand-in here: nothing is read from or written to a real account
 import { test, expect } from 'claude-code/testing'
-import { APP0, AT_BOTTOM, draw, goalsOf, loadGoals, loadHome, openAwake, poll, resetApp, setMeName, wakingNow } from '../hooks/app'
-import { endAlive, petalsOf, standing } from '../hooks/alive'
-import { before, costOf, firstTexts, flowerOf, iAm, numberOf, spread, stepLeft } from '../hooks/awake'
+import { APP0, AT_BOTTOM, draw, goalsOf, loadGoals, loadHome, openAwake, poll, resetApp, setMeName, wakingNow, freshMeans } from '../hooks/app'
+import { endAlive, flower, petalsOf, standing } from '../hooks/alive'
+import { before, costOf, firstTexts, flowerOf, iAm, monthOf, numberOf, shortOf, spread, stepLeft, untilOf } from '../hooks/awake'
 
 const flat = (rows: any[]): string => rows.map(r => r.map((x: any) => x.raster ? '\n'.repeat(x.raster.h - 1) : x.block ? flat(x.block.rows) : x.input ? (x.input.value || x.input.hint).padEnd(x.input.w) : x.t).join('')).join('\n')
 const spans = (rows: any[]): any[] => rows.flatMap(r => r.flatMap((x: any) => x.block ? spans(x.block.rows) : [x]))
@@ -119,7 +119,7 @@ test('they open by themselves once an account has paid, and stay on the step the
   for (const o of [{ filter: 'faces' }, { page: 'account' }, { openFace: 'me' }, { stage: 1 }, { newPick: { kind: 'pick' } }]) expect(wakingNow(at({ awake: { step: 'feeds' }, ...o }) as any)).toBe(null)
   expect(wakingNow(at() as any)).toBe(null)
 })
-test('LATER puts them away, and FINISH SET-UP opens the first one left', async () => {
+test('WAKE LATER puts them away, and FINISH SET-UP opens the first one left', async () => {
   const x = world(at({ welcome: 'begun', awake: { step: 'purpose' } }))
   await press(x, 'wake-later'); expect([x.a().awake, x.a().welcome]).toEqual([null, null])
   expect(flat(await page(x)).includes(' of 5')).toBe(false)
@@ -128,6 +128,69 @@ test('LATER puts them away, and FINISH SET-UP opens the first one left', async (
 test('AGENT tells the agent which step they are on', async () => {
   const x = world(at({ awake: { step: 'live' } })); await press(x, 'wake-agent')
   expect(x.w.filled.startsWith('[3rdI setup]') && x.w.filled.includes('step 4 of 5')).toBe(true)
+})
+// what an account has: tokens left of a plan's month (null: no plan), dollars, whether the plan may go on with credits, a card
+const purse = (left: number | null, usd: number, on = false, card = true) => {
+  const p = { usd, on }
+  const hw = (v: string[]) => {
+    if (v[0] === 'account:subscription') return { allowances: left === null ? null : { compile_month: { limit: 500000, used: 500000 - left, resets_at: new Date(Date.now() + (12 * 24 + 4) * 3600_000 - 1000).toISOString().slice(0, -1) } }, rates: { compile_usd_per_million_source_tokens: 16 } }
+    if (v[0] === 'account:balance') return { balance_usd: p.usd, is_active: true }
+    if (v[0] === 'account:cards') return { data: card ? [{ brand: 'visa', last4: '4242' }] : [] }
+    if (v[0] === 'account:preferences') { if (v[1] === 'api_fallback') p.on = v[2] === 'true'; return { api_fallback: p.on } }
+    if (v[0] === 'account:topup') { p.usd += Number(v[2]); return {} }
+  }
+  return { p, hw }
+}
+const said = async (x: any) => flat(await page(x)).replace(/\s+/g, ' ')
+const can = async (x: any) => spans(await page(x)).filter(s => s.on && /^wake-(go|buy|credits)$/.test(s.k ?? '')).map(s => s.k)
+
+test('the month is used up and credits are there: it says when it starts again, and USE CREDITS lets the plan at them', async () => {
+  const x = world(at({ awake: { step: 'live' } }), purse(1200, 5).hw)
+  await press(x, 'wake-next')
+  expect(await said(x)).toContain('~me needs at least 3,000 tokens to wake, and your plan has 1,200 left this month. It starts again in 12d 4h. You can wait, or pay $0.05 of your $5.00 in credits now.')
+  expect(await can(x)).toEqual(['wake-credits'])
+  expect(x.w.calls.some((v: string) => v.startsWith('account:preferences api_fallback'))).toBe(false)    // never without the press
+  await press(x, 'wake-credits')
+  expect(x.w.calls.includes('account:preferences api_fallback true')).toBe(true)
+  expect(await said(x)).toContain('4 texts, 12k tokens costs $0.19 of your $5.00 in credits')
+  await press(x, 'wake-go'); expect(x.a().woke).toBe('waking')
+})
+test('nothing left at all: BUY CREDITS opens the amounts, and once bought the last step is there again', async () => {
+  const x = world(at({ awake: { step: 'live' } }), purse(0, 0, true).hw)
+  await press(x, 'wake-next')
+  expect(await said(x)).toContain('You can wait, or buy API credits and wake it now.')
+  expect(await can(x)).toEqual(['wake-buy'])
+  await press(x, 'wake-buy'); expect([x.a().page, x.a().accountTab]).toEqual(['account', 'credits'])
+  await press(x, 'topup-10')
+  expect([x.a().page, x.a().awake.step]).toEqual(['home', 'wake']); expect(await can(x)).toEqual(['wake-go'])
+})
+test('what pays for it is read again, not kept from before: a plan that changed, or a month that started again', async () => {
+  const x = world(at({ awake: { step: 'wake', means: { limit: -1, left: 0 } } }), v => v[0] === 'account:subscription' ? { allowances: { compile_month: { limit: -1, used: 0 } } } : v[0] === 'face:sources' ? docs(4) : undefined)
+  x.w.held.app.sources = [{ id: 'd0', type: 'document', title: 'Letter', from: 'Notes', kind: 'letter', tokens: 3000, status: 'not_compiled', pct: 0, answered: null }]
+  expect(await can(x)).toEqual(['wake-buy']); expect(await said(x)).toContain('WAKE LATER')
+  await freshMeans(x.$); expect(await can(x)).toEqual(['wake-go']); expect(await said(x)).toContain('WAKE LATER')      // there is always a way to leave it
+  const y = world(at()); await freshMeans(y.$); expect(y.w.calls).toEqual([])      // nothing is asked when the step is not open
+})
+test('without a card, BUY CREDITS shows where to add one; closing the account comes back to the step', async () => {
+  const x = world(at({ awake: { step: 'live' } }), purse(null, 0, false, false).hw)
+  await press(x, 'wake-next')
+  expect(await said(x)).toContain('That costs $0.05, and you have $0.00 in credits. Buy some, and you come right back here.')
+  await press(x, 'wake-buy'); expect(spans(await page(x)).some(s => s.k === 'cards' && s.on)).toBe(true)
+  await press(x, 'close-account'); expect(await can(x)).toEqual(['wake-buy'])
+})
+test('what it costs could not be read: that is said, not left dark', async () => {
+  const x = world(at({ awake: { step: 'live' } }), v => v[0] === 'account:subscription' || v[0] === 'account:balance' ? 'the server is busy' : undefined)
+  await press(x, 'wake-next'); expect(await said(x)).toContain('the server is busy')
+})
+test('how long until the month starts again, and what is short', () => {
+  const now = Date.parse('2027-01-01T00:00:00Z')
+  expect(['2027-01-13T04:00:00', '2027-01-01T03:20:00Z', '2027-01-01T02:09:00+02:00', '2026-12-31T00:00:00'].map(t => untilOf(t, now))).toEqual(['12d 4h', '3h 20m', '9m', '1m'])
+  expect([shortOf([], { usd: 0, per: 16 }), shortOf([{ tokens: 9 }], null), shortOf([{ tokens: 9 }], { unlimited: true })]).toEqual([null, null, null])
+})
+test('a plan with no monthly limit wakes ~me on every text', async () => {
+  const x = world(at({ awake: { step: 'live' } }), v => v[0] === 'account:subscription' ? { allowances: { compile_month: { limit: -1, used: 0, remaining: null } }, rates: { compile_usd_per_million_source_tokens: 16 } } : undefined)
+  await press(x, 'wake-next'); expect(flat(await page(x))).toMatch(/4 texts, 12k tokens +included in your plan/)
+  await press(x, 'wake-go'); expect([x.a().woke, x.w.calls.filter((v: string) => v.startsWith('face:doc:make')).length]).toEqual(['waking', 4])
 })
 test('once its texts are compiled ~me is awake: said once, on the map', async () => {
   const x = world(at({ woke: 'waking' }), v => v[0] === 'face:sources' ? docs(2, 'compiled') : undefined)
@@ -155,9 +218,14 @@ test('the pure parts', () => {
   expect(firstTexts([t(30), t(30), t(10)], { limit: 100, left: 100 }).tokens).toBe(40)     // half of what is left, in order
   expect(firstTexts([t(90)], { limit: 100, left: 100 }).take.length).toBe(1)                // one that can be paid for is never kept back
   expect(firstTexts([t(90)], { limit: 100, left: 50 }).take.length).toBe(0)
+  expect([monthOf({ limit: -1, used: 0 }), monthOf({ limit: 100, used: 130 })]).toEqual([{ unlimited: true }, { limit: 100, left: 0, resets: null }])       // -1 is no limit, not nothing left
+  expect(firstTexts([t(30), t(90)], monthOf({ limit: -1, used: 0 })).tokens).toBe(120)
   expect(costOf(38000, { usd: 5, per: 16 })).toBe('costs $0.61 of your $5.00 in credits')
   // petals: one for each thing, times how live it is, 24 at most
   expect([['learn', 3, 'full'], ['live', 3, 'none'], ['live', 3, 'some'], ['wake', 3, 'full'], ['wake', 20, 'full']].map(([s, n, l]) => petalsOf(flowerOf(s as any, n as number, l as string)))).toEqual([3, 3, 6, 9, 24])
+  // two petals lie side to side, not one over the other: more on the flower's own row at either side, nothing over it
+  const reach = (n: number) => { const f = flower({ things: n, levels: 1, grown: 1, mask: 0 }, { w: 110, h: 38, edge: 25 }), at = [...f.chars].flatMap((c, i) => c > 0x2800 && Math.floor(i / 110) < 22 ? [[i % 110, Math.floor(i / 110)]] : []); return { wide: Math.max(...at.map(x => x[0]!)) - Math.min(...at.map(x => x[0]!)), top: Math.min(...at.map(x => x[1]!)) } }
+  expect([reach(2).wide > reach(1).wide, reach(2).top > reach(1).top, reach(3).top === reach(1).top]).toEqual([true, true, true])
   // the ground begins on the same row until the words need the room
   expect(standing({ w: 110, h: 38, edge: 25 }).off).toBe(standing({ w: 110, h: 34, edge: 25 }).off)
   for (const wide of [50, 70, 102, 152]) { const s = spread(wide, { n: 6, w: 20 }, { n: 27, w: 13 }, 14); expect(s.a + s.cols * s.b + (s.cols - 1) * s.gap <= wide && s.a - 20 > (s.cols > 1 ? s.gap : 0)).toBe(true) }

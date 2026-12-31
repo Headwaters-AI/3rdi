@@ -2,6 +2,13 @@
 
 Each release's notes, newest first. 3rdI's update banner shows the ones you have not installed yet.
 
+## 0.30.3
+
+- **When your plan or credits cannot cover waking ~me, I say what is missing** and when your month starts again, with a button that
+  helps right there: USE CREDITS or BUY CREDITS. WAKE LATER leaves it for another day.
+- **WAKE ~ME works on a plan with no monthly limit.** I took no limit for nothing left. USAGE in My Account says "no limit" too.
+- **~me's flower with two petals** opens them side to side.
+
 ## 0.30.2
 
 - **A welcome after you join.** I say what comes next, and BEGIN starts the five steps for ~me. Leave at any point, and you come back to where you were.

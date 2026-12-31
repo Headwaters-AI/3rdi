@@ -5,7 +5,7 @@ import type { Hook, Register } from 'claude-code'
 import type { App, Field, Screen, SignupForm } from '../types'
 
 import { toBlocked, aboutLink, withFilm, APP0, levelsAt, started, stream, halt, type Halt, copyUrl, openUrl } from './app'
-import { type Held, background, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
+import { type Held, background, freshMeans, loadAlerts, loadFacesFilter, setDedicated, isDedicated, typingNow, noteActive, lively } from './app'
 import { SETUP_TOOL, PLACES, isPlace, setupLeft } from './setup'
 import { readSetup, showPlace, lightUp, unlight, isFree, checkUpdates, pending as updPending, setMeName } from './app'
 import { viewAnswer, viewBack, watched } from './view'
@@ -218,6 +218,7 @@ export const register: Register = on => {
     // in the background, every five minutes, signed in: pull the feeds whose sync is due, and (with the pane
     // closed) read Home again, so the line above the chat is current and alerts go out
     void viewBack($).catch(() => undefined)
+    void freshMeans($).catch(() => undefined)
     const tick = () => {
       void (async () => {
         if (!(await read($, me))) return

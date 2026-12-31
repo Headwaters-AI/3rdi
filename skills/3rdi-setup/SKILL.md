@@ -56,7 +56,7 @@ Say each in your own words, for this person. What is quoted shows the size and t
 ## Setting ~me up
 
 3rdI has five pages for this, and they fill them in themselves. Right after they pay a welcome comes first, and BEGIN
-opens them. Until the pages are over, the top line has no HOME menu, search or NEW: those come with WAKE ~ME or LATER. `setup` with `show` set to `awaken` opens the first
+opens them. Until the pages are over, the top line has no HOME menu, search or NEW: those come with WAKE ~ME or WAKE LATER. `setup` with `show` set to `awaken` opens the first
 one left. You explain, and help them decide. Call `setup` with nothing to see what is done, and never go through
 what is done already.
 

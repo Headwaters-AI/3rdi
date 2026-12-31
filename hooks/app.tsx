@@ -4,7 +4,7 @@
 import { specialityOf } from './speciality'
 import { PLACES, setupLeft, setupSteps, welcomeNext, type Place, type SetupStep, type Welcome } from './setup'
 import { alive, endAlive } from './alive'
-import { before, costOf, firstTexts, flowerOf, iAm, numberOf, short as tokens, spread, stepLeft, type Means, type Step } from './awake'
+import { before, costOf, firstTexts, flowerOf, iAm, monthOf, numberOf, short as tokens, shortOf, spread, stepLeft, type Means, type Step } from './awake'
 import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 import type { Alerts, App, PlanId, Ask, Change, Help, Folder, Thing, FeedRow, GoalInfo, FaceInfo, FaceFilter, Hit, InboxItem, Source, TeamInfo, TeamFace, Wait } from '../types'
@@ -242,10 +242,27 @@ async function readAgents($: Api, c: Ctx) {
 }
 /** what the first texts are paid from: the plan's month, or credits */
 async function loadMeans($: Api) {
-  const [sub, bal] = await Promise.all([hwai($, ['account:subscription']), hwai($, ['account:balance'])])
-  const m = (sub.data?.allowances as Record<string, { limit: number; used: number }> | null | undefined)?.compile_month, per = Number((sub.data?.rates as Record<string, unknown> | undefined)?.compile_usd_per_million_source_tokens)
-  const means: Means | null = m ? { limit: m.limit, left: Math.max(0, m.limit - m.used) } : bal.ok && per > 0 ? { usd: Number(bal.data?.balance_usd ?? 0), per } : null
-  await update($, app, x => x.awake ? { ...x, awake: { ...x.awake, means } } : x)
+  const [sub, bal, prefs] = await Promise.all([hwai($, ['account:subscription']), hwai($, ['account:balance']), hwai($, ['account:preferences'])])
+  const m = (sub.data?.allowances as Record<string, { limit: number; used: number; resets_at?: string | null }> | null | undefined)?.compile_month, per = Number((sub.data?.rates as Record<string, unknown> | undefined)?.compile_usd_per_million_source_tokens)
+  const credits = bal.ok && per > 0 ? { usd: Number(bal.data?.balance_usd ?? 0), per } : null
+  const means: Means | null = m ? monthOf(m, credits ? { ...credits, on: prefs.data?.api_fallback === true } : undefined) : credits
+  await update($, app, x => x.awake ? { ...x, awake: { ...x.awake, means }, ...(means ? {} : { error: sub.error || bal.error || null }) } : x)
+}
+/** the last step is open: what pays for it is read again (after a reload, and with every background check), never kept from before */
+export async function freshMeans($: Api) { if ((await read($, app)).awake?.step === 'wake') await loadMeans($) }
+/** BUY CREDITS on the last step: the account's credits, with the amounts to add. Bought, the step is there again */
+async function buyCredits($: Api, c: Ctx) {
+  await set($, { page: 'account', prev: 'home', accountTab: 'credits', error: null })
+  await loadAccount($, c)
+  const a = await read($, app)
+  if (a.account) await set($, { account: { ...a.account, topup: true } })
+}
+/** USE CREDITS: the plan may go on with credits once its month is used up. The person's own press, never done for them */
+async function useCredits($: Api) {
+  await set($, { busy: 'One moment…', error: null })
+  const r = await hwai($, ['account:preferences', 'api_fallback', 'true'])
+  await set($, { busy: null, error: r.ok ? null : r.error })
+  if (r.ok) await loadMeans($)
 }
 const WOKE = () => `home.woke.${ME_NAME ?? ''}`
 async function keepWoke($: Api, w: App['woke']) { await set($, { woke: w }); if (ME_NAME) await $.store.set(WOKE(), w) }
@@ -303,7 +320,7 @@ export async function checkCard($: Api, c: Ctx) {
   if (!r.ok || !n || !(await at())?.cardUrl) return
   await loadAccount($, c)
   const a = await read($, app)
-  if (isFree(a) && a.account) await set($, { account: { ...a.account, topup: true } })
+  if ((isFree(a) || a.awake) && a.account) await set($, { account: { ...a.account, topup: true } })
 }
 /** has the account never paid? the server's own word on a state (its working goal) counts before the balance's */
 export const isFree = (a: App): boolean => a.free === true || Object.keys(a.working ?? {}).length > 0
@@ -3653,6 +3670,7 @@ async function pullDue($: Api, c: Ctx) {
   for (const f of rowsFor(await read($, app), 'me')) if (isDue(f)) { HELD.delete(f.feed); void pull($, c, f.feed, at) }
 }
 export async function background($: Api, c: Ctx, paneShown: boolean) {
+  await freshMeans($)
   const a = await read($, app)
   if (a.stage < STAGES) return
   // one after the other: the goals are looked after once the night's learning has started or was not due
@@ -3782,6 +3800,7 @@ export async function loadAccount($: Api, c: Ctx) {
     ...(prefs.ok ? { prefs: prefs.data } : {}) }
   await set($, { account, accountTab: (await read($, app)).accountTab ?? (toLink(account) && started(await read($, app)) ? 'links' : 'usage') })
   await paidOr($, bal)
+  void freshMeans($)
   // what is left of the set-up, for an account that has paid
   if (bal.data?.is_active === true) { const setup = await readSetup($); const a = (await read($, app)).account; if (setup && a) await set($, { account: { ...a, setup } }) }
 }
@@ -5499,7 +5518,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
   const wakeEnd = (bs: Row, left: Row = []): Row[] => width(left) && width(left) + 4 + width(bs) + 2 > addIn ? [[], [...sp(1), ...left], [], pbtns([], bs, addIn), []] : [[], pbtns(width(left) ? [...sp(1), ...left] : [], bs, addIn), []]
   const stepBack = (s: Step): Row => muted('wake-back', 'Back', () => a.busy ? undefined : toStep($, c, before(s) ?? s))
   const stepOn = (on: () => unknown): Row => a.busy ? g(`◷ ${a.busy}`, K.dim) : btn('wake-next', 'Next', true, on)
-  const later: Row = muted('wake-later', 'Later', async () => { await leaveAwake($); $.ui.toast(voice('Your new features are in the header now: press HOME to look around. FINISH SET-UP, in your account, brings these steps back.')) })
+  const later: Row = muted('wake-later', 'Wake later', async () => { await leaveAwake($); $.ui.toast(voice('Your new features are in the header now: press HOME to look around. FINISH SET-UP, in your account, brings these steps back.')) })
   // every feed and plugin there is, over the whole width
   const wakeFeeds = (q: string): Row[] => {
     type One = { key: string; name: string; on: boolean; pick: () => unknown }
@@ -5583,13 +5602,13 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       ...wakeEnd([...wakeAid, ...stepBack('live'), ...sp(2), ...stepOn(async () => { if (meOf(a)?.trust !== live) await setFaceTrust($, 'me', live); if (!(await read($, app)).error) await toStep($, c, 'wake') })])],
       "If you select EDIT or AUTO below, I'll update ~me nightly, based on everything I've learned about you.")
     // the last one: what it starts from, and what that costs, before anything is pressed
-    const means = waking?.means ?? null, wait = toAwaken(a) ?? [], { take, tokens: tok } = firstTexts(wait, means), busy = a.feeds.filter(f => f.status === 'running').length, more = wait.length - take.length
-    const first: Row[] = take.length ? [[...sp(1), ...g(`${take.length.toLocaleString('en-US')} text${take.length === 1 ? '' : 's'}, ${tokens(tok)} tokens`, K.text), ...g(means ? `  ${costOf(tok, means)}` : '  Looking up what they cost…', K.dark)],
+    const means = waking?.means ?? null, wait = toAwaken(a) ?? [], { take, tokens: tok, from } = firstTexts(wait, means), lack = shortOf(wait, means), busy = a.feeds.filter(f => f.status === 'running').length, more = wait.length - take.length
+    const first: Row[] = take.length ? [[...sp(1), ...g(`${take.length.toLocaleString('en-US')} text${take.length === 1 ? '' : 's'}, ${tokens(tok)} tokens`, K.text), ...g(means ? `  ${costOf(tok, from)}` : '  Looking up what they cost…', K.dark)],
       ...(more ? ptext(`${more.toLocaleString('en-US')} more wait on its page: this uses up to half of what you have.`, addIn, K.dark) : [])]
-      : ptext(wait.length ? `The texts that wait cost more than ${means && 'per' in means ? 'your credits cover' : 'your plan has left this month'}. Your account page has more.` : busy ? "I'm still reading. What you wrote shows up here in a few minutes." : 'Nothing yet. Go BACK and connect a feed, or add a folder of your own writing.', addIn, K.dark)
-    const go: Row = take.length && means ? btn('wake-go', 'Wake ~me', false, () => wakeMe($, c), 'Wake ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' WAKE ~ME ' })) : offBtn('Wake ~me')
+      : lack ? ptext(lack.says, addIn, K.text) : ptext(busy ? "I'm still reading. What you wrote shows up here in a few minutes." : 'Nothing yet. Go BACK and connect a feed, or add a folder of your own writing.', addIn, K.dark)
+    const go: Row = a.busy ? g(`◷ ${a.busy}`, K.dim) : lack ? lack.act === 'use' ? btn('wake-credits', 'Use credits', true, () => useCredits($)) : btn('wake-buy', 'Buy credits', true, () => buyCredits($, c)) : take.length && means ? btn('wake-go', 'Wake ~me', false, () => wakeMe($, c), 'Wake ~me', false, K.faceText, K.face).map(x => ({ ...x, t: ' WAKE ~ME ' })) : offBtn('Wake ~me')
     return wakeBox("I'm ready to wake ~me.", [[], [...sp(1), ...g('FIRST TEXTS', K.dark)], ...first, ...(take.length && busy ? ptext("I'm still reading your feeds, so more may come.", addIn, K.dark) : []), [], [...sp(1), ...g('FIDELITY', K.dark)], ...ptext('How often ~me chooses what you would. You find it on its page.', addIn, K.dark),
-      ...wakeEnd([...wakeAid, ...(take.length ? [] : [...later, ...sp(2)]), ...stepBack('wake'), ...sp(2), ...go])],
+      ...wakeEnd([...wakeAid, ...later, ...sp(2), ...stepBack('wake'), ...sp(2), ...go])],
       live === 'none' ? 'It starts out knowing a little. It stays as it is until you compile more, or turn on LIVE.' : 'It starts out knowing a little, and gets better as you use it. Each night I learn from your day, and test whether ~me would choose what you chose.')
   }
   const wakePage = (): Row[] => {
@@ -6759,6 +6778,8 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
       sect('ALLOWANCES')
       for (const [k, label, unit] of [['upstream_5h', 'Inference* · 5 hours', 'tokens'], ['upstream_week', 'Inference* · week', 'tokens'], ['upstream_month', 'Inference* · month', 'tokens'], ['compile_month', 'Compile · month', 'source tokens']] as const) {
         const x = al[k]; if (!x) continue
+        // below zero is no limit: what was used, and no bar to fill
+        if (x.limit < 0) { out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} ${unit} · no limit   `, K.dim), C), []); continue }
         out.push(right([...sp(3), ...g(label, K.text)], g(`${tok(x.used)} of ${tok(x.limit)} ${unit}${x.resets_at ? ` · resets ${k === 'upstream_5h' ? new Date(x.resets_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : day(x.resets_at)}` : ' · rolling'}   `, K.dim), C), bar(x.used, x.limit), [])
       }
       if (direct) for (const t of ['Inference', 'Compile']) out.push(right([...sp(3), ...g(t, K.text)], g('pay as you go   ', K.dim), C))
@@ -6808,7 +6829,7 @@ async function drawPage($: Api, c: Ctx, cols: number, who: string | null, tick: 
             // the link is shown with Copy and Open browser, as in set-up: the person picks the browser
             if (url) await set($, { account: { ...(await read($, app)).account as object, cardUrl: url } })
           }), ...sp(3)], C))
-      if (d.topup && card) out.push([], [...sp(3), ...g('Add  ', K.dim), ...(free ? [5, 10, 25, 50] : [10, 25, 50, 100]).flatMap(n => [...btn(`topup-${n}`, `$${n}`, false, () => accountAct($, c, ['account:topup', '--amount', String(n), '--yes'], `Charging $${n}…`)), ...sp(2)]), ...g(`to your balance, from ${String(card.brand ?? 'your card')} ·· ${String(card.last4 ?? '')}`, K.dark)])
+      if (d.topup && card) out.push([], [...sp(3), ...g('Add  ', K.dim), ...(free ? [5, 10, 25, 50] : [10, 25, 50, 100]).flatMap(n => [...btn(`topup-${n}`, `$${n}`, false, async () => { if ((await accountAct($, c, ['account:topup', '--amount', String(n), '--yes'], `Charging $${n}…`)).ok && a.awake) await go('home')() }), ...sp(2)]), ...g(`to your balance, from ${String(card.brand ?? 'your card')} ·· ${String(card.last4 ?? '')}`, K.dark)])
       if (d.cardUrl) {
         const url = d.cardUrl, lw = Math.max(20, C - 6)
         out.push([], [...sp(3), ...g('Add your card on this secure page, in any browser:', K.dim)])

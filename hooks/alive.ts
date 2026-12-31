@@ -46,7 +46,7 @@ function shapeOf(f: Flower, bed: Bed, petals: number, opened: (p: number) => num
     for (let p = 0; p < petals; p++) {
       const ring = p % f.levels, full = R * (f.levels > 1 && ring ? 0.98 - 0.08 * (ring - 1) : 1.06), long = base + (full - base) * opened(p)
       if (long < base + 1) continue
-      const a = -Math.PI / 2 + p * 2 * Math.PI / petals, cos = Math.cos(a), sin = Math.sin(a), wide = Math.min(full * 0.34, full * 0.7 * Math.sin(Math.PI / Math.max(3, petals)) - 0.6)
+      const a = (petals === 2 ? Math.PI : -Math.PI / 2) + p * 2 * Math.PI / petals, cos = Math.cos(a), sin = Math.sin(a), wide = Math.min(full * 0.34, full * 0.7 * Math.sin(Math.PI / Math.max(3, petals)) - 0.6)
       for (let y = -Math.ceil(long); y <= long; y++) for (let x = -Math.ceil(long); x <= long; x++) {
         const along = x * cos + y * sin, k = (along - base) / (long - base)
         if (k < 0 || k > 1) continue
