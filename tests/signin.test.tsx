@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 const PANE = { plugin: '3rdi', component: 'Pane', requestId: '3rdi', props: { title: '3rdi', isFocused: true, bodyColumns: 70, placement: 'dock', scroll: { offset: 0, bodyRows: 26 }, view: {} } } as const
-const LINK = 'https://api.example/oauth/authorize?response_type=code&client_id=hwai&redirect_uri=http%3A%2F%2F127.0.0.1%3A5555%2Fcallback&state=abc'
+const LINK = 'http://127.0.0.1:5555/Zm9vYmFyYmF6/?key=abc-DEF_123'
 
 // the first screen signed out, with a CLI whose login says its link and then waits for `answer`
 async function first($: any, on: any) {
@@ -22,9 +22,9 @@ async function first($: any, on: any) {
   on('process.spawn', async function* (_: unknown, e: any) {
     ran.push([...e.argv]); live.n++
     try {
-      yield { stream: 'stderr', text: `\nTo sign in, approve it in your browser.\n\n    ${LINK}\n\nWaiting for you to approve it...\n` }
+      yield { stream: 'stderr', text: `\nTo sign in, use the page in your browser. If it does not open, open this link on this computer. It works once:\n\n    ${LINK}\n\nWaiting for you to sign in...\n` }
       const code = await new Promise<number>(r => { answer = r })
-      if (code) yield { stream: 'stderr', text: ' ›   Error: Sign-in was denied on the website.\n' }
+      if (code) yield { stream: 'stderr', text: ' ›   Error: The sign-in was not approved in time. Run it again.\n' }
       return { value: { code, signal: null } }
     } finally { live.n-- }
   })
@@ -40,7 +40,7 @@ test('login: shows the link and opens no browser until it is asked to', async ($
   const { ui, ran, copied, sees } = await first($, on)
   await ui.press({ key: 'login' })
   const p = await sees(/OPEN BROWSER/)
-  for (const t of [/Open this link in the browser you use/, /https:\/\/api\.example/, /COPY LINK/, /BACK/]) expect(p).toMatch(t)
+  for (const t of [/Open this link in your browser to log in/, /http:\/\/127\.0\.0\.1:5555/, /COPY LINK/, /BACK/]) expect(p).toMatch(t)
   for (const t of [/3rdI aligns your agent to your own/, /SIGN UP/]) expect(p).not.toMatch(t)
   expect(ran.find(v => v[1] === 'account:login')).toContain('--no-browser')
   expect(ran.some(v => v[0] === 'open')).toBe(false)
@@ -60,11 +60,11 @@ test('login: BACK goes back to the first screen, and LOGIN works again after it'
   await ui.press({ key: 'login-back' })
 })
 
-test('login: a refusal on the website is said, with LOGIN there to try again', async ($, on) => {
+test('login: a link nobody used in time is said, with LOGIN there to try again', async ($, on) => {
   const { ui, sees, answer } = await first($, on)
   await ui.press({ key: 'login' }); await sees(/OPEN BROWSER/)
   answer(1)
-  expect(await sees(/denied on the website/)).toMatch(/LOGIN/)
+  expect(await sees(/That link ran out/)).toMatch(/LOGIN/)
 })
 
 // entering the app after it is the sign-up test's own (login.test.tsx)

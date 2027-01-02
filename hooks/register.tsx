@@ -446,7 +446,7 @@ export const register: Register = on => {
       }
     }
     // LOGIN: if hwai is signed in already, go on; if not, sign in in the browser (hwai account:login, which
-    // asks headwaters.ai to approve this computer and comes back with the full account), then go on
+    // serves a log-in page on this computer, for one sign-in, and saves the full account), then go on
     const signIn = async () => {
       if (await read($, busy)) return
       await update($, serverError, () => null)
@@ -471,7 +471,7 @@ export const register: Register = on => {
         if (flag.stop) return
         LOGIN = null
         await update($, signin, () => null)
-        if (code !== 0) return fail(/not approved in time/i.test(why) ? 'That link ran out. Press LOGIN for a new one.' : `I could not log in: ${why || 'it was not approved'}`)
+        if (code !== 0) return fail(/in time/i.test(why) ? 'That link ran out. Press LOGIN for a new one.' : `I could not log in: ${why || 'it did not finish'}`)
         const w = await hwai($, ['account:show'])
         if (!w.ok) return fail(`I could not log in: ${w.error}`)
         await enter()
