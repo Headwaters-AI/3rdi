@@ -398,7 +398,7 @@ export const askPage = (about: Row, title: string, body: Row[], cols: number, ro
 const cut = (t: string, w: number) => t.length > w ? `${t.slice(0, Math.max(0, w - 1))}…` : t
 /** a login's link and what to do with it, in as many lines as the tagline has */
 const loginLines = (link: string, cols: number): Row[] => [
-  g(cols < 58 ? 'Open this link in your browser.' : 'Open this link in the browser you use for Headwaters.', K.white, true),
+  g('Open this link in your browser to log in.', K.white, true),
   g(cut(link, Math.min(54, cols - 4)), K.dim)]
 /** the first screen: the map, the tagline, LOGIN and SIGN UP, or a login's link and what to do with it */
 export const welcomePage = (about: Row, cols: number, rows: number, tick: number, buttons: Row, said: string | null, at = Infinity, now?: number, again?: () => unknown, link?: string | null): Row[] => {

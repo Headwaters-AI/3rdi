@@ -18,6 +18,7 @@ import { askPage, loginButtons, opening, playing, replay, sidePage, welcomePage,
 // a run of a string, never fewer than none: a narrow pane can ask for less, and repeat throws on that
 const rpt = (x: string, n: number) => x.repeat(Math.max(0, Math.floor(n) || 0))
 import { ensureCli, hwai } from './cli'
+import { NEEDS_HWAI } from './update'
 // what the app module needs from here: how to log out
 const ctxOf = (logout: () => Promise<void> = async () => undefined, focus: (key: string) => Promise<void> = async () => undefined, unring?: () => Promise<void>): Ctx => ({ logout, focus, unring })
 
@@ -446,7 +447,7 @@ export const register: Register = on => {
       }
     }
     // LOGIN: if hwai is signed in already, go on; if not, sign in in the browser (hwai account:login, which
-    // asks headwaters.ai to approve this computer and comes back with the full account), then go on
+    // serves a log-in page on this computer, for one sign-in, and saves the full account), then go on
     const signIn = async () => {
       if (await read($, busy)) return
       await update($, serverError, () => null)
@@ -471,7 +472,7 @@ export const register: Register = on => {
         if (flag.stop) return
         LOGIN = null
         await update($, signin, () => null)
-        if (code !== 0) return fail(/not approved in time/i.test(why) ? 'That link ran out. Press LOGIN for a new one.' : `I could not log in: ${why || 'it was not approved'}`)
+        if (code !== 0) return fail(/in time/i.test(why) ? 'That link ran out. Press LOGIN for a new one.' : `I could not log in: ${why || 'it did not finish'}`)
         const w = await hwai($, ['account:show'])
         if (!w.ok) return fail(`I could not log in: ${w.error}`)
         await enter()
@@ -545,12 +546,12 @@ export const register: Register = on => {
       }
       const create = async () => {
         if (!formReady(typed) || (await read($, busy))) return
-        // the account is made now, so a taken username or email shows here, on the form
+        // the account is made now (its password by stdin: in a command's words every program here could read it), so a taken username or email shows here, on the form
         await update($, serverError, () => null)
         await update($, busy, () => 'create')
-        const noCli = await ensureCli($, () => update($, busy, () => 'install'))
+        const noCli = await ensureCli($, () => update($, busy, () => 'install'), NEEDS_HWAI)
         await update($, busy, () => 'create')
-        const res = noCli ? { ok: false, error: noCli } : await hwai($, ['account:register', '--username', typed.username, '--email', typed.email, '--password', typed.password])
+        const res = noCli ? { ok: false, error: noCli } : await hwai($, ['account:register', '--username', typed.username, '--email', typed.email, '--password', '-'], 60_000, typed.password)
         if (!res.ok) { await update($, busy, () => null); await update($, serverError, () => res.error); return }
         const name = typed.username.replace(/^@/, '')
         setMeName(name); await update($, me, () => name)

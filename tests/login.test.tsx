@@ -53,7 +53,7 @@ test('sign up: the form asks for a username, an email and a password, and back r
   on('ui.copy', () => ({ value: { isCopied: true } }))
   // the hwai CLI, faked: register gives the $5 activation link, activate a plan's checkout link,
   // show the account (paid once the browser was opened), and the browser opens
-  const calls: string[][] = []
+  const calls: string[][] = [], given: unknown[] = []
   let browsed = false
   const ran = (exitCode: number, stdout: string, stderr = '') => ({ value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } })
   const out = (o: unknown) => ran(0, JSON.stringify(o))
@@ -66,6 +66,7 @@ test('sign up: the form asks for a username, an email and a password, and back r
     if (argv[0] === 'open') { browsed = true; return ran(0, '') }
     // the CLI is installed (3rdI installs it only when it is missing)
     if (argv[0] === 'sh' && String(argv[2] ?? '').includes('command -v hwai')) return ran(0, '/usr/local/bin/hwai\n')
+    if (argv[1] === 'account:register') given.push((e as unknown as { init?: { stdin?: string }; stdin?: string }).stdin ?? (e as unknown as { init?: { stdin?: string } }).init?.stdin)
     if (argv[1] === 'account:register') return argv.includes('taken')
       ? ran(2, '', 'Error: Registration failed (409): That username is taken.')
       : out({ status: 'registered', user_id: 'u1', checkout_url: 'https://pay.example/act', plan: 'free' })
@@ -108,6 +109,9 @@ test('sign up: the form asks for a username, an email and a password, and back r
   slow = new Promise<void>(r => { answer = r })
   await ui.press({ key: 'create' })
   expect(calls.some(c => c[1] === 'account:register' && c.includes('ada') && c.includes('ada@example.com'))).toBe(true)
+  // the password goes in on stdin: what a command is given in its words, every program here can read
+  expect(given).toEqual(['Correct-horse9', 'Correct-horse9'])
+  expect(calls.flat().some(w => w.includes('Correct-horse9'))).toBe(false)
   // straight on to who you are, over the same map: no plan is asked for, and no other page shows on the way
   const until = async (t: RegExp) => { for (let i = 0; i < 40 && !await ui.find({ type: 'Text', text: t }); i++) await Promise.resolve(); return ui.find({ type: 'Text', text: t }) }
   // (the account is slow to say which page is next: the box waits, saying so)
