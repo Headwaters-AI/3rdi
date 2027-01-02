@@ -18,6 +18,23 @@ test('a first run says hwai is being installed, before npm starts, and only then
   expect([await m.go(), m.said]).toEqual([null, ['installing', 'npm']])
   expect([await m.go(), m.said.length]).toEqual([null, 2])
 })
+test('an hwai older than what is needed is updated first, and a newer one is left alone', async () => {
+  const at = (have: string, after: string) => {
+    let v = have; const ran: string[] = []
+    const $: any = { process: { run: async (a: string[]) => {
+      const sh = a[2] ?? ''
+      if (a[1] === '--version') return { exitCode: 0, stdout: `@headwaters-ai/cli/${v} darwin-arm64 node-v22`, stderr: '' }
+      if (sh.includes('npm i -g')) { ran.push('npm'); v = after }
+      return { exitCode: 0, stdout: sh.includes('command -v npm') ? '/n/bin/npm' : '/n/bin/hwai', stderr: '' }
+    } } }
+    resetHwPath()
+    return { ran, go: () => ensureCli($, async () => undefined, '0.3.46') }
+  }
+  const old = at('0.3.45', '0.3.46'), stuck = at('0.3.45', '0.3.45'), same = at('0.3.46', '')
+  expect([await old.go(), old.ran]).toEqual([null, ['npm']])
+  expect(await stuck.go()).toContain('needs updating first')
+  expect([await same.go(), same.ran]).toEqual([null, []])
+})
 test("an install that failed gives npm's own reason and what to run", async () => {
   expect(await machine(async () => ({ exitCode: 243, stdout: '', stderr: EACCES })).go()).toBe("I could not install hwai: EACCES: permission denied, mkdir '/usr/local/lib/node_modules/@headwaters-ai'. In a terminal, run: npm i -g @headwaters-ai/cli")
   expect(await machine(async () => { throw new Error('timed out') }).go()).toContain('took too long')

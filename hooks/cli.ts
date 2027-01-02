@@ -1,5 +1,6 @@
 // The hwai CLI: everything 3rdI does on the account goes through it, so the two share one login.
 import type { Hook } from 'claude-code'
+import { later } from './update'
 type Api = Parameters<Hook<'ui.focus'>>[0]
 export type Hw = { ok: boolean; data: Record<string, unknown> | null; error: string
   /** the connection or the server gave way: worth sending again soon */
@@ -21,9 +22,14 @@ export async function hwPath($: Api) {
   return HW
 }
 /** The hwai CLI, installed with npm when it is missing. Null when it is there (or now is), else what to tell the person.
- *  `installing` is called when it has to be: that can take a minute, and the page says so */
-export async function ensureCli($: Api, installing: () => Promise<unknown> = async () => undefined): Promise<string | null> {
-  if ((await hwPath($)).startsWith('/')) return null
+ *  `installing` is called when it has to be: that can take a minute, and the page says so. One older than `needs`
+ *  (where the caller uses something newer) is updated the same way */
+export async function ensureCli($: Api, installing: () => Promise<unknown> = async () => undefined, needs?: string): Promise<string | null> {
+  const old = async () => {
+    const v = needs && /cli\/(\d+\.\d+\.\d+)/.exec((await $.process.run([await hwPath($), '--version'], { timeoutMs: 8000 }).catch(() => null))?.stdout ?? '')?.[1]
+    return !!v && later(needs, v)
+  }
+  if ((await hwPath($)).startsWith('/') && !(await old())) return null
   const npm = await $.process.run(['sh', '-c', 'command -v npm || ls -t "$HOME"/.nvm/versions/node/*/bin/npm 2>/dev/null | head -1'], { timeoutMs: 8000 }).catch(() => null)
   const at = npm?.stdout.trim() ?? ''
   if (!at.startsWith('/')) return 'I need Node.js 18 or newer for the hwai CLI. Install it from nodejs.org, then press this again.'
@@ -34,6 +40,7 @@ export async function ensureCli($: Api, installing: () => Promise<unknown> = asy
   const by = 'In a terminal, run: npm i -g @headwaters-ai/cli'
   if (!r) return `Installing hwai took too long and was stopped. ${by}`
   if (r.exitCode !== 0) return `I could not install hwai: ${npmSays(r.stderr)} ${by}`
+  if (await old()) return `hwai needs updating first. ${by}`
   return (await hwPath($)).startsWith('/') ? null : `hwai was installed, but I can't find it. ${by}`
 }
 /** npm's own reason, without its codes, paths and log file: the first line of its errors that is a sentence */
